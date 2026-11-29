@@ -355,7 +355,8 @@ resource "random_password" "geoserverAdminPassword" {
   min_special      = 3
   min_numeric      = 3
   keepers = {
-    amd_id = var.amd_id
+    amd_id  = var.amd_id
+    rotated = "2026-11-28" # rotate the GeoServer passwords with the 3.0.2 upgrade
   }
 }
 
@@ -377,7 +378,8 @@ resource "random_password" "sqlGeoserverPassword" {
   min_special      = 3
   min_numeric      = 3
   keepers = {
-    amd_id = var.amd_id
+    amd_id  = var.amd_id
+    rotated = "2026-11-28" # rotate the GeoServer passwords with the 3.0.2 upgrade
   }
 }
 
