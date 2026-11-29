@@ -51,7 +51,7 @@ services:
   # extension as the neptune-geoserver Helm chart; the datastore credentials come from
   # geoserver-environment.properties. Admin UI: http://localhost:${GEOSERVER_PORT}/geoserver
   geoserver:
-    image: kartoza/geoserver:3.0.1
+    image: kartoza/geoserver:3.0.2
     environment:
       ENABLE_JSONP: "true"
       CATALINA_OPTS: "-DALLOW_ENV_PARAMETRIZATION=true"
