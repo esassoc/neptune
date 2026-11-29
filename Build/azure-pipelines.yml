@@ -310,8 +310,6 @@ stages:
           -var "databaseName=$(databaseName)"
           -var "databaseEdition=$(databaseEdition)"
           -var "databaseTier=$(databaseTier)"
-          -var "sqlPassword=$(kv-sqlAdministratorPassword)"
-          -var "sqlUsername=$(kv-sqlAdministratorUsername)"
           -var "azureClusterResourceGroup=$(kv-azureClusterResourceGroup)"
           -var "databaseResourceGroup=$(kv-databaseResourceGroup)"
           -var "sqlApiUsername=$(sqlApiUsername)"
