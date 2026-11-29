@@ -7,4 +7,4 @@ data:
     datastore-host = {{ .Values.global.env.dbServer }}
     datastore-database = {{ .Values.global.env.databaseName }}
     datastore-user = {{ .Values.global.env.sqlGeoserverUsername }}
-    datastore-password = /app/secrets/geoserverSqlServerPassword
+    datastore-password = {{ .Values.global.secrets.geoserverSqlServerPassword }}
