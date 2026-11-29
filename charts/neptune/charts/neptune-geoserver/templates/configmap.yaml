@@ -5,6 +5,8 @@ metadata:
 data:
   ENABLE_JSONP: "true"
   CATALINA_OPTS: "-DALLOW_ENV_PARAMETRIZATION=true"
+  # GeoServer reads its data store settings from the Helm-rendered file, not a stale copy in data_dir.
+  ENV_PROPERTIES: "/app/config/geoserver-environment.properties"
   STABLE_EXTENSIONS: "sqlserver-plugin"
   TOMCAT_EXTRAS: "false"
   ROOT_WEBAPP_REDIRECT: "true"
