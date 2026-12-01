@@ -1,85 +1,122 @@
 Create Procedure dbo.pDelineationMarkThoseThatHaveDiscrepancies
 as
+begin
 
-declare @toleranceInSquareMeters int
-select @toleranceInSquareMeters = 400
+	set nocount on
+	set xact_abort on
 
--- re-running job so first set all to not have discrepancies
-update d
-set d.HasDiscrepancies = 0
-from dbo.Delineation d
-join dbo.TreatmentBMP tb on d.TreatmentBMPID = tb.TreatmentBMPID
-join dbo.TreatmentBMPType tbt on tb.TreatmentBMPTypeID = tbt.TreatmentBMPTypeID
-where tbt.IsAnalyzedInModelingModule = 1
+	declare @toleranceInSquareMeters int
+	select @toleranceInSquareMeters = 400
 
--- Distributed delineations can only intersect one Regional Subbasin; flag those that have more than 1
-update d
-set d.HasDiscrepancies = 1
-from
-(
-	select TreatmentBMPID
-	from
+	-- The checks are worked out into temp tables first and applied in one short transaction at the
+	-- end. A run that fails or times out leaves the previous flags and overlaps in place; it used to
+	-- leave the flags cleared and the overlap table empty.
+
+	-- the delineations this procedure checks: those on BMP types analyzed in the modeling module
+	create table #CheckedDelineation
 	(
-		-- we are doing this inner view on purpose because sql query slows down significantly if we try to do the group by all at once
-		select tb.TreatmentBMPID, nc.RegionalSubbasinID
-		from dbo.Delineation d
-		join dbo.TreatmentBMP tb on d.TreatmentBMPID = tb.TreatmentBMPID
-		join dbo.TreatmentBMPType tbt on tb.TreatmentBMPTypeID = tbt.TreatmentBMPTypeID
-		join dbo.RegionalSubbasin nc on d.DelineationGeometry.STIntersects(nc.CatchmentGeometry) = 1
-		where d.DelineationTypeID = 2 and tbt.IsAnalyzedInModelingModule = 1
-	) intersections
-	group by TreatmentBMPID having count(*) > 1
-) a
-join dbo.Delineation d on a.TreatmentBMPID = d.TreatmentBMPID
+		DelineationID int not null constraint PK_CheckedDelineation_DelineationID primary key,
+		DelineationTypeID int not null,
+		ProjectID int null,
+		DelineationGeometry geometry not null
+	)
 
-
--- Centralized delineations need to fully contain all the Regional Subbasins they intersect; flag those that have a tolerance of greater than 400 sq meters (0.1 acre)
-update d
-set d.HasDiscrepancies = 1
-from dbo.Delineation d
-join (
-	select d.TreatmentBMPID, geometry::UnionAggregate(nc.CatchmentGeometry) as RegionalSubbasinsIntesectedByDelineationGeometry
+	insert into #CheckedDelineation(DelineationID, DelineationTypeID, ProjectID, DelineationGeometry)
+	select d.DelineationID, d.DelineationTypeID, tb.ProjectID, d.DelineationGeometry
 	from dbo.Delineation d
 	join dbo.TreatmentBMP tb on d.TreatmentBMPID = tb.TreatmentBMPID
 	join dbo.TreatmentBMPType tbt on tb.TreatmentBMPTypeID = tbt.TreatmentBMPTypeID
-	join dbo.RegionalSubbasin nc on d.DelineationGeometry.STIntersection(nc.CatchmentGeometry).STArea() > @toleranceInSquareMeters
-	where d.DelineationTypeID = 1 and tbt.IsAnalyzedInModelingModule = 1
-	group by d.TreatmentBMPID
-) a on d.TreatmentBMPID = a.TreatmentBMPID
-where d.DelineationTypeID = 1 and d.DelineationGeometry.STSymDifference(a.RegionalSubbasinsIntesectedByDelineationGeometry).STArea() > @toleranceInSquareMeters
+	where tbt.IsAnalyzedInModelingModule = 1
 
+	-- same bounding box as SPATIAL_Delineation_DelineationGeometry; the overlap check below joins this table to itself
+	create spatial index SPATIAL_CheckedDelineation_DelineationGeometry on #CheckedDelineation(DelineationGeometry)
+	using geometry_auto_grid
+	with (bounding_box = (1.82886e+006, 638268, 1.88829e+006, 698744), cells_per_object = 8)
 
-delete from dbo.DelineationOverlap;
+	create table #DelineationWithDiscrepancies
+	(
+		DelineationID int not null constraint PK_DelineationWithDiscrepancies_DelineationID primary key
+	)
 
-with distributedBMPs (DelineationID, DelineationGeometry, ProjectID)
-as
-(
-		select d.DelineationID, d.DelineationGeometry, tb.ProjectID
+	-- Distributed delineations can only intersect one Regional Subbasin; flag those that have more than 1
+	insert into #DelineationWithDiscrepancies(DelineationID)
+	select DelineationID
+	from
+	(
+		-- we are doing this inner view on purpose because sql query slows down significantly if we try to do the group by all at once
+		select d.DelineationID, nc.RegionalSubbasinID
+		from #CheckedDelineation d
+		join dbo.RegionalSubbasin nc on d.DelineationGeometry.STIntersects(nc.CatchmentGeometry) = 1
+		where d.DelineationTypeID = 2
+	) intersections
+	group by DelineationID having count(*) > 1
+
+	-- Centralized delineations need to fully contain all the Regional Subbasins they intersect; flag those that have a tolerance of greater than 400 sq meters (0.1 acre)
+	insert into #DelineationWithDiscrepancies(DelineationID)
+	select d.DelineationID
+	from #CheckedDelineation d
+	join (
+		select d.DelineationID, geometry::UnionAggregate(nc.CatchmentGeometry) as RegionalSubbasinsIntesectedByDelineationGeometry
+		from #CheckedDelineation d
+		-- STIntersects first so the spatial index narrows the pairs before the intersection areas are computed
+		join dbo.RegionalSubbasin nc on d.DelineationGeometry.STIntersects(nc.CatchmentGeometry) = 1
+			and d.DelineationGeometry.STIntersection(nc.CatchmentGeometry).STArea() > @toleranceInSquareMeters
+		where d.DelineationTypeID = 1
+		group by d.DelineationID
+	) a on d.DelineationID = a.DelineationID
+	where d.DelineationGeometry.STSymDifference(a.RegionalSubbasinsIntesectedByDelineationGeometry).STArea() > @toleranceInSquareMeters
+
+	-- Distributed delineations that overlap one another
+	create table #DelineationOverlap
+	(
+		DelineationID int not null,
+		OverlappingDelineationID int not null,
+		OverlappingGeometry geometry not null
+	)
+
+	insert into #DelineationOverlap(DelineationID, OverlappingDelineationID, OverlappingGeometry)
+	select a.DelineationID, a.OverlappingDelineationID, a.OverlappingGeometry
+	from
+	(
+		-- STIntersects first so the spatial index narrows the pairs; computing the intersection of every pair is what made this slow
+		select d1.DelineationID, d2.DelineationID as OverlappingDelineationID, d1.DelineationGeometry.STIntersection(d2.DelineationGeometry) as OverlappingGeometry
+		from #CheckedDelineation d1
+		join #CheckedDelineation d2 on d1.DelineationGeometry.STIntersects(d2.DelineationGeometry) = 1
+		where d1.DelineationTypeID = 2 and d2.DelineationTypeID = 2
+			and d1.DelineationID != d2.DelineationID
+			and
+			(
+				--Cover existing distributed delineations overlapping one another
+				(d1.ProjectID is null and d2.ProjectID is null) or
+				--Cover project delineations overlapping existing distributed delineations
+				(d1.ProjectID is not null and d2.ProjectID is null) or
+				--Cover project delineations overlapping other delineations within their project BUT NOT OTHER PROJECTS!!
+				(d1.ProjectID = d2.ProjectID)
+			)
+	) a
+	where a.OverlappingGeometry.STArea() > (@toleranceInSquareMeters / 2) -- tolerance here is even less, .05 acre
+
+	begin transaction
+
+		-- only the checked delineations are touched, and only the ones whose flag changes
+		update d
+		set d.HasDiscrepancies = case when dwd.DelineationID is null then 0 else 1 end
 		from dbo.Delineation d
-		join dbo.TreatmentBMP tb on d.TreatmentBMPID = tb.TreatmentBMPID
-		join dbo.TreatmentBMPType tbt on tb.TreatmentBMPTypeID = tbt.TreatmentBMPTypeID
-		where d.DelineationTypeID = 2 and tbt.IsAnalyzedInModelingModule = 1
-)
+		join #CheckedDelineation cd on d.DelineationID = cd.DelineationID
+		left join #DelineationWithDiscrepancies dwd on d.DelineationID = dwd.DelineationID
+		where d.HasDiscrepancies != case when dwd.DelineationID is null then 0 else 1 end
 
+		delete from dbo.DelineationOverlap
 
-insert into dbo.DelineationOverlap(DelineationOverlapID, DelineationID, OverlappingDelineationID, OverlappingGeometry)
-select row_number() over(order by a.DelineationID) as DelineationOverlapID,  DelineationID, OverlappingDelineationID, OverlappingGeometry
-from
-(
-	-- again, intentionally having this in an inner query; it is much faster to have it stintersects both sets and remove self intersections after
-	select d1.DelineationID, d1.ProjectID, d2.DelineationID as OverlappingDelineationID, d2.ProjectID as OverlappingProjectID, d1.DelineationGeometry.STIntersection(d2.DelineationGeometry) as OverlappingGeometry
-	from distributedBMPs d1, distributedBMPs d2
-	where d1.DelineationGeometry.STIntersection(d2.DelineationGeometry).STArea() > (@toleranceInSquareMeters / 2) -- tolerance here is even less, .05 acre
-) a
-where a.DelineationID != a.OverlappingDelineationID and 
-	  OverlappingGeometry.STArea() > 0 and
-	  (
-		--Cover existing distributed delineations overlapping one another
-		(ProjectID is null and OverlappingProjectID is null) or
-		--Cover project delineations overlapping existing distributed delineations
-		(ProjectID is not null and OverlappingProjectID is null) or
-		--Cover project delineations overlapping other delineations within their project BUT NOT OTHER PROJECTS!!
-		(ProjectID = OverlappingProjectID)
-	  )
+		-- the joins to Delineation leave out a delineation deleted while the checks were running
+		insert into dbo.DelineationOverlap(DelineationOverlapID, DelineationID, OverlappingDelineationID, OverlappingGeometry)
+		select row_number() over(order by do.DelineationID, do.OverlappingDelineationID) as DelineationOverlapID, do.DelineationID, do.OverlappingDelineationID, do.OverlappingGeometry
+		from #DelineationOverlap do
+		join dbo.Delineation d1 on do.DelineationID = d1.DelineationID
+		join dbo.Delineation d2 on do.OverlappingDelineationID = d2.DelineationID
+
+	commit transaction
+
+end
 
 GO
