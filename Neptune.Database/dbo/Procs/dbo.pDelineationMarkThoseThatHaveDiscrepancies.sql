@@ -15,7 +15,8 @@ begin
 	-- the delineations this procedure checks: those on BMP types analyzed in the modeling module
 	create table #CheckedDelineation
 	(
-		DelineationID int not null constraint PK_CheckedDelineation_DelineationID primary key,
+		-- temp table keys are left unnamed: constraint names are shared across sessions in tempdb
+		DelineationID int not null primary key,
 		DelineationTypeID int not null,
 		ProjectID int null,
 		DelineationGeometry geometry not null
@@ -35,7 +36,7 @@ begin
 
 	create table #DelineationWithDiscrepancies
 	(
-		DelineationID int not null constraint PK_DelineationWithDiscrepancies_DelineationID primary key
+		DelineationID int not null primary key
 	)
 
 	-- Distributed delineations can only intersect one Regional Subbasin; flag those that have more than 1
