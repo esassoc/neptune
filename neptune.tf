@@ -831,7 +831,7 @@ resource "datadog_synthetics_test" "geoserver_test" {
   subtype = "http"
   request_definition {
     method = "GET"
-    url    = "https://${var.domainGeoserver}/geoserver/web/wicket/resource/org.geoserver.web.GeoServerBasePage/img/logo.png"
+    url    = "https://${var.domainGeoserver}/geoserver/OCStormwater/ows?service=WMS&request=GetCapabilities"
   }
   request_headers = {
     Content-Type   = "application/json"
