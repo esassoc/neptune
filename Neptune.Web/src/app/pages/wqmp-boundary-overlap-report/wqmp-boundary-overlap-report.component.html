@@ -24,7 +24,7 @@
             downloadFileName="wqmp-boundary-overlaps"
             [pagination]="true"
             [sizeColumnsToFitGrid]="true"></neptune-grid>
-    } @else {
+    } @else if (!loadFailed()) {
         <div [loadingSpinner]="{ isLoading: true, loadingHeight: 200 }"></div>
     }
 </section>
