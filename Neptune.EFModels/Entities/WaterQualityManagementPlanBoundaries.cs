@@ -27,6 +27,18 @@ public static class WaterQualityManagementPlanBoundaries
         return GetImpl(dbContext).SingleOrDefault(x => x.WaterQualityManagementPlanID == waterQualityManagementPlanID);
     }
 
+    /// <summary>
+    /// The WQMP boundaries that take ground in the Trash Generating Unit overlay: those of Active
+    /// plans (NPT-1157). The trash results give no capture credit to an Inactive or Draft plan, so
+    /// one that took ground would hide the capture of whatever it overlaps.
+    /// </summary>
+    public static IQueryable<WaterQualityManagementPlanBoundary> ListTrashGeneratingUnitInputs(NeptuneDbContext dbContext)
+    {
+        return dbContext.WaterQualityManagementPlanBoundaries.AsNoTracking()
+            .Where(x => x.GeometryNative != null
+                        && x.WaterQualityManagementPlan.WaterQualityManagementPlanStatusID == (int)WaterQualityManagementPlanStatusEnum.Active);
+    }
+
     public static FeatureCollection GetBoundaryAsFeatureCollection(NeptuneDbContext dbContext, int waterQualityManagementPlanID)
     {
         return GetBoundaryAsFeatureCollection(GetByWaterQualityManagementPlanID(dbContext, waterQualityManagementPlanID));

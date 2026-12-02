@@ -183,6 +183,20 @@ namespace Neptune.Tests
         [TestMethod]
         [DataRow((int)WaterQualityManagementPlanStatusEnum.Inactive)]
         [DataRow((int)WaterQualityManagementPlanStatusEnum.Draft)]
+        public void TrashGeneratingUnitInputs_DropAWqmpThatLeavesActive(int newStatusID)
+        {
+            var waterQualityManagementPlanID = WaterQualityManagementPlanBoundaries.ListTrashGeneratingUnitInputs(_dbContext)
+                .OrderBy(x => x.WaterQualityManagementPlanID).Select(x => (int?)x.WaterQualityManagementPlanID).FirstOrDefault();
+            if (waterQualityManagementPlanID == null) Assert.Inconclusive("No Active WQMP with a boundary in the local DB.");
+
+            _dbContext.Database.ExecuteSqlRaw("UPDATE dbo.WaterQualityManagementPlan SET WaterQualityManagementPlanStatusID = {0} WHERE WaterQualityManagementPlanID = {1}", newStatusID, waterQualityManagementPlanID.Value);
+
+            Assert.IsFalse(WaterQualityManagementPlanBoundaries.ListTrashGeneratingUnitInputs(_dbContext).Any(x => x.WaterQualityManagementPlanID == waterQualityManagementPlanID.Value));
+        }
+
+        [TestMethod]
+        [DataRow((int)WaterQualityManagementPlanStatusEnum.Inactive)]
+        [DataRow((int)WaterQualityManagementPlanStatusEnum.Draft)]
         public void WaterQualityManagementPlanLGUInput_DropsAWqmpThatLeavesActive(int newStatusID)
         {
             var waterQualityManagementPlanID = FirstIDOrNull("SELECT TOP 1 WQMPID AS Value FROM dbo.vPyQgisWaterQualityManagementPlanLGUInput");
