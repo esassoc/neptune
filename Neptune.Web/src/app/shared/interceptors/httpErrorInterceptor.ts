@@ -13,6 +13,11 @@ import { Alert } from "../models/alert";
 // Usage: service.call(dto, "body", false, { context: new HttpContext().set(HANDLES_ERRORS_INLINE, true) })
 export const HANDLES_ERRORS_INLINE = new HttpContextToken<boolean>(() => false);
 
+// NPT-1164: set on a background request the user did not start (e.g. the version poll). A failure is passed
+// straight back to the caller: no redirect and no alert, so a failed poll can't pull the user off their page.
+// Usage: service.call("body", false, { context: new HttpContext().set(BACKGROUND_REQUEST, true) })
+export const BACKGROUND_REQUEST = new HttpContextToken<boolean>(() => false);
+
 @Injectable()
 export class HttpErrorInterceptor implements HttpInterceptor {
     constructor(
@@ -22,6 +27,9 @@ export class HttpErrorInterceptor implements HttpInterceptor {
     intercept(request: HttpRequest<any>, next: HttpHandler): Observable<HttpEvent<any>> {
         return next.handle(request).pipe(
             catchError((error: HttpErrorResponse) => {
+                if (request.context.get(BACKGROUND_REQUEST)) {
+                    return throwError(() => error);
+                }
                 if (error.error instanceof Error) {
                     // A client-side or network error occurred. Handle it accordingly.
                     console.error("An error occurred:", error.error.message);
