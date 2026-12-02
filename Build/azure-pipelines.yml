@@ -21,7 +21,6 @@ variables:
   databaseName: 'NeptuneDB'
   databaseEdition: 'Standard'
   databaseTier: 'ElasticPool'
-  sqlApiUsername: 'NeptuneWeb'
   sqlGeoserverUsername: 'NeptuneGeo'
 
   # define these in the pipelines:
@@ -312,7 +311,6 @@ stages:
           -var "databaseTier=$(databaseTier)"
           -var "azureClusterResourceGroup=$(kv-azureClusterResourceGroup)"
           -var "databaseResourceGroup=$(kv-databaseResourceGroup)"
-          -var "sqlApiUsername=$(sqlApiUsername)"
           -var "sqlGeoserverUsername=$(sqlGeoserverUsername)"
           -var "team=$(team)"
           -var "projectNumber=$(projectNumber)"
@@ -384,7 +382,6 @@ stages:
             - bash: |
                 echo "##vso[task.setvariable variable=STORAGE_ACCOUNT_SAS_KEY;isOutput=true;issecret=true]$(TF_OUT_STORAGE_ACCOUNT_SAS_KEY)"
                 echo "##vso[task.setvariable variable=APPLICATION_STORAGE_ACCOUNT_KEY;isOutput=true;issecret=true]$(TF_OUT_APPLICATION_STORAGE_ACCOUNT_KEY)"
-                echo "##vso[task.setvariable variable=SQL_API_PASSWORD;isOutput=true;issecret=true]$(TF_OUT_SQL_API_PASSWORD)"
                 echo "##vso[task.setvariable variable=SQL_GEOSERVER_PASSWORD;isOutput=true;issecret=true]$(TF_OUT_SQL_GEOSERVER_PASSWORD)"
                 echo "##vso[task.setvariable variable=GEOSERVER_ADMIN_PASSWORD;isOutput=true;issecret=true]$(TF_OUT_GEOSERVER_ADMIN_PASSWORD)"
                 echo "##vso[task.setvariable variable=HANGFIRE_PASSWORD;isOutput=true;issecret=true]$(TF_OUT_HANGFIRE_PASSWORD)"
@@ -432,7 +429,6 @@ stages:
     pool:
       vmImage: 'windows-latest'
     variables: 
-      SQL_API_PASSWORD: $[ stageDependencies.DeployTerraform.Terraform.outputs['Terraform.Bash.SQL_API_PASSWORD'] ]
       SQL_GEOSERVER_PASSWORD: $[ stageDependencies.DeployTerraform.Terraform.outputs['Terraform.Bash.SQL_GEOSERVER_PASSWORD'] ]
       DATABASE_ID: $[ stageDependencies.DeployTerraform.Terraform.outputs['Terraform.Bash.DATABASE_ID'] ]
     # creates an environment if it doesn't exist
@@ -472,22 +468,11 @@ stages:
               elasticPoolName: '$(kv-elasticPoolName)'
               sqlAdministratorUsername: '$(kv-sqlAdministratorUsername)'
               sqlAdministratorPassword: '$(kv-sqlAdministratorPassword)'
-              sqlApiUsername: '$(sqlApiUsername)'
               bacpacFile: '$(Pipeline.Workspace)/bacpac/$(databaseName).bacpac'
               dacpacFile: '$(Pipeline.Workspace)/Database/Neptune.Database.dacpac'
               projectResourceGroupName: '$(resourceGroupName)'
               databaseID: '$(DATABASE_ID)'
 
-          - template: azure-pipelines/templates/database/db-user.yml@BuildTemplates 
-            parameters:
-              subscription: '$(azureSubscription)'
-              serverName: '$(kv-dbServerName).database.windows.net'
-              databaseName: '$(databaseName)'
-              sqlAdministratorUsername: '$(kv-sqlAdministratorUsername)'
-              sqlAdministratorPassword: '$(kv-sqlAdministratorPassword)'
-              desiredSqlUsername: '$(sqlApiUsername)'
-              desiredSqlPassword: '$(SQL_API_PASSWORD)'
-              roles: 'db_owner'
 
           - template: azure-pipelines/templates/database/db-user.yml@BuildTemplates 
             parameters:
@@ -505,8 +490,12 @@ stages:
           # every DacPac deploy. aadPrincipalName is the EXACT managed-identity
           # resource name from neptune.tf; $(Environment) is already lowercase.
           # PREREQ: the pipeline SP is (in) the SQL server's Entra admin (the
-          # shared spoke server's admin is the "SQL Administrator Group"). The
-          # NeptuneWeb SQL-login user above is retained during the transition.
+          # shared spoke server's admin is the "SQL Administrator Group").
+          # The identity holds db_executor in place of the retired NeptuneWeb
+          # db_owner SQL login: its db-user.yml step and the sqlApi* secrets are
+          # gone, and release script 045 drops the leftover NeptuneWeb user from
+          # the database. The server-level login lives in master, so it is dropped
+          # by hand per environment once no database on the shared server uses it.
           - template: azure-pipelines/templates/database/db-aad-user.yml@BuildTemplates
             parameters:
               subscription: '$(azureSubscription)'
@@ -709,7 +698,6 @@ stages:
       vmImage: 'ubuntu-latest'
     variables: 
       APPLICATION_STORAGE_ACCOUNT_KEY: $[ stageDependencies.DeployTerraform.Terraform.outputs['Terraform.Bash.APPLICATION_STORAGE_ACCOUNT_KEY'] ]
-      SQL_API_PASSWORD: $[ stageDependencies.DeployTerraform.Terraform.outputs['Terraform.Bash.SQL_API_PASSWORD'] ]
       SQL_GEOSERVER_PASSWORD: $[ stageDependencies.DeployTerraform.Terraform.outputs['Terraform.Bash.SQL_GEOSERVER_PASSWORD'] ]
       GEOSERVER_ADMIN_PASSWORD: $[ stageDependencies.DeployTerraform.Terraform.outputs['Terraform.Bash.GEOSERVER_ADMIN_PASSWORD'] ]
       # NPT-1112: workload-identity ids (non-secret) for the api/externalapi
