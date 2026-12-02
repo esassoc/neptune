@@ -28,7 +28,7 @@ public static class TrashGeneratingUnitOverlay
     ///  - verified delineations that are not on a project BMP;
     ///  - OVTA Areas with a Baseline Score or a Progress Score (the view shares its score definitions
     ///    with vTrashGeneratingUnitLoadStatistic, so it stays in SQL; NPT-1144);
-    ///  - every WQMP boundary, whatever the plan's status;
+    ///  - the boundaries of Active WQMPs;
     ///  - every land use block.
     /// </summary>
     public static async Task<Inputs> LoadInputsAsync(NeptuneDbContext dbContext)
@@ -57,8 +57,7 @@ public static class TrashGeneratingUnitOverlay
                 AssessmentDate = x.AssessDate,
             }).ToListAsync();
 
-        var waterQualityManagementPlans = (await dbContext.WaterQualityManagementPlanBoundaries.AsNoTracking()
-                .Where(x => x.GeometryNative != null)
+        var waterQualityManagementPlans = (await WaterQualityManagementPlanBoundaries.ListTrashGeneratingUnitInputs(dbContext)
                 .Select(x => new
                 {
                     x.WaterQualityManagementPlanID, x.GeometryNative,
