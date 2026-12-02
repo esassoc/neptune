@@ -97,3 +97,6 @@ GO
 
 :r ".\044 - NPT-1137 Update Simple BMP area field definitions.sql"
 GO
+
+:r ".\045 - NPT-1112 Drop the legacy NeptuneWeb database user.sql"
+GO

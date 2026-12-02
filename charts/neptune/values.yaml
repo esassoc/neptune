@@ -29,7 +29,6 @@ global:
     geoserverAdminPassword: "geomaster"
     applicationStorageAccountName: "neptuneapplicationgrsqa"
     applicationStorageAccountKey:  "longkeyreplacedhere"
-    apiSqlPassword: "passwordhere"
     sendGridApiKey: "sendgridapikeyhere"
     hangfirePassword: "passwordhere"
     recaptchaV3SiteKey: "recaptchaV3SiteKeyHere"
