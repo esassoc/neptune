@@ -1,5 +1,7 @@
 import { DestroyRef, Injectable, Signal, inject, signal } from "@angular/core";
+import { HttpContext } from "@angular/common/http";
 import { catchError, of } from "rxjs";
+import { BACKGROUND_REQUEST } from "src/app/shared/interceptors/httpErrorInterceptor";
 import { SystemInfoService } from "src/app/shared/generated/api/system-info.service";
 import { VERSION_POLL_INTERVAL_MS, nextBaselineVersion, shouldPromptForReload } from "src/app/shared/services/version-check";
 
@@ -52,8 +54,10 @@ export class VersionCheckService {
             return;
         }
 
+        // BACKGROUND_REQUEST: the user didn't start this request, so a failure (the API is briefly
+        // unavailable mid-deploy, say) must not redirect them or push an alert. It is just "no reading".
         this.systemInfoService
-            .getSystemInfoSystemInfo()
+            .getSystemInfoSystemInfo("body", false, { context: new HttpContext().set(BACKGROUND_REQUEST, true) })
             .pipe(catchError(() => of(null)))
             .subscribe((info) => {
                 const current = info?.FullInformationalVersion;
