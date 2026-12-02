@@ -16,11 +16,15 @@
 
 <section class="report-section">
     <h2 class="section-title">WQMP boundaries that are overlapping</h2>
-    <neptune-grid
-        height="600px"
-        [rowData]="(overlaps$ | async) ?? []"
-        [columnDefs]="columnDefs"
-        downloadFileName="wqmp-boundary-overlaps"
-        [pagination]="true"
-        [sizeColumnsToFitGrid]="true"></neptune-grid>
+    @if (overlaps$ | async; as overlaps) {
+        <neptune-grid
+            height="600px"
+            [rowData]="overlaps"
+            [columnDefs]="columnDefs"
+            downloadFileName="wqmp-boundary-overlaps"
+            [pagination]="true"
+            [sizeColumnsToFitGrid]="true"></neptune-grid>
+    } @else {
+        <div [loadingSpinner]="{ isLoading: true, loadingHeight: 200 }"></div>
+    }
 </section>

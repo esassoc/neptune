@@ -6,6 +6,7 @@ import { Observable } from "rxjs";
 import { PageHeaderComponent } from "src/app/shared/components/page-header/page-header.component";
 import { AlertDisplayComponent } from "src/app/shared/components/alert-display/alert-display.component";
 import { NeptuneGridComponent } from "src/app/shared/components/neptune-grid/neptune-grid.component";
+import { LoadingDirective } from "src/app/shared/directives/loading.directive";
 import { UtilityFunctionsService } from "src/app/services/utility-functions.service";
 import { WaterQualityManagementPlanService } from "src/app/shared/generated/api/water-quality-management-plan.service";
 import { WaterQualityManagementPlanBoundaryOverlapGridDto } from "src/app/shared/generated/model/water-quality-management-plan-boundary-overlap-grid-dto";
@@ -18,7 +19,7 @@ import { WaterQualityManagementPlanBoundaryOverlapGridDto } from "src/app/shared
     templateUrl: "./wqmp-boundary-overlap-report.component.html",
     styleUrl: "./wqmp-boundary-overlap-report.component.scss",
     changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [AsyncPipe, PageHeaderComponent, AlertDisplayComponent, NeptuneGridComponent],
+    imports: [AsyncPipe, PageHeaderComponent, AlertDisplayComponent, NeptuneGridComponent, LoadingDirective],
 })
 export class WqmpBoundaryOverlapReportComponent implements OnInit {
     public overlaps$: Observable<WaterQualityManagementPlanBoundaryOverlapGridDto[]>;
