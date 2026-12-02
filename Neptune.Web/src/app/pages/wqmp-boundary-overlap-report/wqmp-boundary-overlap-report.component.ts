@@ -1,11 +1,15 @@
-import { ChangeDetectionStrategy, Component, OnInit, inject } from "@angular/core";
+import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from "@angular/core";
 import { AsyncPipe } from "@angular/common";
 import { ColDef } from "ag-grid-community";
-import { Observable } from "rxjs";
+import { EMPTY, Observable, catchError } from "rxjs";
 
 import { PageHeaderComponent } from "src/app/shared/components/page-header/page-header.component";
 import { AlertDisplayComponent } from "src/app/shared/components/alert-display/alert-display.component";
 import { NeptuneGridComponent } from "src/app/shared/components/neptune-grid/neptune-grid.component";
+import { LoadingDirective } from "src/app/shared/directives/loading.directive";
+import { AlertService } from "src/app/shared/services/alert.service";
+import { Alert } from "src/app/shared/models/alert";
+import { AlertContext } from "src/app/shared/models/enums/alert-context.enum";
 import { UtilityFunctionsService } from "src/app/services/utility-functions.service";
 import { WaterQualityManagementPlanService } from "src/app/shared/generated/api/water-quality-management-plan.service";
 import { WaterQualityManagementPlanBoundaryOverlapGridDto } from "src/app/shared/generated/model/water-quality-management-plan-boundary-overlap-grid-dto";
@@ -18,18 +22,27 @@ import { WaterQualityManagementPlanBoundaryOverlapGridDto } from "src/app/shared
     templateUrl: "./wqmp-boundary-overlap-report.component.html",
     styleUrl: "./wqmp-boundary-overlap-report.component.scss",
     changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [AsyncPipe, PageHeaderComponent, AlertDisplayComponent, NeptuneGridComponent],
+    imports: [AsyncPipe, PageHeaderComponent, AlertDisplayComponent, NeptuneGridComponent, LoadingDirective],
 })
 export class WqmpBoundaryOverlapReportComponent implements OnInit {
     public overlaps$: Observable<WaterQualityManagementPlanBoundaryOverlapGridDto[]>;
     public columnDefs: ColDef[] = [];
+    // a failed request never emits, so without this the spinner would run forever
+    public loadFailed = signal(false);
 
     private readonly waterQualityManagementPlanService = inject(WaterQualityManagementPlanService);
     private readonly utility = inject(UtilityFunctionsService);
+    private readonly alertService = inject(AlertService);
 
     ngOnInit(): void {
         this.columnDefs = this.buildColumnDefs();
-        this.overlaps$ = this.waterQualityManagementPlanService.listBoundaryOverlapsWaterQualityManagementPlan();
+        this.overlaps$ = this.waterQualityManagementPlanService.listBoundaryOverlapsWaterQualityManagementPlan().pipe(
+            catchError(() => {
+                this.loadFailed.set(true);
+                this.alertService.pushAlert(new Alert("The WQMP Boundary Overlap Report could not be loaded. Reload the page to try again.", AlertContext.Danger));
+                return EMPTY;
+            })
+        );
     }
 
     private buildColumnDefs(): ColDef[] {
