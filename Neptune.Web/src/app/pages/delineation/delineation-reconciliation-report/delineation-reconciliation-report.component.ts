@@ -24,7 +24,7 @@ import { DelineationReconciliationOverlapGridDto } from "src/app/shared/generate
 import { WaterQualityManagementPlanService } from "src/app/shared/generated/api/water-quality-management-plan.service";
 import { WaterQualityManagementPlanBoundaryOverlapGridDto } from "src/app/shared/generated/model/water-quality-management-plan-boundary-overlap-grid-dto";
 
-type ActiveTab = "discrepancies" | "wqmp-overlaps" | "bmp-overlaps";
+type ActiveTab = "discrepancies" | "bmp-overlaps" | "wqmp-overlaps";
 
 @Component({
     selector: "delineation-reconciliation-report",
@@ -50,8 +50,8 @@ export class DelineationReconciliationReportComponent implements OnInit {
     public activeTab = signal<ActiveTab>("discrepancies");
     public tabOptions: IBtnGroupRadioInputOption[] = [
         { label: "Treatment BMPs with Discrepancies with the most recent Regional Subbasin Layer", value: "discrepancies" },
-        { label: "WQMP boundaries that are overlapping", value: "wqmp-overlaps" },
         { label: "Treatment BMPs that are overlapping", value: "bmp-overlaps" },
+        { label: "WQMP boundaries that are overlapping", value: "wqmp-overlaps" },
     ];
 
     // BtnGroupRadioInputComponent matches `[default]` against the option label, not its value
