@@ -1,6 +1,6 @@
 # Moving maps to MapLibre and API-served layers: plan
 
-**Card:** NPT-1165 · **Written:** 2026-12-02 · **Status:** phase 1 (inventory and design), for review
+**Card:** NPT-1165 · **Written:** 2026-12-02 · **Status:** phase 1 (inventory and design); review decisions recorded in section 6
 The overall approach is already decided: full MapLibre with Leaflet removed, static layers as PMTiles, job-recomputed layers as versioned vector tiles, and live-edited layers as short-cache vector tiles plus GeoJSON. Section 4.1 lists the places where neptune's code needs a decision of its own.
 
 Neptune's maps are drawn with Leaflet, and every reference layer comes from a separate GeoServer. This plan moves the maps to MapLibre GL with layers served by Neptune's own API, and then removes GeoServer and Leaflet. Nothing in this document is built yet.
@@ -13,7 +13,7 @@ Neptune's maps are drawn with Leaflet, and every reference layer comes from a se
 - Every map in the SPA is created by one component, `neptune-map`, and almost every GeoServer request goes through two files (`generic-wms-wfs-layer.component.ts`, `wfs.service.ts`). That makes a page-by-page migration behind one new host component practical.
 - Every filter the SPA sends is `column = id`, `column IN (ids)`, a status string, or a point/bbox intersect. None needs an expression language.
 - Map reads move to a reader-only database principal that can `SELECT` the map views and nothing else; Neptune.ExternalAPI gets its own identity; Neptune.GDALAPI stays without database access (4.10).
-- Four findings need a decision in review (section 6): how to keep Trash Generating Unit tiles fresh, how to show parcels that have a WQMP, whether small static layers really need PMTiles, and what replaces the shapefile downloads.
+- The ten review questions are decided (section 6). The ones that shape the build: all four static layers are PMTiles with an API-tile fallback, Trash Generating Unit tiles are refreshed by the edits that affect them, parcels that have a WQMP are a small live layer, and the shapefile downloads become File Geodatabase exports.
 
 ---
 
@@ -185,7 +185,7 @@ These are in today's code. The migration fixes or removes each one; none should 
 | Generated EF entity, no callers | `Neptune.EFModels/Entities/Generated/vGeoServerLoadGeneratingUnit.cs`, `vGeoServerWaterQualityManagementPlan.cs`, and their `DbSet`s | Add both to the scaffold exclude lists (`Build/build.ini`, `Build/scaffold.sh`) and re-scaffold. The registry reads views with raw SQL and needs no entities. |
 | Integration test | `Neptune.Tests/DelineationMakeValidTests.cs:110-120` | Rewrite it against `dbo.Delineation` and `pDelineationMakeValid`. The view's behaviour gets covered by the new tile-endpoint tests. |
 | Scaffold exclude lists | `Build/build.ini:16`, `Build/scaffold.sh:31`, `Build/efcorepocogenerator/…/launchSettings.json` | Remove names that no longer exist as views (`vGeoServerTrashGeneratingUnitLoad`, `…LoadBased`, the `…Export` names). |
-| Shapefile downloads through GeoServer WFS | `project-list.component.ts:184-195` | Replace with an API endpoint that exports through Neptune.GDALAPI, the way the existing GDB exports work. **Format needs a product decision** (zipped shapefile as today, or File Geodatabase like the other exports). Then drop both `vGeoServerTreatmentBMP*` views. |
+| Shapefile downloads through GeoServer WFS | `project-list.component.ts:184-195` | Replace with an API endpoint that exports a File Geodatabase through Neptune.GDALAPI, the way the existing GDB exports work (decided; this changes the download from a shapefile to a `.gdb.zip`). Then drop both `vGeoServerTreatmentBMP*` views. |
 
 No stored procedure, function, other view, job, report or ExternalAPI endpoint reads these views. After the changes above, the views belong only to the layer registry and can be renamed `vMapLayer*` at decommission.
 
@@ -206,16 +206,16 @@ Reviewed: it does not touch GeoServer.
 ### 4.1 Findings that shape the design
 
 1. **Trash Generating Units are not purely Batch.** The geometry is rebuilt nightly, but the attributes the styles use come from a view over tables that users edit all day: OVTA scores, BMP and WQMP trash-capture status, land use block attributes. GeoServer shows those changes immediately because it never caches. Under versioned tiles with a long cache, they would wait for the next nightly bump.
-   *Proposal:* keep TGUs as versioned tiles, and bump the layer's version from the edit paths that feed the view as well as from the nightly job. A bump is one row update. The edit paths are listed in 4.3.
+   *Decided:* keep TGUs as versioned tiles, and bump the layer's version from the edit paths that feed the view as well as from the nightly job. A bump is one row update. The edit paths are listed in 4.3.
    *Also a performance risk:* a tile query against `vTrashGeneratingUnitLoadStatistic` runs a 15-table join per tile. If the measured tile time is poor, the fallback is a table of tile attributes written at the end of the nightly job, with the same bump rule.
 2. **Parcels carry one live attribute.** `WQMPCount` (style `parcel_alt`, used on the OVTA pages) changes when a WQMP's parcels are edited, so it can't be baked into a PMTiles file that's rebuilt only when parcels are reloaded.
-   *Proposal:* the PMTiles file carries `ParcelID` and `ParcelNumber` only. A second, small Live layer (`ParcelsWithWqmp`, from a view of parcels that have a WQMP) draws the pink fill on top.
-3. **Small Static layers don't need PMTiles.** Jurisdictions (35 polygons), Regional Subbasins (8k) and OCTA Prioritization (8k) change rarely, but a PMTiles build, blob upload and version flip is a lot of machinery for layers this size.
-   *Proposal:* **PMTiles for Parcels only.** The other three are registered Static but served as versioned API tiles with a long cache, bumped by their refresh job. The registry keeps `Refresh` (how the data changes) separate from `Serving` (how it's delivered) so this is a one-line change per layer either way.
+   *Decided:* the PMTiles file carries `ParcelID` and `ParcelNumber` only. A second, small Live layer (`ParcelsWithWqmp`, from a view of parcels that have a WQMP) draws the pink fill on top.
+3. **Static layers need a fallback.** Parcels, Regional Subbasins and OCTA Prioritization each have a Data Hub resync job that can end by building the layer's PMTiles file. Jurisdictions has no resync, and a freshly restored QA or local database has no built files at all.
+   *Decided:* **all four Static layers are PMTiles**, built at the end of each resync job, with a manual build for Jurisdictions. Every layer can also be served as API tiles from its view, and the manifest hands out the PMTiles URL only when a built file exists for the layer's current version. Until then the layer is served as API tiles, so a restored or local database never shows a blank map.
 4. **Neptune.GDALAPI has no database access, and keeps it that way.** It parses user-uploaded files in native code, which is exactly the process that shouldn't hold a database login. So the PMTiles build can't read the view itself. The build is: a Hangfire job (in-process in Neptune.API) reads the view and streams the features to a file in blob storage, then calls a new GDALAPI endpoint that converts it. Hangfire runs one worker, so nothing else runs while a parcel build is in progress. Parcel reloads are manual and rare, so that's acceptable, but it should be measured.
 5. **The PMTiles driver is unverified at runtime.** The MaxRev 3.13.3 native libraries contain the PMTiles and MVT driver symbols, and the same package at 3.13.1 is known to build PMTiles elsewhere. Nobody has called `Ogr.GetDriverByName("PMTiles")` in neptune yet. That is the first test in the slice.
-6. **The public hostname isn't in this repo.** The SPA uses `mapserver.ocstormwatertools.org`; Terraform and Helm use `var.domainGeoserver`. The `mapserver` DNS record's owner needs identifying before decommission, and the 30-day access-log check for outside users should start now since it gates deletion.
-7. **Layer access.** Neptune authorizes with role and jurisdiction attributes, and the API's fallback policy requires authentication. All ten layers start anonymous, as they are today, so the controller is `[AllowAnonymous]`. `Access` is a required argument with no default, so every entry spells out `LayerAccess.Anonymous` and the choice is visible in the PR that adds the layer. Because the API is called from the browser, anonymous tiles are a public surface: **each anonymous layer's `TileAttributes` list goes to the client for review**, the same as `PublicAttributes` would. The lists in 4.2 are that review list.
+6. **The public hostname isn't in this repo.** The SPA uses `mapserver.ocstormwatertools.org`; Terraform and Helm use `var.domainGeoserver`. The `mapserver` DNS record's owner needs identifying before decommission.
+7. **Layer access.** Neptune authorizes with role and jurisdiction attributes, and the API's fallback policy requires authentication. All ten layers start anonymous, as they are today, so the controller is `[AllowAnonymous]`. `Access` is a required argument with no default, so every entry spells out `LayerAccess.Anonymous` and the choice is visible in the PR that adds the layer. Because the API is called from the browser, anonymous tiles are a public surface: **each anonymous layer's `TileAttributes` list is reviewed and approved in the PR that adds the layer.** The lists in 4.2 hold IDs, jurisdiction IDs and styling values only.
 8. **Map reads get their own database principal.** The map endpoints are anonymous, so they read under a reader-only principal that can see the map views and nothing else, not under the API's main identity. Section 4.10 covers it.
 
 ### 4.2 `Neptune.MapLayers` class library
@@ -267,9 +267,9 @@ new MapLayer(
 |---|---|---|---|
 | Parcels | Static | PMTiles | `ParcelID`, `ParcelNumber` |
 | ParcelsWithWqmp (new view) | Live | Tiles | `ParcelID` |
-| RegionalSubbasins | Static | Tiles (4.1 #3) | `RegionalSubbasinID` |
-| Jurisdictions | Static | Tiles | `StormwaterJurisdictionID` |
-| OCTAPrioritization | Static | Tiles | ID and the four score columns |
+| RegionalSubbasins | Static | PMTiles | `RegionalSubbasinID` |
+| Jurisdictions | Static | PMTiles | `StormwaterJurisdictionID` |
+| OCTAPrioritization | Static | PMTiles | ID and the four score columns |
 | TrashGeneratingUnits | Batch | Tiles | `TrashGeneratingUnitID`, `StormwaterJurisdictionID`, `IsPriorityLandUse`, `TrashCaptureStatus`, `AssessmentScore`, `CurrentLoadingRate`, `LoadingRateDelta` |
 | LoadGeneratingUnits | Batch | Tiles | `LoadGeneratingUnitID`, `RegionalSubbasinID` |
 | LandUseBlocks | Batch | Tiles | `LandUseBlockID`, `StormwaterJurisdictionID`, `PriorityLandUseTypeID`, `PermitTypeID` |
@@ -296,10 +296,10 @@ CREATE TABLE dbo.MapLayerVersion
 
 | Layer | Bumped by |
 |---|---|
-| Parcels | the PMTiles build job, after the new file is uploaded (4.6) |
-| RegionalSubbasins | end of `RegionalSubbasinRefreshJob` |
-| OCTAPrioritization | end of `OCGISService.RefreshOCTAPrioritizations` |
-| Jurisdictions | a release script, if the geometry is ever replaced |
+| Parcels | the PMTiles build job, enqueued at the end of `OCGISService.RefreshParcels`, after the new file is uploaded (4.6) |
+| RegionalSubbasins | the PMTiles build job, enqueued at the end of `RegionalSubbasinRefreshJob` |
+| OCTAPrioritization | the PMTiles build job, enqueued at the end of `OCGISService.RefreshOCTAPrioritizations` |
+| Jurisdictions | the PMTiles build job, run by hand (no resync exists for this layer) |
 | LoadGeneratingUnits | end of `LoadGeneratingUnitRefreshJob` (both modes) |
 | LandUseBlocks | end of `LandUseBlockUploadBackgroundJob`; `PUT land-use-blocks/{id}` |
 | TrashGeneratingUnits | end of `TrashGeneratingUnitRefreshJob`; end of `LandUseBlockUploadBackgroundJob`; and, per 4.1 #1, the saves that change its styled attributes: OVTA finalize / return to edit / delete / bulk upload, land use block edit, BMP and WQMP trash-capture status changes, delineation save and delete |
@@ -310,7 +310,7 @@ All under `map-layers`, in `MapLayersController`. An unknown `layerKey` returns 
 
 | Endpoint | Returns | Notes |
 |---|---|---|
-| `GET map-layers` | Manifest: for each layer its key, serving mode, current version, zoom range and tile or PMTiles URL template | Cached 30 s. The map host reads it once per page. |
+| `GET map-layers` | Manifest: for each layer its key, serving mode, current version, zoom range and tile or PMTiles URL template | Cached 30 s. The map host reads it once per page. A PMTiles layer with no built file for its current version is listed with its tile URL instead (4.1 #3). |
 | `GET map-layers/{layerKey}/tiles/{z}/{x}/{y}.pbf?v=` | `application/vnd.mapbox-vector-tile` | 204 for an empty tile or one below the layer's minimum zoom. |
 | `GET map-layers/{layerKey}/features?ids=` and `POST …/features` (IDs in the body) | GeoJSON `FeatureCollection` with whole geometries | For highlight, zoom-to and edit forms. Capped, with a `Truncated` flag. |
 | `GET map-layers/{layerKey}/at?longitude=&latitude=` | GeoJSON features under a point | Replaces the five WFS point lookups. |
@@ -342,14 +342,16 @@ All under `map-layers`, in `MapLayersController`. An unknown `layerKey` returns 
 
 ### 4.6 PMTiles build
 
-1. **Trigger.** `OCGISService.RefreshParcels` enqueues `MapLayerPmtilesBuildJob(MapLayerKey.Parcels)` when it finishes. A SitkaAdmin endpoint enqueues the same job by hand.
+1. **Trigger.** Each Static layer's resync job enqueues `MapLayerPmtilesBuildJob(layerKey)` when it finishes: `OCGISService.RefreshParcels`, `RegionalSubbasinRefreshJob` and `OCGISService.RefreshOCTAPrioritizations`. A SitkaAdmin endpoint enqueues the same job by hand for any layer; that is the only trigger for Jurisdictions, and the way to build files after a database restore.
 2. **Stage** (Neptune.Jobs, running in the API). Read the registry's view and tile attributes through the kit's reader connection (4.10), stream them to newline-delimited GeoJSON and upload it to blob storage, following `BlobStorageWritingJob<T>`. The GDAL API is handed a blob pointer and never a database login. It is streamed, not built in memory: 980k parcels is on the order of a gigabyte of GeoJSON.
 3. **Convert** (Neptune.GDALAPI). New endpoint `POST ogr2ogr/geojson-to-pmtiles` with the same blob-pointer DTO style as the existing endpoints: source container and name, layer name, attribute list, min and max zoom, destination container and name. It downloads to local disk, runs the in-process `VectorTranslate` with `-f PMTiles -dialect OGRSQL -sql "SELECT …" -t_srs EPSG:4326 -dsco MINZOOM= -dsco MAXZOOM=`, and uploads the result with `IAzureStorage.UploadAsync`. The output dataset must be closed with `Close()` followed by `GC.SuppressFinalize`; without that, a double free crashes the process.
 4. **Flip.** The job writes to `map-tiles/Parcels/{newVersion}.pmtiles`, verifies the blob exists and is non-empty, then bumps `MapLayerVersion`. A half-written file is never the current version.
 5. **Serve.** `GET map-layers/Parcels/pmtiles?v=` opens the blob as a seekable stream and returns `File(stream, "application/vnd.pmtiles", entityTag, enableRangeProcessing: true)`.
 6. **Clean up.** Each build deletes versions more than a day old, keeping the previous one for rollback.
 
-The `map-tiles` container is created in Terraform, private. Serving through the API avoids a public container and its CORS setup for now. If range requests turn out to load the single API replica, the fallback is a public container read directly by the browser.
+The `map-tiles` container is created in Terraform, private, and the files are served through the API (decided). That avoids a public container and its CORS setup, and leaves room to restrict a layer later. If range requests turn out to load the single API replica, the fallback is a public container read directly by the browser.
+
+The three small layers build in seconds. Only the Parcels build is long enough to hold up the Hangfire worker.
 
 For scale: a comparable build of 509k parcels at zoom 12–16 took about 11 minutes and produced 94 MB. Neptune's parcels are about twice that.
 
@@ -392,12 +394,12 @@ Each page moves whole. Leaflet and MapLibre never share a map.
 
 | Wave | Pages | What it proves |
 |---|---|---|
-| 0 | Vertical slice (section 5) | Tiles, PMTiles, identify, edit, timings |
+| 0 | Vertical slice (section 5), on its own branch. Once it is measured and reviewed, the kit merges through ordinary PRs without the preview page. | Tiles, PMTiles, identify, edit, timings |
 | 1 | Point pickers (`lat-lon-picker`), then view-only detail pages: treatment BMP, load generating unit, regional subbasin, revision request, OVTA area, observations map, project detail, WQMP detail | Host, basemaps, markers, reference layers, single-feature highlight |
 | 2 | Hybrid grid pages: jurisdictions, regional subbasins, load generating units, parcels, WQMPs, treatment BMPs, land use blocks, OVTA areas | The shared selection API in both directions; clustering |
 | 3 | Trash home and the home field-actions panel | The TGU styles, style switching, point identify across layers |
 | 4 | Planning map, OCTA dashboard, project workflow steps, project-list export links | OCTA choropleth, Angular popups, BMP placement, the export replacement from section 2 |
-| 5 | OVTA workflow and OVTA area edit-location | Parcel multi-select, drawing, **testing on the field tablets** |
+| 5 | OVTA workflow and OVTA area edit-location | Parcel multi-select and drawing on the field tablets (first tablet test is in the slice) |
 | 6 | Delineation map (finish beyond the slice), new revision request, WQMP edit-boundary and edit-parcels, create-inventoried-BMP modal | The remaining editors |
 | 7 | Remove `leaflet` and its plugins from `package.json`, the `leaflet/` folder, `wfs.service.ts`, `leaflet-helper.service.ts`, `geoserverMapServiceUrl`, and the grouped-layer-control script; update `.claude/skills/migrate-map` and `plan-story` | "Nothing imports Leaflet" |
 
@@ -407,7 +409,7 @@ Before the release that ships wave 7: side-by-side screenshots of each page agai
 
 Not designed in detail here; listed so nothing is forgotten.
 
-- **Outside consumers.** Turn on gateway access logs for the map host for 30 days and look for `GetCapabilities`, `service=WFS` and `service=WMS` callers. If there are any, they move to OGC API – Features on Neptune.ExternalAPI (which today serves only authenticated tabular endpoints and no geometry) before the hostname goes.
+- **Outside consumers.** No access-log check is planned (decided). If an outside GIS consumer of the map host turns up before decommission, it moves to OGC API – Features on Neptune.ExternalAPI, which today serves only authenticated tabular endpoints and no geometry.
 - **Decommission, one release after the maps ship.** Everything that exists only for GeoServer: its Helm subchart, pipeline stage and Terraform resources, its database user, the Datadog synthetic (replaced with one that fetches a known tile), the `geoserver` services in `docker-compose` and `.devcontainer`, the `Neptune.GeoServer/` folder, the GeoServer-only database objects in 1.1, and the `mapserver` DNS records.
 - **Done check.** Each database principal is checked with `fn_my_permissions` (4.10): the map reader and the ExternalAPI identity must have no access to tables outside what they serve.
 
@@ -424,6 +426,8 @@ The map endpoints are anonymous, so the map code reads under a principal that ca
 | 5 | Review the main application identity's database roles and narrow them where the application doesn't need them. | Least privilege. |
 
 Version bumps are writes, so they stay on the main identity: the jobs and endpoints in 4.3 call `MapLayerVersions.BumpAsync` on the `NeptuneDbContext` connection, and the kit only reads the table.
+
+**Timing (decided).** Step 1 and the separate `MapLayerConnectionString` setting are built in the slice. Step 2, the second identity with its Terraform and pipeline grant, arrives in the first PR that deploys map endpoints, so they never run under the main identity in QA or production. Steps 3 to 5 follow separately.
 
 Locally and in tests, `MapLayerConnectionString` defaults to `DatabaseConnectionString`. An integration test covers the role itself: `EXECUTE AS USER` a test principal in `MapLayerReader`, run a tile query (succeeds) and a `SELECT` from a table outside the map views (denied).
 
@@ -444,13 +448,15 @@ The second query must return no rows for the map reader and for the ExternalAPI 
 
 **Goal:** one Static layer and one Live layer, end to end on one page, so tile timings and the editing flow are measured before the rest is built.
 
-**Page:** a new route beside the existing delineation map (for example `/delineation/delineation-map-preview`, SitkaAdmin only). The existing Leaflet page stays untouched until wave 6. The preview page has basemaps, **Parcels (PMTiles)** and **Delineations (live tiles)**, and nothing else.
+**Page:** a new route beside the existing delineation map (for example `/delineation/delineation-map-preview`). The existing Leaflet page stays untouched until wave 6. The preview page has basemaps, **Parcels (PMTiles)** and **Delineations (live tiles)**, and nothing else.
+
+**Where it lives (decided):** on its own branch, not merged or deployed. Measurements come from local runs against a production-sized database. The preview page itself is never merged; the kit behind it merges once the slice is reviewed.
 
 **Backend**
 
 1. `Neptune.MapLayers` with the kit and two registry entries (Parcels, Delineations).
-2. `dbo.MapLayerVersion`, and the `MapLayerReader` role with `SELECT` on it and on the two views. The kit reads through `MapLayerConnectionString`. Provisioning the second identity in QA (4.10 step 2) is part of the slice; the ExternalAPI identity (step 3) is not.
-3. `MapLayersController`: manifest, tiles, `features`, `at`, `pmtiles`.
+2. `dbo.MapLayerVersion`, and the `MapLayerReader` role with `SELECT` on it and on the two views. The kit reads through `MapLayerConnectionString`. The second identity (4.10 step 2) is not part of the slice, because nothing in it deploys.
+3. `MapLayersController`: manifest (including the fallback to API tiles when no PMTiles file exists), tiles, `features`, `at`, `pmtiles`.
 4. API host changes from 4.5 (compression, CORS, application part). Rate limiting can follow.
 5. GDALAPI `ogr2ogr/geojson-to-pmtiles`, `MapLayerPmtilesBuildJob`, the `map-tiles` container, and a SitkaAdmin endpoint to enqueue the build.
 
@@ -485,21 +491,26 @@ The second query must return no rows for the map reader and for the ExternalAPI 
 | PMTiles range requests per map view, and API time for each | Browser network panel |
 | Time to first complete draw, old page against the preview page, same view | Browser performance panel |
 | Edit round trip: save to the corrected shape visible | Stopwatch on the preview page |
-| The same edit on a touch device | A field tablet, if one is available |
+| Parcels served as API tiles (the fallback path) at zoom 12–16: tile time and size | Local production copy, before the PMTiles file is built |
+| The same edit on a field tablet | A representative tablet. The slice isn't deployed, so the tablet has to reach the developer machine's dev server. |
 
-**Done when:** the tests pass, the table above is filled in, and the open questions in section 6 that depend on measurements have an answer.
+**Done when:** the tests pass and the table above is filled in.
 
 ---
 
-## 6. Questions for review
+## 6. Review decisions (2026-12-02)
 
-1. **TGU freshness (4.1 #1).** Bump the version from the edit paths, or accept that TGU colours update nightly? Today they update immediately.
-2. **Parcels with a WQMP (4.1 #2).** Is a second small layer acceptable, or is the pink parcel fill on the OVTA pages no longer needed now that WQMP boundaries are their own layer?
-3. **Small Static layers (4.1 #3).** PMTiles for Parcels only, with the other three as versioned API tiles?
-4. **Shapefile downloads (section 2).** Keep shapefile, or switch to File Geodatabase like the other exports?
-5. **PMTiles delivery (4.6).** Through the API to start, as proposed, or a public blob container from day one?
-6. **Slice visibility (section 5).** Is a SitkaAdmin-only preview route acceptable in a release, or should the slice stay on its branch until wave 6?
-7. **Field devices.** Which tablets do OVTA crews use, and can one be borrowed for the slice?
-8. **Outside users.** Who owns the `mapserver.ocstormwatertools.org` DNS record, and can gateway access logging be turned on now so the 30 days are already counted when the maps ship?
-9. **Tile attributes (4.1 #7).** Every layer is anonymous, so the attribute lists in 4.2 are public. Who at the client reviews them, and when?
-10. **Identities (4.10).** Is the second, reader-only identity for the map kit part of the slice as proposed, or does the slice run on the main identity in QA and the split follows?
+| # | Question | Decision |
+|---|---|---|
+| 1 | How fresh are Trash Generating Unit colours? (4.1 #1) | Versioned tiles, with the version bumped by the edits that feed the view as well as by the nightly job. |
+| 2 | How are parcels that have a WQMP shown? (4.1 #2) | A small live layer, `ParcelsWithWqmp`, drawn over the parcel file. |
+| 3 | Which static layers are PMTiles? (4.1 #3) | All four. Each falls back to API tiles until a file has been built for it. Jurisdictions is built by hand. |
+| 4 | What replaces the shapefile downloads? (section 2) | File Geodatabase exports through the GDAL API. |
+| 5 | How is a PMTiles file delivered? (4.6) | Through the API, from a private container. |
+| 6 | Where does the slice live? (section 5) | On its own branch, not deployed. The kit merges after the slice is reviewed; the preview page does not. |
+| 7 | When are field devices tested? | In the slice, on a representative tablet. |
+| 8 | Is there an access-log check for outside users? (4.9) | No. |
+| 9 | Who approves the public tile attribute lists? (4.1 #7) | Reviewed and approved in the PR that adds each layer. |
+| 10 | When is the reader-only identity added? (4.10) | The role and the separate connection setting in the slice; the identity with the first PR that deploys map endpoints. |
+
+Still to find out before decommission: who owns the `mapserver.ocstormwatertools.org` DNS record.
