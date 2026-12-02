@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnInit, inject, signal } from "@angular/core";
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, DestroyRef, OnInit, inject, signal } from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { AsyncPipe, DatePipe } from "@angular/common";
 import { ColDef } from "ag-grid-community";
 import { BehaviorSubject, EMPTY, Observable, catchError, shareReplay, switchMap } from "rxjs";
@@ -73,16 +74,19 @@ export class DelineationReconciliationReportComponent implements OnInit {
     private readonly cdr = inject(ChangeDetectorRef);
     private readonly router = inject(Router);
     private readonly route = inject(ActivatedRoute);
+    private readonly destroyRef = inject(DestroyRef);
 
     ngOnInit(): void {
         this.discrepancyColumnDefs = this.buildDiscrepancyColumnDefs();
         this.overlapColumnDefs = this.buildOverlapColumnDefs();
         this.wqmpOverlapColumnDefs = this.buildWqmpOverlapColumnDefs();
 
-        const initialTab = this.route.snapshot.queryParamMap.get("tab") as ActiveTab | null;
-        if (initialTab && this.tabOptions.some((o) => o.value === initialTab)) {
-            this.activeTab.set(initialTab);
-        }
+        // Observed, not read once: the menu link back to this page drops `?tab=` while the component is reused,
+        // and the page should then show the first tab, as it would after a refresh.
+        this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+            const tab = params.get("tab") as ActiveTab | null;
+            this.activeTab.set(tab && this.tabOptions.some((o) => o.value === tab) ? tab : "discrepancies");
+        });
 
         this.context$ = this.delineationService.getReconciliationReportContextDelineation();
 
