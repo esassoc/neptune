@@ -1,9 +1,9 @@
 # Moving maps to MapLibre and API-served layers: plan
 
-**Card:** NPT-1165 · **Written:** 2026-12-02 · **Status:** phase 1 (inventory and design); review decisions recorded in section 6
+**Card:** NPT-1165 · **Written:** 2026-12-02 · **Updated:** 2026-12-03 · **Status:** design reviewed (decisions in section 6); vertical slice and first migrated page built and measured (section 5); the kit is being brought to develop
 The overall approach is already decided: full MapLibre with Leaflet removed, static layers as PMTiles, job-recomputed layers as versioned vector tiles, and live-edited layers as short-cache vector tiles plus GeoJSON. Section 4.1 lists the places where neptune's code needs a decision of its own.
 
-Neptune's maps are drawn with Leaflet, and every reference layer comes from a separate GeoServer. This plan moves the maps to MapLibre GL with layers served by Neptune's own API, and then removes GeoServer and Leaflet. Nothing in this document is built yet.
+Neptune's maps are drawn with Leaflet, and every reference layer comes from a separate GeoServer. This plan moves the maps to MapLibre GL with layers served by Neptune's own API, and then removes GeoServer and Leaflet. Sections 1 to 4 are the plan as reviewed. Section 5 records what has been built and measured since, starting with a summary of what the slice answered.
 
 ## Summary
 
@@ -344,7 +344,6 @@ All under `map-layers`, in `MapLayersController`. An unknown `layerKey` returns 
 - Reference the library; `AddApplicationPart(typeof(MapLayersController).Assembly)`; register `MapLayerOptions` with the reader connection from 4.10.
 - Add `application/vnd.mapbox-vector-tile` to response compression (`Startup.cs:89-96`).
 - CORS (`Startup.cs:293-302`): expose `Content-Range`, `Accept-Ranges` and `ETag`, and allow the `Range` request header. The SPA and API are on different origins, and the PMTiles client reads byte ranges.
-- Per-IP fixed-window rate limit on `map-layers/*`, with forwarded headers configured so the limit keys on the client and not the gateway.
 - Datadog: tag the map endpoints so they get their own latency and error monitors, and alert on the skipped-geometry warning count.
 - Check each served geometry column's execution plan. SQL Server sometimes ignores a spatial index through a view and needs a hint.
 
@@ -431,11 +430,10 @@ The map endpoints are anonymous, so the map code reads under a principal that ca
 | 2 | The map kit inside Neptune.API opens its connections as a second, reader-only identity (`neptune-<env>-maplayer-identity`) that is a member of `MapLayerReader` and nothing else. It is federated to the API's service account. The kit takes its own connection string (`MapLayerConnectionString`), which names that identity's client ID. | Anonymous map requests never run under the identity that can write. This catches kit bugs. It does not contain code execution inside the API pod, which could request either identity; only moving the map endpoints to their own pod would. |
 | 3 | Neptune.ExternalAPI gets its own identity, federated only to the `neptune-externalapi` service account, in `MapLayerReader` plus `SELECT` on the views its existing endpoints read (and `EXECUTE` on any procedure they call; to be listed). No write roles. | A pod can only get tokens for identities that trust its service account, so this is real containment for the public-facing API. |
 | 4 | Neptune.GDALAPI stays without a database identity. Later, give it its own identity for blob access, scoped to the tile and staging containers. | It runs native parsers on uploaded files. |
-| 5 | Review the main application identity's database roles and narrow them where the application doesn't need them. | Least privilege. |
 
 Version bumps are writes, so they stay on the main identity: the jobs and endpoints in 4.3 call `MapLayerVersions.BumpAsync` on the `NeptuneDbContext` connection, and the kit only reads the table.
 
-**Timing (decided).** Step 1 and the separate `MapLayerConnectionString` setting are built in the slice. Step 2, the second identity with its Terraform and pipeline grant, arrives in the first PR that deploys map endpoints, so they never run under the main identity in QA or production. Steps 3 to 5 follow separately.
+**Timing (decided).** Step 1 and the separate `MapLayerConnectionString` setting are built in the slice. Step 2, the second identity with its Terraform and pipeline grant, arrives in the first PR that deploys map endpoints, so they never run under the main identity in QA or production. Steps 3 and 4 follow separately.
 
 Locally and in tests, `MapLayerConnectionString` defaults to `DatabaseConnectionString`. An integration test covers the role itself: `EXECUTE AS USER` a test principal in `MapLayerReader`, run a tile query (succeeds) and a `SELECT` from a table outside the map views (denied).
 
@@ -465,7 +463,7 @@ The second query must return no rows for the map reader and for the ExternalAPI 
 1. `Neptune.MapLayers` with the kit and two registry entries (Parcels, Delineations).
 2. `dbo.MapLayerVersion`, and the `MapLayerReader` role with `SELECT` on it and on the two views. The kit reads through `MapLayerConnectionString`. The second identity (4.10 step 2) is not part of the slice, because nothing in it deploys.
 3. `MapLayersController`: manifest (including the fallback to API tiles when no PMTiles file exists), tiles, `features`, `at`, `pmtiles`.
-4. API host changes from 4.5 (compression, CORS, application part). Rate limiting can follow.
+4. API host changes from 4.5 (compression, CORS, application part).
 5. GDALAPI `ogr2ogr/geojson-to-pmtiles`, `MapLayerPmtilesBuildJob`, the `map-tiles` container, and a SitkaAdmin endpoint to enqueue the build.
 
 **Frontend**
@@ -503,6 +501,38 @@ The second query must return no rows for the map reader and for the ExternalAPI 
 | The same edit on a field tablet | A representative tablet. The slice isn't deployed, so the tablet has to reach the developer machine's dev server. |
 
 **Done when:** the tests pass and the table above is filled in.
+
+### What the slice answered (2026-12-03)
+
+The slice was built to answer the questions that could have stopped this approach. The figures behind each answer are in the results below.
+
+| Question | Answer |
+|---|---|
+| Are the new tiles faster than the existing map's at every zoom, including the county view? | Yes, after rework. A county-zoom delineation tile went from 870 ms and 222 KB to about 100 ms and 14 KB; the existing map takes 239 ms for the two tiles covering the same area. Zoomed in, a tile takes 17–25 ms, and 3–13 ms once cached. |
+| Does the PMTiles driver in the GDAL build work? | Yes, on Windows and in the Linux container. The real job built a file for 984,748 parcels in 318 s. |
+| Can the GDAL API build tiles without a database login? | Yes. The job stages the layer to blob storage and hands the GDAL API a blob pointer. |
+| Is serving a PMTiles file through the API fast enough? | Yes from a developer machine: 66–100 ms per range request, once the storage client's read-ahead was reduced. |
+| Does edit, save and redraw work on a live layer? | Yes. Save to redrawn tiles took 914 ms, and a second open tab showed the edit within 30 seconds. |
+| Can the map learn that data changed without reading the data again? | Yes. A save raises the layer's version through an interceptor; writes that bypass the change tracker raise it explicitly. |
+| Can the database enforce what the map code may read? | Yes. A test principal in `MapLayerReader` reads every layer and is denied everything else. |
+| Can an existing page move without losing anything? | Yes for a view-only page. The Treatment BMP detail map has every layer it had before. |
+
+Things the slice found that the design did not anticipate:
+
+- Several SQL Server spatial patterns are 10 to 100 times slower than they look: a `CASE` over a geometry, several spatial calls in one select list, `Reduce()`, and a checksum over a whole layer. Splitting the work into two statements with the test in `WHERE` avoided all of them.
+- Simplifying before clipping, and sending shapes too small to see as dots, were both needed to beat the existing map when zoomed out.
+- Where shapes overlap, a click returned the large one underneath. The layer now reports every feature under a click and the page picks the smallest.
+- The storage client's default read-ahead made each small range request fetch 4 MB.
+
+Still open:
+
+- Range requests for a PMTiles file from inside the cluster. They have only been timed from a developer machine.
+- A field tablet.
+- First-draw time against the existing Leaflet page on the same view.
+- Labels. The font files are not built, so parcel numbers are not shown and cluster counts are drawn as HTML.
+- Drawing a new delineation for a BMP that has none. Only reshaping an existing one was tried.
+- Selecting features on a reference layer. No migrated page needs it yet.
+- The pages with their own layers and filters: the trash maps, the planning maps and the OVTA workflow.
 
 ### Results so far (2026-12-02)
 
