@@ -15,7 +15,7 @@ import { Alert } from "src/app/shared/models/alert";
 import { AlertContext } from "src/app/shared/models/enums/alert-context.enum";
 import { AlertService } from "src/app/shared/services/alert.service";
 import { downloadDataHubTemplate } from "src/app/shared/helpers/data-hub-template-download";
-import { jurisdictionErrorMessage } from "src/app/shared/helpers/jurisdiction-forbidden";
+import { JURISDICTION_FORBIDDEN_MESSAGE, uploadErrorMessage } from "src/app/shared/helpers/jurisdiction-forbidden";
 
 @Component({
     selector: "simplified-bmp-upload",
@@ -83,7 +83,7 @@ export class SimplifiedBmpUploadComponent implements OnInit {
             },
             error: (err) => {
                 this.isUploading.set(false);
-                this.alertService.pushAlert(new Alert(jurisdictionErrorMessage(err, "Upload failed. Check the file format and try again."), AlertContext.Danger, true));
+                this.alertService.pushAlert(new Alert(uploadErrorMessage(err, JURISDICTION_FORBIDDEN_MESSAGE), AlertContext.Danger, true));
             },
         });
     }

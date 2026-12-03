@@ -66,6 +66,16 @@ export class AppComponent {
             }
         });
 
+        // NPT-1160: sign-out returns to the site root (the one URL Auth0 always accepts), then lands the user
+        // back on the module they signed out of.
+        const postLogoutTarget = sessionStorage.getItem("postLogoutTarget");
+        if (postLogoutTarget) {
+            sessionStorage.removeItem("postLogoutTarget");
+            if (this.isSafeSpaTarget(postLogoutTarget)) {
+                this.router.navigateByUrl(postLogoutTarget, { replaceUrl: true });
+            }
+        }
+
         this.isIframe = window !== window.parent && !window.opener;
         const environmentClassName = environment.production ? "env-prod" : environment.staging ? "env-qa" : "env-dev";
         this.renderer.addClass(this._document.body, environmentClassName);
