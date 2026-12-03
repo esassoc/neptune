@@ -17,13 +17,16 @@ export default class TinyMCEHelpers {
                 "undo redo | styleselect | bold italic | bullist numlist | alignleft aligncenter alignright alignjustify | outdent indent | blockquote table | image media link unlink | styles | code",
             selector: "textarea",
             file_picker_types: "image",
-            images_file_types: "jpg,svg,webp,gif",
+            // Only the raster formats the sanitizers keep (RichTextSanitizer, sanitize-html.ts). Any other image type
+            // would show in the editor and then be stripped on save.
+            images_file_types: "jpeg,jpg,jpe,png,gif,webp",
             promotion: false,
             // This is from the TinyMCE documentation on how to handle image uploads
             file_picker_callback: (cb, value, meta) => {
                 const input = document.createElement("input");
                 input.setAttribute("type", "file");
-                input.setAttribute("accept", "image/*");
+                // Same raster-only list as images_file_types above.
+                input.setAttribute("accept", "image/png,image/jpeg,image/gif,image/webp");
                 input.addEventListener("change", (e) => {
                     const file = (e.target as any).files[0];
 

@@ -220,6 +220,11 @@ export class NeptuneMapComponent implements OnInit, AfterViewInit, OnDestroy {
                 legendItem.Title = showEmptyTitle ? "" : obj.group && obj.group.name ? obj.group.name : obj.name;
                 if (LeafletHelperService.hasLegendHtml(obj.layer)) {
                     const legendHtml = obj.layer.legendHtml;
+                    // legendHtml is markup written in code, never stored or user-entered: a layer component's
+                    // #legend template (MapLayerBase.initLayer), a static <img> swatch set by a page, or the
+                    // swatches DelineationsLayerComponent builds from constant colors. It is trusted as-is so the
+                    // swatches' inline styles (background, border, flex) survive.
+                    // eslint-disable-next-line no-restricted-syntax
                     legendItem.LegendHtml = this.sanitizer.bypassSecurityTrustHtml(legendHtml);
                 } else if (LeafletHelperService.hasUrl(obj.layer) && LeafletHelperService.hasWMSParams(obj.layer)) {
                     legendItem.WmsUrl = LeafletHelperService.getLayerUrl(obj.layer);
