@@ -72,7 +72,7 @@ export class RegionalSubbasinDetailComponent implements OnInit {
             this.utilityFunctionsService.createDecimalColumnDef("Impervious Cover (ac)", "ImperviousCover"),
         ];
         this.loadGeneratingUnitsColumnDefs = [
-            this.utilityFunctionsService.createLinkColumnDef("LGU ID", "LoadGeneratingUnitID", "LoadGeneratingUnitID", {
+            this.utilityFunctionsService.createIDLinkColumnDef("LGU ID", "LoadGeneratingUnitID", {
                 InRouterLink: "/load-generating-units/",
             }),
             this.utilityFunctionsService.createLinkColumnDef("TreatmentBMP", "TreatmentBMPName", "TreatmentBMPID", {
