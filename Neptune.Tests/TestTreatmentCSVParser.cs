@@ -66,6 +66,30 @@ namespace Neptune.Tests
         }
 
         [TestMethod]
+        public void TestUpdatingExistingBMPDoesNotCreateCustomAttributesTheCsvDoesNotMention()
+        {
+            // NPT-1163: the CSV has no custom attribute columns, so an existing BMP keeps its attributes as they are.
+            var existing = _dbContext.TreatmentBMPs.AsNoTracking()
+                .Where(x => x.ProjectID == null && x.CustomAttributes.Any())
+                .Select(x => new { x.TreatmentBMPName, x.TreatmentBMPTypeID, x.StormwaterJurisdiction.Organization.OrganizationName })
+                .FirstOrDefault();
+            if (existing == null)
+            {
+                Assert.Inconclusive("The local database has no inventory BMP with custom attributes.");
+            }
+
+            // Owner, Trash Capture Status and Sizing Basis are required headers for the type; blank cells leave an existing BMP's values alone.
+            var csv = $"BMP Name,Latitude,Longitude,Jurisdiction,Owner,Trash Capture Status,Sizing Basis\n\"{existing.TreatmentBMPName}\",33.7,-117.8,\"{existing.OrganizationName}\",,,";
+            var treatmentBMPTypeID = existing.TreatmentBMPTypeID;
+            var treatmentBMPs = TreatmentBMPCsvParserHelper.CSVUpload(_dbContext, csv, treatmentBMPTypeID, out var errorList, out var customAttributes, out var customAttributeValues);
+            Assert.IsTrue(!errorList.Any(), string.Join("; ", errorList));
+            Assert.IsTrue(treatmentBMPs[0].TreatmentBMPID > 0, "Test BMP should be an existing one");
+            Assert.IsFalse(customAttributes.Any(x => x.CustomAttributeID <= 0), "No new custom attribute rows expected for an existing BMP");
+            Assert.IsFalse(customAttributeValues.Any(), "No custom attribute values expected when the CSV has no attribute columns");
+            Assert.IsFalse(_dbContext.ChangeTracker.Entries<CustomAttribute>().Any(x => x.State == EntityState.Added), "Nothing should be queued for insert");
+        }
+
+        [TestMethod]
         public void TestBMPNameExistsAndMatchingJurisdictionAndType()
         {
             const string csv = @"BMP Name,Latitude,Longitude,Jurisdiction, Owner,Year Built or Installed,Asset ID in System of Record, Required Lifespan of Installation,Allowable End Date of Installation (if applicable), Required Field Visits Per Year, Required Post-Storm Field Visits Per Year,Notes,Trash Capture Status,Sizing Basis

@@ -11,6 +11,7 @@ import { NeptunePageTypeEnum } from "src/app/shared/generated/enum/neptune-page-
 import { Alert } from "src/app/shared/models/alert";
 import { AlertContext } from "src/app/shared/models/enums/alert-context.enum";
 import { AlertService } from "src/app/shared/services/alert.service";
+import { uploadErrorMessage } from "src/app/shared/helpers/jurisdiction-forbidden";
 import { downloadDataHubTemplate } from "src/app/shared/helpers/data-hub-template-download";
 
 @Component({
@@ -62,9 +63,9 @@ export class OvtaUploadComponent {
                 this.successMessage.set(`Successfully bulk uploaded OVTAs from ${result.RowsProcessed} row(s).`);
                 this.fileControl.reset();
             },
-            error: () => {
+            error: (err) => {
                 this.isUploading.set(false);
-                this.alertService.pushAlert(new Alert("Upload failed. Check the file format and try again.", AlertContext.Danger, true));
+                this.alertService.pushAlert(new Alert(uploadErrorMessage(err), AlertContext.Danger, true));
             },
         });
     }
