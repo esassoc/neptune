@@ -341,9 +341,9 @@ public static class TreatmentBMPs
 
     public static async Task<FeatureCollection> ListInventoryIsVerifiedByPersonAsFeatureCollectionAsync(NeptuneDbContext dbContext, PersonDto person)
     {
-        var treatmentBmps = await ListByPersonAsync(dbContext, person);
+        var treatmentBmps = await ListInventoryVerifiedForMapAsync(dbContext, person, null, true);
 
-        return AsFeatureCollection(treatmentBmps.Where(x => x.ProjectID == null && x.InventoryIsVerified).ToList());
+        return AsFeatureCollection(treatmentBmps);
     }
 
     public static async Task<FeatureCollection> ListInventoryIsVerifiedByPersonAndJurisdictionIDAsFeatureCollectionAsync(
@@ -351,9 +351,36 @@ public static class TreatmentBMPs
         PersonDto person,
         int jurisdictionID)
     {
-        var treatmentBmps = await ListByPersonAsync(dbContext, person, false);
+        var treatmentBmps = await ListInventoryVerifiedForMapAsync(dbContext, person, jurisdictionID, false);
 
-        return AsFeatureCollection(treatmentBmps.Where(x => x.ProjectID == null && x.StormwaterJurisdictionID == jurisdictionID && x.InventoryIsVerified).ToList());
+        return AsFeatureCollection(treatmentBmps);
+    }
+
+    // NPT-1167: the map markers only read the BMP's point, name, type name, trash capture status and jurisdiction, so this
+    // filters in SQL and loads just the BMP and its type. It used to load every BMP the caller could see, with its
+    // delineation polygon, project and all custom attribute values, and filter afterwards in memory, which ran the API
+    // out of memory.
+    private static async Task<List<TreatmentBMP>> ListInventoryVerifiedForMapAsync(NeptuneDbContext dbContext, PersonDto? person, int? jurisdictionID, bool checkIsAnalyzedInModelingModule)
+    {
+        var viewableJurisdictionIDs = (person == null || !(person.RoleID == (int)RoleEnum.Admin || person.RoleID == (int)RoleEnum.SitkaAdmin))
+            ? await StormwaterJurisdictionPeople.ListViewableStormwaterJurisdictionIDsByPersonIDForBMPsAsync(dbContext, person?.PersonID)
+            : null;
+
+        var query = dbContext.TreatmentBMPs.AsNoTracking()
+            .Include(x => x.TreatmentBMPType)
+            .Where(x => x.ProjectID == null && x.InventoryIsVerified && (!checkIsAnalyzedInModelingModule || x.TreatmentBMPType.IsAnalyzedInModelingModule));
+
+        if (viewableJurisdictionIDs != null)
+        {
+            query = query.Where(x => viewableJurisdictionIDs.Contains(x.StormwaterJurisdictionID));
+        }
+
+        if (jurisdictionID.HasValue)
+        {
+            query = query.Where(x => x.StormwaterJurisdictionID == jurisdictionID.Value);
+        }
+
+        return await query.ToListAsync();
     }
 
     // NPT-1092: inventoried Treatment BMPs linked to a WQMP, as map markers for the boundary editors.
