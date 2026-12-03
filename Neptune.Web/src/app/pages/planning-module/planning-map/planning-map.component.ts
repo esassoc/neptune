@@ -118,7 +118,7 @@ export class PlanningMapComponent implements OnInit {
         this.boundingBox$ = this.stormwaterJurisdictionService.getBoundingBoxStormwaterJurisdiction();
 
         this.columnDefs = [
-            this.utilityFunctionsService.createLinkColumnDef("Project ID", "ProjectID", "ProjectID", {
+            this.utilityFunctionsService.createIDLinkColumnDef("Project ID", "ProjectID", {
                 InRouterLink: "/planning/projects/",
             }),
             this.utilityFunctionsService.createLinkColumnDef("Project Name", "ProjectName", "ProjectID", {

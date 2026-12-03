@@ -50,7 +50,7 @@ export class RegionalSubbasinsComponent {
 
     ngOnInit(): void {
         this.columnDefs = [
-            this.utilityFunctionsService.createLinkColumnDef("RSB ID", "RegionalSubbasinID", "RegionalSubbasinID", {
+            this.utilityFunctionsService.createIDLinkColumnDef("RSB ID", "RegionalSubbasinID", {
                 InRouterLink: "/regional-subbasins/",
             }),
             this.utilityFunctionsService.createBasicColumnDef("Drain ID", "DrainID"),

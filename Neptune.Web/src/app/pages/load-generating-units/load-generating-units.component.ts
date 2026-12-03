@@ -45,7 +45,7 @@ export class LoadGeneratingUnitsComponent {
 
     ngOnInit(): void {
         this.columnDefs = [
-            this.utilityFunctionsService.createLinkColumnDef("LGU ID", "LoadGeneratingUnitID", "LoadGeneratingUnitID", {
+            this.utilityFunctionsService.createIDLinkColumnDef("LGU ID", "LoadGeneratingUnitID", {
                 InRouterLink: "/load-generating-units/",
             }),
             this.utilityFunctionsService.createLinkColumnDef("TreatmentBMP", "TreatmentBMPName", "TreatmentBMPID", {

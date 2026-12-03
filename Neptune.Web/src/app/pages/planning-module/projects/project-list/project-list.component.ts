@@ -89,7 +89,7 @@ export class ProjectListComponent implements OnInit {
                     { ActionName: "Delete", ActionIcon: "fas fa-trash text-danger", ActionHandler: () => this.deleteModal(params) },
                 ];
             }),
-            this.utilityFunctionsService.createLinkColumnDef("Project ID", "ProjectID", "ProjectID", {
+            this.utilityFunctionsService.createIDLinkColumnDef("Project ID", "ProjectID", {
                 InRouterLink: "/planning/projects/",
             }),
             this.utilityFunctionsService.createLinkColumnDef("Project Name", "ProjectName", "ProjectID", {

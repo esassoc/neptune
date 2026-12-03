@@ -110,7 +110,7 @@ export class TrashOvtaAreaDetailComponent {
                 });
                 return actions;
             }),
-            this.utilityFunctionsService.createLinkColumnDef("Assessment ID", "OnlandVisualTrashAssessmentID", "OnlandVisualTrashAssessmentID", {
+            this.utilityFunctionsService.createIDLinkColumnDef("Assessment ID", "OnlandVisualTrashAssessmentID", {
                 InRouterLink: "../../onland-visual-trash-assessments/",
             }),
             this.utilityFunctionsService.createBasicColumnDef("Assessment Score", "OnlandVisualTrashAssessmentScoreName"),

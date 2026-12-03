@@ -84,7 +84,7 @@ export class TrashOvtaAreaIndexComponent {
                 ];
             }),
             // NPT-1128 rework: ID column on the far left, matching the other index grids (e.g. "LGU ID", "RSB ID").
-            this.utilityFunctionsService.createLinkColumnDef("OVTA Area ID", "OnlandVisualTrashAssessmentAreaID", "OnlandVisualTrashAssessmentAreaID", {
+            this.utilityFunctionsService.createIDLinkColumnDef("OVTA Area ID", "OnlandVisualTrashAssessmentAreaID", {
                 InRouterLink: "../onland-visual-trash-assessment-areas/",
             }),
             this.utilityFunctionsService.createLinkColumnDef("Assessment Area Name", "OnlandVisualTrashAssessmentAreaName", "OnlandVisualTrashAssessmentAreaID", {

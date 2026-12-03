@@ -123,12 +123,13 @@ export class UtilityFunctionsService {
         return fieldValue;
     }
 
-    public decimalComparator(id1: string, id2: string) {
+    public decimalComparator(id1: string | number, id2: string | number) {
         if (!id1) return -1;
         if (!id2) return 1;
 
-        const value1 = parseFloat(id1.replace(",", ""));
-        const value2 = parseFloat(id2.replace(",", ""));
+        // NPT-1168: the formatted decimal columns hand this strings ("1,234.50"), but the year column hands it plain numbers.
+        const value1 = typeof id1 === "number" ? id1 : parseFloat(id1.replace(",", ""));
+        const value2 = typeof id2 === "number" ? id2 : parseFloat(id2.replace(",", ""));
         return value1 == value2 ? 0 : value1 > value2 ? 1 : -1;
     }
 
@@ -204,8 +205,12 @@ export class UtilityFunctionsService {
             // id1.LinkDisplay is not null and id2.LinkDisplay is null. Sort id1.LinkDisplay after
             return 1;
         }
+        // NPT-1168: the ID link columns display numbers, which have no localeCompare. Sort them numerically.
+        if (typeof id1.LinkDisplay === "number" && typeof id2.LinkDisplay === "number") {
+            return id1.LinkDisplay < id2.LinkDisplay ? -1 : 1;
+        }
         // compare case insensitive
-        return id1.LinkDisplay.localeCompare(id2.LinkDisplay, "en", { sensitivity: "base" });
+        return String(id1.LinkDisplay).localeCompare(String(id2.LinkDisplay), "en", { sensitivity: "base" });
     }
 
     public createLinkColumnDef(headerName: string, fieldName: string, linkValueField: string, linkColumnDefParams?: LinkColumnDefParams) {
@@ -225,6 +230,14 @@ export class UtilityFunctionsService {
         };
 
         this.applyDefaultQanatColumnDefParams(colDef, linkColumnDefParams);
+        return colDef;
+    }
+
+    // NPT-1168: an ID column that links to its record. The ID is a number, so it filters with the number filter
+    // ("equals", so 598 doesn't also match 3598) instead of the text filter's "contains", and sorts numerically.
+    public createIDLinkColumnDef(headerName: string, idField: string, linkColumnDefParams?: LinkColumnDefParams) {
+        const colDef = this.createLinkColumnDef(headerName, idField, idField, linkColumnDefParams);
+        colDef.filter = "agNumberColumnFilter";
         return colDef;
     }
 
