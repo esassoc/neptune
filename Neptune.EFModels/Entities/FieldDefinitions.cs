@@ -20,6 +20,7 @@ Source code is available upon request via <support@sitkatech.com>.
 -----------------------------------------------------------------------*/
 
 using Microsoft.EntityFrameworkCore;
+using Neptune.Common;
 using Neptune.Models.DataTransferObjects;
 
 namespace Neptune.EFModels.Entities
@@ -74,7 +75,8 @@ namespace Neptune.EFModels.Entities
                 .Single(x => x.FieldDefinitionTypeID == fieldDefinitionTypeID);
 
             // null check occurs in calling endpoint method.
-            fieldDefinition.FieldDefinitionValue = fieldDefinitionUpdateDto.FieldDefinitionValue;
+            // Edited in TinyMCE; see RichTextSanitizer.
+            fieldDefinition.FieldDefinitionValue = RichTextSanitizer.Sanitize(fieldDefinitionUpdateDto.FieldDefinitionValue);
 
             await dbContext.SaveChangesAsync();
 
