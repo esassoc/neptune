@@ -193,6 +193,7 @@ From (
 			            rownumber = Row_Number() over (partition by ovta.OnlandVisualTrashAssessmentAreaID order by ovta.CompletedDate desc)
 		            from dbo.OnlandVisualTrashAssessment ovta
 		            where CompletedDate is not null
+			            and ovta.OnlandVisualTrashAssessmentStatusID = 2 -- Complete
 	            ) q on a.OnlandVisualTrashAssessmentAreaID = q.OnlandVisualTrashAssessmentAreaID
 	            join dbo.OnlandVisualTrashAssessmentScore score on score.OnlandVisualTrashAssessmentScoreID = q.OnlandVisualTrashAssessmentScoreID
 	            where rownumber = 1
@@ -205,6 +206,7 @@ From (
 				count (*) as CompletedBaselineAssessmentCount
 			from dbo.OnlandVisualTrashAssessment ovta
 			where ovta.IsProgressAssessment = 0
+				and ovta.OnlandVisualTrashAssessmentStatusID = 2 -- Complete
 			group by OnlandVisualTrashAssessmentAreaID
 		) ovtacb on tgu.OnlandVisualTrashAssessmentAreaID = ovtacb.OnlandVisualTrashAssessmentAreaID
 		left join 
@@ -214,6 +216,7 @@ From (
 				count (*) as CompletedProgressAssessmentCount
 			from dbo.OnlandVisualTrashAssessment ovta
 			where ovta.IsProgressAssessment = 1
+				and ovta.OnlandVisualTrashAssessmentStatusID = 2 -- Complete
 			group by OnlandVisualTrashAssessmentAreaID
 		) ovtacp on tgu.OnlandVisualTrashAssessmentAreaID = ovtacp.OnlandVisualTrashAssessmentAreaID
 	Where 
