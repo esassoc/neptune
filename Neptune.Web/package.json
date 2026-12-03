@@ -17,6 +17,7 @@
         "test": "ng test",
         "test:ci": "ng test --watch=false",
         "lint": "ng lint",
+        "lint:sanitizer": "eslint -c eslint.sanitizer.config.js \"src/**/*.ts\"",
         "lint-fix": "ng lint --fix",
         "e2e": "ng e2e",
         "clean-model": "node src/scripts/clean-model.js",
