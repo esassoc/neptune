@@ -561,6 +561,34 @@ resource "azurerm_role_assignment" "identity_kv_secrets_user" {
   principal_id         = azurerm_user_assigned_identity.neptune.principal_id
 }
 
+# --- NPT-1165: read-only identity for the map-layer endpoints -----------------
+# The map-layer endpoints in neptune-api are anonymous, so they read the database
+# as their own identity, which is a member of the MapLayerReader database role
+# and nothing else (SELECT on the map-layer views and dbo.MapLayerVersion; the
+# role is defined in Neptune.Database/Security/MapLayerReader.sql). The pipeline's
+# db-aad-user step creates its database user and grants the role.
+#
+# It is federated to the neptune-api ServiceAccount only. The pod asks for it by
+# client id, which the MapLayerConnectionString secret below carries; the pod's
+# default identity (AZURE_CLIENT_ID) stays the application identity above. It has
+# no Azure role assignments: it is only ever used to sign in to SQL.
+resource "azurerm_user_assigned_identity" "maplayer" {
+  # The pipeline's db-aad-user step must reference this exact name/casing.
+  name                = "neptune-${var.environment}-maplayer-identity"
+  location            = azurerm_resource_group.web.location
+  resource_group_name = azurerm_resource_group.web.name
+  tags                = local.tags
+}
+
+resource "azurerm_federated_identity_credential" "maplayer" {
+  name                = "neptune-api"
+  resource_group_name = azurerm_resource_group.web.name
+  audience            = ["api://AzureADTokenExchange"]
+  issuer              = var.clusterOidcIssuerUrl
+  parent_id           = azurerm_user_assigned_identity.maplayer.id
+  subject             = "system:serviceaccount:${var.aksNamespace}:neptune-api"
+}
+
 # --- H2O group access matrix -------------------------------------------------
 # The environment is the boundary:
 #
@@ -681,6 +709,20 @@ resource "azurerm_key_vault_secret" "appDatabaseConnectionString" {
   # after every DacPac deploy (CREATE USER FROM EXTERNAL PROVIDER); the shared
   # spoke SQL server's Entra admin is already configured.
   value        = "Server=tcp:${data.azurerm_mssql_server.spoke.fully_qualified_domain_name},1433;Database=${var.databaseName};Authentication=Active Directory Default;Encrypt=True;"
+  key_vault_id = azurerm_key_vault.web.id
+  tags         = local.tags
+  depends_on   = [time_sleep.kv_rbac_propagation]
+}
+
+# NPT-1165: the connection the map-layer endpoints read with. Same server and
+# database as above; "User Id" is the client id of the read-only map-layer
+# identity, which makes the driver's DefaultAzureCredential ask for that identity
+# instead of the pod's default one. Outside Development the map-layer endpoints
+# fail when this is missing; they never fall back to the application's
+# connection.
+resource "azurerm_key_vault_secret" "appMapLayerConnectionString" {
+  name         = "MapLayerConnectionString"
+  value        = "Server=tcp:${data.azurerm_mssql_server.spoke.fully_qualified_domain_name},1433;Database=${var.databaseName};Authentication=Active Directory Default;User Id=${azurerm_user_assigned_identity.maplayer.client_id};Encrypt=True;"
   key_vault_id = azurerm_key_vault.web.id
   tags         = local.tags
   depends_on   = [time_sleep.kv_rbac_propagation]

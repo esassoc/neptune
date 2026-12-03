@@ -9,6 +9,13 @@ public sealed class MapLayerOptions
     /// </summary>
     public string ConnectionString { get; set; } = "";
 
+    /// <summary>
+    /// Refuse to read when <see cref="ConnectionString"/> signs in as a principal that can change data
+    /// (a member of db_owner, db_datawriter and the like). Set it wherever the endpoints are public; leave
+    /// it off for local development, where the kit shares the application's connection.
+    /// </summary>
+    public bool RequireReadOnlyConnection { get; set; }
+
     /// <summary>Seconds a single layer query may run before it is cancelled.</summary>
     public int CommandTimeoutSeconds { get; set; } = 20;
 

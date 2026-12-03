@@ -11,7 +11,8 @@ public class NeptuneConfiguration : NeptuneJobConfiguration
     /// <summary>
     /// NPT-1165: the connection the map-layer endpoints read with. It is separate from
     /// <see cref="DatabaseConnectionString"/> so it can name a principal that may only read the map-layer
-    /// views. Unset means "use DatabaseConnectionString", which is what local development does.
+    /// views. Unset means "use DatabaseConnectionString", which only local development may do: anywhere
+    /// else the map-layer endpoints fail until it is set (see <see cref="MapLayerConnection"/>).
     /// </summary>
     public string MapLayerConnectionString { get; set; }
 

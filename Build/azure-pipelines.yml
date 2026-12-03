@@ -504,6 +504,18 @@ stages:
               aadPrincipalName: 'neptune-$(Environment)-identity'
               roles: 'db_datareader,db_datawriter,db_ddladmin,db_executor'
 
+          # NPT-1165: database user for the read-only map-layer identity
+          # (neptune.tf -> azurerm_user_assigned_identity.maplayer). Its only role
+          # is MapLayerReader, which the DacPac deployed above defines. The
+          # anonymous map-layer endpoints in neptune-api read as this user.
+          - template: azure-pipelines/templates/database/db-aad-user.yml@BuildTemplates
+            parameters:
+              subscription: '$(azureSubscription)'
+              serverName: '$(kv-dbServerName).database.windows.net'
+              databaseName: '$(databaseName)'
+              aadPrincipalName: 'neptune-$(Environment)-maplayer-identity'
+              roles: 'MapLayerReader'
+
           # NPT-1112: human access via the H2O Entra groups, granted as contained DB
           # users. This is how team members get DB access (e.g. H2O QA Group members
           # on qa). Kept in-repo (not the shared db-aad-user template) because the

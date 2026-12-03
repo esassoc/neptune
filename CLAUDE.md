@@ -83,6 +83,7 @@ npm test
 | **Neptune.Jobs** | Hangfire background jobs (HRU refresh, trash stats, network solves) |
 | **Neptune.GDALAPI** | Microservice for File Geodatabase ↔ GeoJSON conversions, running GDAL in-process via MaxRev.Gdal (formerly shelled out to ogr2ogr/ogrinfo on the osgeo image) |
 | **Neptune.OverlayAPI** | Microservice computing LGU/TGU/PLGU polygon overlays in-process on NetTopologySuite (formerly Neptune.QGISAPI/QGIS) |
+| **Neptune.MapLayers** | Map layers served by Neptune.API under `map-layers/*` (vector tiles, PMTiles, GeoJSON): a reusable kit (`Kit/`) plus Neptune's layer registry (`Layers/`). Reads the database with its own read-only connection (`MapLayerConnectionString`) |
 | **Neptune.Tests** | MSTest unit tests with ApprovalTests |
 
 ### Data Flow

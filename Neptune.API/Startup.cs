@@ -147,11 +147,17 @@ namespace Neptune.API
             services.AddScoped<AzureBlobStorageService>(sp =>
                 new AzureBlobStorageService(sp.GetRequiredService<IOptions<NeptuneConfiguration>>().Value.AzureBlobStorageConnectionString));
             // NPT-1165: map layers read through their own connection (see NeptuneConfiguration.MapLayerConnectionString).
+            // Outside Development it is required, so the anonymous map endpoints never read as the application.
+            // It is resolved when the map layers are first used and not here: the build's swagger step starts
+            // this class with no configuration at all.
+            var isDevelopment = Environment.IsDevelopment();
+            var environmentName = Environment.EnvironmentName;
             services.AddMapLayers(options =>
             {
-                options.ConnectionString = string.IsNullOrWhiteSpace(configuration.MapLayerConnectionString)
-                    ? configuration.DatabaseConnectionString
-                    : configuration.MapLayerConnectionString;
+                options.ConnectionString = MapLayerConnection.Resolve(configuration.MapLayerConnectionString,
+                    configuration.DatabaseConnectionString, isDevelopment, environmentName);
+                // And the connection it is given must not be able to write, whichever identity it resolves to.
+                options.RequireReadOnlyConnection = !isDevelopment;
             });
             services.AddSingleton<IMapLayerFileStore>(_ => string.IsNullOrWhiteSpace(configuration.MapLayerLocalFileFolder)
                 ? new BlobMapLayerFileStore(configuration.AzureBlobStorageConnectionString)

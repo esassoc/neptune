@@ -87,8 +87,7 @@ public sealed class MapLayerReader(IOptions<MapLayerOptions> options, ILogger<Ma
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var columns = Columns(layer, layer.TileAttributes);
-        await using var connection = new SqlConnection(options.Value.ConnectionString);
-        await connection.OpenAsync(cancellationToken);
+        await using var connection = await MapLayerConnections.OpenAsync(options.Value, cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = BuildSelect(layer, columns, [], top: null);
         command.CommandTimeout = 0;
@@ -108,8 +107,7 @@ public sealed class MapLayerReader(IOptions<MapLayerOptions> options, ILogger<Ma
         int cap, bool forTile, CancellationToken cancellationToken, OverviewRead? overview = null)
     {
         var columns = Columns(layer, attributes);
-        await using var connection = new SqlConnection(options.Value.ConnectionString);
-        await connection.OpenAsync(cancellationToken);
+        await using var connection = await MapLayerConnections.OpenAsync(options.Value, cancellationToken);
         await using var command = connection.CreateCommand();
 
         // With an overview, this statement reads only the shapes large enough to draw; the small ones are

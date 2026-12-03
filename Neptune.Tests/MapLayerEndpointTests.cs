@@ -598,6 +598,8 @@ public class MapLayerEndpointTests
                 }
 
                 await ExecuteAsync("select [Version] from dbo.MapLayerVersion");
+                Assert.AreEqual(0, await ScalarAsync(connection, transaction, MapLayerConnections.CanWriteSql),
+                    "A member of MapLayerReader alone passes the kit's read-only check.");
 
                 foreach (var forbidden in new[]
                          {
@@ -620,6 +622,18 @@ public class MapLayerEndpointTests
         {
             await transaction.RollbackAsync();
         }
+    }
+
+    [TestMethod]
+    public async Task AConnectionThatCanWriteIsRefusedWhenAReadOnlyOneIsRequired()
+    {
+        // The tests' own connection can write, which makes it the wrong one for a public map endpoint.
+        var refused = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            MapLayerConnections.OpenAsync(new MapLayerOptions { ConnectionString = TestDatabase.ConnectionString, RequireReadOnlyConnection = true }, CancellationToken.None));
+        StringAssert.Contains(refused.Message, "can change data");
+
+        await using var allowed = await MapLayerConnections.OpenAsync(new MapLayerOptions { ConnectionString = TestDatabase.ConnectionString }, CancellationToken.None);
+        Assert.AreEqual(System.Data.ConnectionState.Open, allowed.State, "Local development shares the application's connection.");
     }
 
     private static async Task<int> ScalarAsync(SqlConnection connection, SqlTransaction transaction, string sql)

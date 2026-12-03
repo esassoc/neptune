@@ -46,8 +46,7 @@ public sealed class MapLayerVersions(IOptions<MapLayerOptions> options, TimeProv
             }
 
             var versions = new Dictionary<MapLayerKey, MapLayerVersion>();
-            await using var connection = new SqlConnection(options.Value.ConnectionString);
-            await connection.OpenAsync(cancellationToken);
+            await using var connection = await MapLayerConnections.OpenAsync(options.Value, cancellationToken);
             await using var command = connection.CreateCommand();
             command.CommandText = "select MapLayerKey, [Version], PmtilesVersion from dbo.MapLayerVersion";
             command.CommandTimeout = options.Value.CommandTimeoutSeconds;
