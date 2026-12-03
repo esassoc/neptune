@@ -1,9 +1,14 @@
 using System;
 using System.Globalization;
 using System.Linq;
+using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Neptune.API.Controllers;
+using Neptune.API.Services;
 using Neptune.EFModels.Entities;
 
 namespace Neptune.Tests
@@ -151,6 +156,45 @@ namespace Neptune.Tests
             Assert.AreEqual(1, inputIDs.Count(x => x == areaID));
             Assert.AreEqual(inputIDs.Count, inputIDs.Distinct().Count(), "An area is listed more than once.");
             Assert.IsTrue(inputIDs.All(x => withBaselineScore.Contains(x) || withProgressScore.Contains(x)));
+        }
+
+        [TestMethod]
+        public async Task ReturnToEdit_ClearsTheBaselineScoreThatNeededTheAssessment()
+        {
+            var areaID = InsertArea(hasBaselineScore: true);
+            InsertAssessment(areaID, Complete, isProgress: false, completedDate: YearsAgo(3));
+            InsertAssessment(areaID, Complete, isProgress: false, completedDate: YearsAgo(2));
+
+            await ReturnToEdit(LatestAssessmentID(areaID));
+
+            Assert.IsNull(AreaScores(areaID).BaselineScoreID, "One completed baseline assessment is not enough for a Baseline Score.");
+        }
+
+        [TestMethod]
+        public async Task ReturnToEdit_ClearsTheProgressScoreOfTheOnlyProgressAssessment()
+        {
+            var areaID = InsertArea();
+            InsertAssessment(areaID, Complete, isProgress: true, completedDate: YearsAgo(1));
+            _dbContext.Database.ExecuteSqlRaw($"UPDATE dbo.OnlandVisualTrashAssessmentArea SET OnlandVisualTrashAssessmentProgressScoreID = {_scoreID} WHERE OnlandVisualTrashAssessmentAreaID = {areaID}");
+
+            await ReturnToEdit(LatestAssessmentID(areaID));
+
+            Assert.IsNull(AreaScores(areaID).ProgressScoreID);
+        }
+
+        private async Task ReturnToEdit(int assessmentID)
+        {
+            var controller = new OnlandVisualTrashAssessmentController(_dbContext, NullLogger<OnlandVisualTrashAssessmentController>.Instance, Options.Create(new NeptuneConfiguration()));
+            await controller.EditStatusToAllowEdit(assessmentID);
+        }
+
+        private int LatestAssessmentID(int areaID) =>
+            ScalarInts($"SELECT MAX(OnlandVisualTrashAssessmentID) AS Value FROM dbo.OnlandVisualTrashAssessment WHERE OnlandVisualTrashAssessmentAreaID = {areaID}").Single();
+
+        private (int? BaselineScoreID, int? ProgressScoreID) AreaScores(int areaID)
+        {
+            var area = _dbContext.OnlandVisualTrashAssessmentAreas.AsNoTracking().Single(x => x.OnlandVisualTrashAssessmentAreaID == areaID);
+            return (area.OnlandVisualTrashAssessmentBaselineScoreID, area.OnlandVisualTrashAssessmentProgressScoreID);
         }
 
         private bool IsOverlayInput(int onlandVisualTrashAssessmentAreaID)

@@ -183,6 +183,10 @@ public class OnlandVisualTrashAssessmentController(
         onlandVisualTrashAssessment.OnlandVisualTrashAssessmentStatusID = (int) OnlandVisualTrashAssessmentStatusEnum.InProgress;
         onlandVisualTrashAssessment.AssessingNewArea = false;
 
+        // Save the status change first: the list below is an AsNoTracking query that reads from the database,
+        // so without this it would still see the assessment as Complete and keep the old area scores.
+        await DbContext.SaveChangesAsync();
+
         // update the assessment area scores now that this assessment no longer contributes
         var onlandVisualTrashAssessments =
             OnlandVisualTrashAssessments.ListByOnlandVisualTrashAssessmentAreaID(DbContext,
