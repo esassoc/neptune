@@ -126,3 +126,6 @@ docker-compose/corp-root.crt
 
 # Local scratch analysis/audit artifacts (not deliverable)
 .audit/
+
+# NPT-1165: locally built map PMTiles files (MapLayerLocalFileFolder)
+.local-map-tiles/

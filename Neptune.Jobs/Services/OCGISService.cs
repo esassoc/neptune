@@ -4,6 +4,7 @@ using System.Net.Mail;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Azure.Storage.Blobs;
+using Hangfire;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -14,6 +15,8 @@ using Neptune.Common.Services;
 using Neptune.EFModels.Entities;
 using Neptune.Jobs.EsriAsynchronousJob;
 using Neptune.Jobs.Hangfire;
+using Neptune.MapLayers.Kit;
+using Neptune.MapLayers.Layers;
 using NetTopologySuite.Features;
 using NetTopologySuite.Geometries;
 using NetTopologySuite.IO.Converters;
@@ -88,6 +91,8 @@ public class OCGISService(
         await dbContext.Database.ExecuteSqlRawAsync("EXEC dbo.pTreatmentBMPUpdateWatershed");
         await dbContext.Database.ExecuteSqlRawAsync("EXEC dbo.pUpdateRegionalSubbasinIntersectionCache");
         await dbContext.Database.ExecuteSqlRawAsync("EXEC dbo.pDelineationMarkThoseThatHaveDiscrepancies");
+        // NPT-1165: the regional subbasin map layer is built from this data.
+        await MarkBuiltMapLayerChanged(MapLayerKey.RegionalSubbasins);
     }
 
     public async Task RefreshPrecipitationZones()
@@ -276,12 +281,24 @@ public class OCGISService(
 
         Logger.LogInformation("ParcelSyncCompleted: Fetched={Fetched}, Staged={Staged}, Repaired={Repaired}, Skipped={Skipped}, BlankParcelNumber={BlankParcelNumber}",
             counts.Fetched, counts.Staged, counts.Repaired, counts.Skipped.Count, counts.BlankParcelNumber);
+        await MarkParcelMapLayerChanged();
         if (counts.Skipped.Count > 0)
         {
             await SendParcelEmail(personID, "Parcel Sync Completed with Skipped Parcels",
                 "The County GIS parcel sync completed, but some parcels had geometries that couldn't be repaired into valid polygons and were not loaded.\n\n" +
                 $"{counts.Describe()}\n\n{counts.DescribeSkipped(50)}");
         }
+    }
+
+    // NPT-1165: the parcel map layer is a PMTiles file built from the parcels. Bumping the layer's version
+    // moves the map back to tiles read from the database until the new file is built.
+    private Task MarkParcelMapLayerChanged() => MarkBuiltMapLayerChanged(MapLayerKey.Parcels);
+
+    // The same for any layer served from a built file: raise its version, then queue the build.
+    private async Task MarkBuiltMapLayerChanged(MapLayerKey key)
+    {
+        await MapLayerVersions.BumpAsync(dbContext.Database.GetDbConnection(), key);
+        BackgroundJob.Enqueue<MapLayerPmtilesBuildJob>(x => x.RunJob(key));
     }
 
     // NPT-1140: restores Geometry4326 for parcels that are already loaded (the 2026-09-23 sync loaded
@@ -298,6 +315,10 @@ public class OCGISService(
             var fixedWaterQualityManagementPlanIDs = await WaterQualityManagementPlanBoundaries.Backfill4326FromNativeAsync(dbContext);
             Logger.LogInformation("ParcelGeometry4326Backfill completed: {Filled} parcels filled in; WQMP boundaries re-projected: {WaterQualityManagementPlanIDs}",
                 filled, string.Join(", ", fixedWaterQualityManagementPlanIDs));
+            if (filled > 0)
+            {
+                await MarkParcelMapLayerChanged();
+            }
             var wqmpLine = fixedWaterQualityManagementPlanIDs.Count == 0
                 ? ""
                 : $"\n\nAlso restored the map boundary of {fixedWaterQualityManagementPlanIDs.Count} WQMP(s) whose boundary was saved while parcels were missing it (WQMP IDs: {string.Join(", ", fixedWaterQualityManagementPlanIDs)}).";

@@ -272,6 +272,8 @@ namespace Neptune.EFModels.Entities
             // (WMS) and the NTS overlay never see invalid polygons. STIsValid-based, so it no-ops
             // when everything is already valid.
             await dbContext.Database.ExecuteSqlRawAsync("EXEC dbo.pDelineationMakeValid");
+            // The procedure can change shapes after the save above already told the map.
+            await MapLayerVersionBumps.BumpAsync(dbContext, MapLayerVersionBumps.Delineations);
         }
 
         public static Delineation DelineationFromUpsertDto(DelineationUpsertDto delineationUpsertDto)

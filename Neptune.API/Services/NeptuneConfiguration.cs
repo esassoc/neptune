@@ -7,6 +7,19 @@ public class NeptuneConfiguration : NeptuneJobConfiguration
 {
     public string DatabaseConnectionString { get; set; }
     public string AzureBlobStorageConnectionString { get; set; }
+
+    /// <summary>
+    /// NPT-1165: the connection the map-layer endpoints read with. It is separate from
+    /// <see cref="DatabaseConnectionString"/> so it can name a principal that may only read the map-layer
+    /// views. Unset means "use DatabaseConnectionString", which is what local development does.
+    /// </summary>
+    public string MapLayerConnectionString { get; set; }
+
+    /// <summary>
+    /// NPT-1165: a local folder to keep built PMTiles files in instead of blob storage. For development only.
+    /// </summary>
+    public string MapLayerLocalFileFolder { get; set; }
+
     public string NereidUrl { get; set; }
     public GoogleRecaptchaV3Config GoogleRecaptchaV3Config { get; set; }
 

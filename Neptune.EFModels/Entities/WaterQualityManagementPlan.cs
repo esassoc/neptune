@@ -72,6 +72,8 @@ namespace Neptune.EFModels.Entities
             
             await dbContext.WaterQualityManagementPlans
                 .Where(x => x.WaterQualityManagementPlanID == WaterQualityManagementPlanID).ExecuteDeleteAsync();
+            // ExecuteDelete bypasses the change tracker, so the map isn't told by MapLayerChangeInterceptor.
+            await MapLayerVersionBumps.BumpAsync(dbContext, MapLayerVersionBumps.WaterQualityManagementPlans);
         }
     }
 }

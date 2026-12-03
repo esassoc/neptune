@@ -94,6 +94,49 @@ namespace Neptune.GDALAPI.Controllers
             }
         }
 
+        /// <summary>
+        /// Builds a PMTiles file from a staged GeoJSON blob and writes it to the destination blob. The
+        /// caller reads the data and stages it; this service only converts, so it needs no database access.
+        /// </summary>
+        [HttpPost("ogr2ogr/geojson-to-pmtiles")]
+        public async Task<ActionResult<GeoJsonToPmtilesResultDto>> GeoJsonToPmtiles([FromBody] GeoJsonToPmtilesRequestDto requestDto)
+        {
+            // A .geojsonl source is read one feature per line, which keeps memory flat for large layers.
+            var sourceExtension = requestDto.CanonicalName.EndsWith(".geojsonl", StringComparison.OrdinalIgnoreCase) ? ".geojsonl" : ".geojson";
+            using var source = DisposableTempFile.MakeDisposableTempFileEndingIn(sourceExtension);
+            using var destination = DisposableTempFile.MakeDisposableTempFileEndingIn(".pmtiles");
+            try
+            {
+                _logger.LogInformation("Building PMTiles {Destination} from {Source}", requestDto.DestinationCanonicalName, requestDto.CanonicalName);
+                var download = await _azureStorage.DownloadToAsync(requestDto.BlobContainer, requestDto.CanonicalName, source.FileInfo.FullName);
+                if (download == null)
+                {
+                    return NotFound($"Blob {requestDto.BlobContainer}/{requestDto.CanonicalName} was not found.");
+                }
+
+                GdalVectorOperations.GeoJsonToPmtiles(source.FileInfo.FullName, destination.FileInfo.FullName, requestDto.LayerName,
+                    requestDto.Attributes, requestDto.MinZoom, requestDto.MaxZoom);
+
+                long sizeInBytes;
+                await using (var built = destination.FileInfo.OpenRead())
+                {
+                    sizeInBytes = built.Length;
+                    using var content = new StreamContent(built);
+                    if (!await _azureStorage.UploadAsync(requestDto.DestinationBlobContainer, requestDto.DestinationCanonicalName, content))
+                    {
+                        return StatusCode(500, $"Could not write {requestDto.DestinationBlobContainer}/{requestDto.DestinationCanonicalName}.");
+                    }
+                }
+
+                return Ok(new GeoJsonToPmtilesResultDto { SizeInBytes = sizeInBytes });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error occurred while building PMTiles {Destination}", requestDto.DestinationCanonicalName);
+                return StatusCode(500, ex.Message);
+            }
+        }
+
         private async Task RetrieveGdbFromFileOrBlobStorage(GdbToGeoJsonRequestDto requestDto,
             DisposableTempFile disposableTempGdbZip)
         {

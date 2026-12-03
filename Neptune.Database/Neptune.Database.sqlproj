@@ -85,6 +85,7 @@
     <None Include="Scripts\Utility\Script.PostDeployment.Utility.sql" />
     <Build Include="HangFire\HangFire.sql" />
     <Build Include="Security\db_executor.sql" />
+    <Build Include="Security\MapLayerReader.sql" />
     <Build Include="dbo\Tables\dbo.County.sql" />
     <Build Include="dbo\Tables\dbo.CustomAttribute.sql" />
     <Build Include="dbo\Tables\dbo.CustomAttributeDataType.sql" />
@@ -120,6 +121,7 @@
     <Build Include="dbo\Tables\dbo.LandUseBlockStaging.sql" />
     <Build Include="dbo\Tables\dbo.LoadGeneratingUnit.sql" />
     <Build Include="dbo\Tables\dbo.LoadGeneratingUnitRefreshArea.sql" />
+    <Build Include="dbo\Tables\dbo.MapLayerVersion.sql" />
     <Build Include="dbo\Tables\dbo.LoadGeneratingUnitStaging.sql" />
     <Build Include="dbo\Tables\dbo.MaintenanceRecord.sql" />
     <Build Include="dbo\Tables\dbo.MaintenanceRecordObservation.sql" />
