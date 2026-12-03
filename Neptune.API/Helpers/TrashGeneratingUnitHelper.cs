@@ -64,65 +64,52 @@ public static class TrashGeneratingUnitHelper
         return total;
     }
 
-    public static double EquivalentAreaAcreageFromAssessments(this List<TrashGeneratingUnit> trashGeneratingUnits)
+    // NPT-1167: the Area-Based Results only need each TGU's area, its land use block's priority type and the trash
+    // capture status of its BMP and WQMP, so the controller projects exactly those in SQL instead of loading entities
+    // with their geometry. The rules below are the same ones the entity-based helpers applied.
+    public record TrashCaptureRow(
+        double AreaSquareMeters,
+        int? PriorityLandUseTypeID,
+        int? BMPTrashCaptureStatusTypeID,
+        int? WqmpStatusID,
+        int? WqmpTrashCaptureStatusTypeID);
+
+    public static double FullTrashCaptureAcreage(this IEnumerable<TrashCaptureRow> rows, bool isPLU)
     {
-        return trashGeneratingUnits.Where(x => x.OnlandVisualTrashAssessmentArea != null &&
-            x.OnlandVisualTrashAssessmentArea?.OnlandVisualTrashAssessments.Count >= 2 &&
-            x.OnlandVisualTrashAssessmentArea.OnlandVisualTrashAssessments.OrderByDescending(y => y.CompletedDate).Take(2).All(y => y.OnlandVisualTrashAssessmentScoreID == (int)OnlandVisualTrashAssessmentScoreEnum.A) &&
-            !x.IsFullTrashCapture() &&
-            x.IsPLU()
-        ).GetArea();
+        return rows.Where(x => x.IsFullTrashCapture() && x.IsPLU() == isPLU).GetAcres();
     }
 
-    public static double FullTrashCaptureAcreage(this List<TrashGeneratingUnit> trashGeneratingUnits, bool isPLU)
+    public static double PartialTrashCaptureAcreage(this IEnumerable<TrashCaptureRow> rows, bool isPLU)
     {
-        return trashGeneratingUnits.Where(x =>
-            x.IsFullTrashCapture() &&
-            x.IsPLU() == isPLU
-        ).GetArea();
+        return rows.Where(x => x.IsPartialTrashCapture() && x.IsPLU() == isPLU).GetAcres();
     }
 
-    public static double PartialTrashCaptureAcreage(this List<TrashGeneratingUnit> trashGeneratingUnits, bool isPLU)
+    public static double GetAcres(this IEnumerable<TrashCaptureRow> rows)
     {
-        return trashGeneratingUnits.Where(x =>
-            x.IsPartialTrashCapture() &&
-            x.IsPLU() == isPLU
-        ).GetArea();
+        return rows.Select(x => x.AreaSquareMeters * Constants.SquareMetersToAcres).Sum();
     }
 
-    public static double GetArea(this IEnumerable<TrashGeneratingUnit> trashGeneratingUnits)
+    public static bool IsFullTrashCapture(this TrashCaptureRow row)
     {
-        return trashGeneratingUnits
-            .Select(x => x.TrashGeneratingUnitGeometry.Area * Constants.SquareMetersToAcres).Sum(); // will never be null
+        return row.BMPTrashCaptureStatusTypeID == (int)TrashCaptureStatusTypeEnum.Full ||
+               row.ActiveWqmpTrashCaptureStatusTypeID() == (int)TrashCaptureStatusTypeEnum.Full;
     }
 
-    public static bool IsFullTrashCapture(this TrashGeneratingUnit trashGeneratingUnit)
+    public static bool IsPartialTrashCapture(this TrashCaptureRow row)
     {
-        return (trashGeneratingUnit.Delineation?.TreatmentBMP.TrashCaptureStatusTypeID ==
-            (int)TrashCaptureStatusTypeEnum.Full ||
-            trashGeneratingUnit.ActiveWaterQualityManagementPlan()?.TrashCaptureStatusTypeID ==
-            (int)TrashCaptureStatusTypeEnum.Full);
-    }
-
-    public static bool IsPartialTrashCapture(this TrashGeneratingUnit trashGeneratingUnit)
-    {
-        return (trashGeneratingUnit.Delineation?.TreatmentBMP.TrashCaptureStatusTypeID ==
-                (int)TrashCaptureStatusTypeEnum.Partial ||
-                trashGeneratingUnit.ActiveWaterQualityManagementPlan()?.TrashCaptureStatusTypeID ==
-                (int)TrashCaptureStatusTypeEnum.Partial) && !trashGeneratingUnit.IsFullTrashCapture();
+        return (row.BMPTrashCaptureStatusTypeID == (int)TrashCaptureStatusTypeEnum.Partial ||
+                row.ActiveWqmpTrashCaptureStatusTypeID() == (int)TrashCaptureStatusTypeEnum.Partial) && !row.IsFullTrashCapture();
     }
 
     // NPT-1051: Only Active WQMPs contribute to trash result calculations. Treats Draft/Inactive WQMPs as if the TGU has no WQMP association.
-    private static WaterQualityManagementPlan ActiveWaterQualityManagementPlan(this TrashGeneratingUnit trashGeneratingUnit)
+    private static int? ActiveWqmpTrashCaptureStatusTypeID(this TrashCaptureRow row)
     {
-        return trashGeneratingUnit.WaterQualityManagementPlan?.WaterQualityManagementPlanStatusID == (int)WaterQualityManagementPlanStatusEnum.Active
-            ? trashGeneratingUnit.WaterQualityManagementPlan
-            : null;
+        return row.WqmpStatusID == (int)WaterQualityManagementPlanStatusEnum.Active ? row.WqmpTrashCaptureStatusTypeID : null;
     }
 
-    public static bool IsPLU(this TrashGeneratingUnit trashGeneratingUnit)
+    public static bool IsPLU(this TrashCaptureRow row)
     {
         // This is how to check "PLU == true"
-        return trashGeneratingUnit.LandUseBlock?.PriorityLandUseTypeID != (int)PriorityLandUseTypeEnum.ALU;
+        return row.PriorityLandUseTypeID != (int)PriorityLandUseTypeEnum.ALU;
     }
 }

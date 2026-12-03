@@ -30,7 +30,7 @@ public class TrashGeneratingUnitByStormwaterJurisdictionController(
     [EntityNotFound(typeof(StormwaterJurisdiction), "jurisdictionID")]
     public async Task<ActionResult<AreaBasedAcreCalculationsDto>> GetAreaBasedResultsCalculations([FromRoute] int jurisdictionID)
     {
-        var trashGeneratingUnits = GetRelevantTrashGeneratingUnitsForCalculations(jurisdictionID);
+        var trashGeneratingUnits = await GetTrashCaptureRowsForCalculationsAsync(jurisdictionID);
         var landUseAcres = await GetPhaseIMS4LandUseAcresByTypeAsync(jurisdictionID);
 
         var fullTrashCapturePLU = trashGeneratingUnits.FullTrashCaptureAcreage(true);
@@ -70,18 +70,22 @@ public class TrashGeneratingUnitByStormwaterJurisdictionController(
         return Ok(areaBasedAcreCalculationsDto);
     }
 
-    private List<TrashGeneratingUnit> GetRelevantTrashGeneratingUnitsForCalculations(int stormwaterJurisdictionID)
+    // NPT-1167: projects the scalars the Area-Based calculation needs in SQL. Loading TGUs with their land use block,
+    // OVTA assessments, delineation, BMP and WQMP geometry ran the API out of memory for large jurisdictions.
+    private async Task<List<TrashGeneratingUnitHelper.TrashCaptureRow>> GetTrashCaptureRowsForCalculationsAsync(int stormwaterJurisdictionID)
     {
-        var trashGeneratingUnits = DbContext.TrashGeneratingUnits
-            .Include(x => x.LandUseBlock)
-            .Include(x => x.OnlandVisualTrashAssessmentArea).ThenInclude(x => x.OnlandVisualTrashAssessments)
-            .Include(x => x.Delineation)
-            .ThenInclude(x => x.TreatmentBMP)
-            .Include(x => x.WaterQualityManagementPlan)
-            .AsNoTracking()
+        var rows = await DbContext.TrashGeneratingUnits.AsNoTracking()
             .Where(x => x.StormwaterJurisdictionID == stormwaterJurisdictionID && x.LandUseBlock != null && x.LandUseBlock.PermitTypeID == (int)PermitTypeEnum.PhaseIMS4)
-            .ToList();
-        return trashGeneratingUnits;
+            .Select(x => new
+            {
+                Area = x.TrashGeneratingUnitGeometry.Area,
+                x.LandUseBlock.PriorityLandUseTypeID,
+                BMPTrashCaptureStatusTypeID = x.Delineation == null ? (int?)null : x.Delineation.TreatmentBMP.TrashCaptureStatusTypeID,
+                WqmpStatusID = x.WaterQualityManagementPlan == null ? null : x.WaterQualityManagementPlan.WaterQualityManagementPlanStatusID,
+                WqmpTrashCaptureStatusTypeID = x.WaterQualityManagementPlan == null ? (int?)null : x.WaterQualityManagementPlan.TrashCaptureStatusTypeID
+            })
+            .ToListAsync();
+        return rows.Select(x => new TrashGeneratingUnitHelper.TrashCaptureRow(x.Area, x.PriorityLandUseTypeID, x.BMPTrashCaptureStatusTypeID, x.WqmpStatusID, x.WqmpTrashCaptureStatusTypeID)).ToList();
     }
 
 
@@ -100,8 +104,8 @@ public class TrashGeneratingUnitByStormwaterJurisdictionController(
 
     // NPT-1128 rework / NPT-1126: the OVTA score columns only need each TGU's land use, its OVTA Area's scores and
     // its area, so it projects those scalars in SQL instead of loading entities.
-    // GetRelevantTrashGeneratingUnitsForCalculations pulls every assessment, delineation, BMP and WQMP per TGU,
-    // which fans out badly for jurisdictions with many OVTA areas (City of Irvine never finished loading in production).
+    // The old Area-Based path pulled every assessment, delineation, BMP and WQMP per TGU as entities,
+    // which fanned out badly for jurisdictions with many OVTA areas (City of Irvine never finished loading in production).
     private async Task<List<OVTAResultsTableBuilder.TrashGeneratingUnitAcres>> GetTrashGeneratingUnitAcresForOVTACalculationsAsync(int stormwaterJurisdictionID)
     {
         // Untyped blocks are left out here too, matching GetPhaseIMS4LandUseAcresByTypeAsync, so no row has assessed acres over a 0 total.
