@@ -30,9 +30,7 @@ export const PDF_EXTRACTION_LIMITS_SUMMARY = `AI extraction supports PDFs ≤ ${
 export const PDF_EXTRACTION_FAILURE_HINT = `Common reasons: more than ${PDF_EXTRACTION_MAX_PAGES} pages, over ${PDF_EXTRACTION_MAX_SIZE_MB} MB, or password-protected.`;
 
 /**
- * Pre-rendered HTML form of the bullet panel — used where the consumer
- * accepts an innerHTML string rather than an Angular template (e.g. the
- * confirm-modal message body). Mirrors what the upload modal renders via
- * the @for loop so both modals look identical.
+ * Title of the bullet panel. The confirm modal renders it with PDF_EXTRACTION_LIMITS_BULLETS as its
+ * `infoPanel`, the same alert box the upload modal renders with its @for loop.
  */
-export const PDF_EXTRACTION_LIMITS_HTML_PANEL = `<div class="alert alert-info"><strong>PDF requirements for AI extraction:</strong><ul class="mb-0 mt-1">${PDF_EXTRACTION_LIMITS_BULLETS.map((b) => `<li>${b}</li>`).join("")}</ul></div>`;
+export const PDF_EXTRACTION_LIMITS_PANEL_TITLE = "PDF requirements for AI extraction:";

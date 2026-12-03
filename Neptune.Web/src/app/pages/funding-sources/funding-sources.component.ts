@@ -1,4 +1,5 @@
 import { Component } from "@angular/core";
+import { escapeHtml } from "src/app/shared/helpers/html-escape";
 import { PageHeaderComponent } from "src/app/shared/components/page-header/page-header.component";
 import { AlertDisplayComponent } from "src/app/shared/components/alert-display/alert-display.component";
 import { NeptuneGridComponent } from "src/app/shared/components/neptune-grid/neptune-grid.component";
@@ -98,7 +99,7 @@ export class FundingSourcesComponent {
         this.confirmService
             .confirm({
                 title: "Delete Funding Source",
-                message: `Are you sure you want to delete funding source '<strong>${fundingSource.FundingSourceName}</strong>'?`,
+                message: `Are you sure you want to delete funding source '<strong>${escapeHtml(fundingSource.FundingSourceName ?? "")}</strong>'?`,
                 buttonTextYes: "Delete",
                 buttonTextNo: "Cancel",
                 buttonClassYes: "btn-danger",

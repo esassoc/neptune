@@ -31,6 +31,12 @@ RUN npm uninstall   -g angular-cli
 RUN npm install     -g @angular/cli@21.1.1
 RUN npm install
 
+# HTML from the database or a user must go through DOMPurify before Angular's sanitizer is bypassed:
+# fail the build on any bypassSecurityTrust* outside src/app/shared/helpers/sanitize-html.ts, and run
+# the unit tests that pin what the sanitizer keeps and strips.
+RUN npm run lint:sanitizer
+RUN npm run test:ci
+
 ARG env
 RUN npm run build-${env}
 

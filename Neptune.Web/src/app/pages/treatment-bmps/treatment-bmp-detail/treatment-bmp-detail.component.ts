@@ -575,7 +575,7 @@ export class TreatmentBmpDetailComponent implements OnInit, OnChanges {
                 buttonTextYes: "Delete",
                 buttonTextNo: "Cancel",
                 title: "Delete Funding Event",
-                message: `<p>Are you sure you want to delete the Funding Event '<strong>${fundingEvent.DisplayName}</strong>'?</p>`,
+                message: `<p>Are you sure you want to delete the Funding Event '<strong>${escapeHtml(fundingEvent.DisplayName ?? "")}</strong>'?</p>`,
             })
             .then((confirmed) => {
                 if (confirmed) {
@@ -591,7 +591,7 @@ export class TreatmentBmpDetailComponent implements OnInit, OnChanges {
                 buttonTextYes: "Refresh Land Use",
                 buttonTextNo: "Cancel",
                 title: "Refresh Land Use",
-                message: `<p>Are you sure you want to refresh the Land Use Area for '${treatmentBMP.TreatmentBMPName}' treatment BMP?</p>`,
+                message: `<p>Are you sure you want to refresh the Land Use Area for '${escapeHtml(treatmentBMP.TreatmentBMPName ?? "")}' treatment BMP?</p>`,
             })
             .then((confirmed) => {
                 if (confirmed) {
@@ -625,7 +625,8 @@ export class TreatmentBmpDetailComponent implements OnInit, OnChanges {
                     icon: MarkerHelper.treatmentBMPMarker,
                 });
                 marker.addTo(this.map);
-                marker.bindPopup(bmp.TreatmentBMPName || "BMP Location");
+                // A string popup is set as HTML; the BMP name is user-entered text.
+                marker.bindPopup(escapeHtml(bmp.TreatmentBMPName || "BMP Location"));
 
                 // Add delineation polygon (use upstream BMP's delineation if this BMP has one)
                 const delineationGeometry = bmp.UpstreamBMP?.Delineation?.Geometry || bmp.Delineation?.Geometry;

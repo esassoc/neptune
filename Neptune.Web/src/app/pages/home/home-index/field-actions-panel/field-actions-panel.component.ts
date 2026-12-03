@@ -1,4 +1,5 @@
 import { Component, DestroyRef, computed, effect, inject, signal } from "@angular/core";
+import { escapeHtml } from "src/app/shared/helpers/html-escape";
 import { NgTemplateOutlet } from "@angular/common";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { Router } from "@angular/router";
@@ -238,7 +239,8 @@ export class FieldActionsPanelComponent {
             .on("mouseover", () => this.hoveredKey.set(key))
             .on("mouseout", () => this.hoveredKey.set(null))
             .addTo(this.map);
-        polygon.bindTooltip(asset.AssetName, { sticky: true });
+        // A string tooltip is set as HTML; the asset name is user-entered text.
+        polygon.bindTooltip(escapeHtml(asset.AssetName ?? ""), { sticky: true });
         this.polygonsByKey.set(key, polygon);
         return true;
     }

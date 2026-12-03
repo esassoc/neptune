@@ -28,6 +28,7 @@ export class ConfirmService {
                 buttonTextNo: options.buttonTextNo,
                 buttonClassYes: options.buttonClassYes,
                 buttonDisabledYes: options.buttonDisabledYes,
+                infoPanel: options.infoPanel,
             },
             size: "sm",
         });

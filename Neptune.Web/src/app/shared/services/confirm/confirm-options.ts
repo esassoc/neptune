@@ -21,6 +21,11 @@ export interface ConfirmOptions {
      * Disables the confirm button, e.g. when the message explains why the action can't be taken yet.
      */
     buttonDisabledYes?: boolean;
+    /**
+     * An optional info box shown under the message, rendered from a template. The message itself goes through
+     * DOMPurify, which drops class attributes, so a styled panel can't be written into the message HTML.
+     */
+    infoPanel?: { title: string; items: string[] };
     icon?: typeof IconInterface;
     iconColor?: string;
 }
