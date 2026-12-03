@@ -182,6 +182,56 @@ namespace Neptune.Tests
             Assert.IsNull(AreaScores(areaID).ProgressScoreID);
         }
 
+        [TestMethod]
+        public void LoadStatistic_CountsAndDatesFromCompletedAssessmentsOnly()
+        {
+            var landUseBlock = _dbContext.Database
+                .SqlQueryRaw<LandUseBlockKey>("SELECT TOP 1 LandUseBlockID, StormwaterJurisdictionID FROM dbo.LandUseBlock WHERE PermitTypeID = 1 ORDER BY LandUseBlockID")
+                .AsEnumerable().SingleOrDefault();
+            if (landUseBlock == null)
+            {
+                Assert.Inconclusive("The local database needs a Phase 1 MS4 land use block.");
+            }
+
+            var areaID = InsertArea();
+            var completedProgressDate = YearsAgo(2);
+            InsertAssessment(areaID, Complete, isProgress: false, completedDate: YearsAgo(3));
+            InsertAssessment(areaID, Complete, isProgress: true, completedDate: completedProgressDate);
+            // returned to edit: keeps its completed date and score, and must not be counted or date the area
+            InsertAssessment(areaID, InProgress, isProgress: false, completedDate: YearsAgo(1));
+            InsertAssessment(areaID, InProgress, isProgress: true, completedDate: YearsAgo(1));
+
+            var tguID = ScalarInts($@"
+                INSERT INTO dbo.TrashGeneratingUnit (StormwaterJurisdictionID, OnlandVisualTrashAssessmentAreaID, LandUseBlockID, TrashGeneratingUnitGeometry)
+                OUTPUT inserted.TrashGeneratingUnitID AS Value
+                VALUES ({landUseBlock!.StormwaterJurisdictionID}, {areaID}, {landUseBlock.LandUseBlockID}, geometry::STGeomFromText('{FixtureGeometry}', 2771))").Single();
+            _dbContext.Database.ExecuteSqlRaw($@"
+                INSERT INTO dbo.TrashGeneratingUnit4326 (StormwaterJurisdictionID, OnlandVisualTrashAssessmentAreaID, LandUseBlockID, TrashGeneratingUnit4326Geometry, TrashGeneratingUnitID)
+                VALUES ({landUseBlock.StormwaterJurisdictionID}, {areaID}, {landUseBlock.LandUseBlockID}, geometry::STGeomFromText('POLYGON((-118 33.5, -117.999 33.5, -117.999 33.501, -118 33.501, -118 33.5))', 4326), {tguID})");
+
+            var row = _dbContext.Database
+                .SqlQueryRaw<LoadStatisticRow>($"SELECT CompletedBaselineAssessmentCount, CompletedProgressAssessmentCount, MostRecentAssessmentDate FROM dbo.vTrashGeneratingUnitLoadStatistic WHERE TrashGeneratingUnitID = {tguID}")
+                .AsEnumerable().SingleOrDefault();
+
+            Assert.IsNotNull(row, "The fixture TGU is not in the view.");
+            Assert.AreEqual(1, row.CompletedBaselineAssessmentCount);
+            Assert.AreEqual(1, row.CompletedProgressAssessmentCount);
+            Assert.AreEqual(completedProgressDate.ToDateTime(TimeOnly.MinValue), row.MostRecentAssessmentDate);
+        }
+
+        private class LandUseBlockKey
+        {
+            public int LandUseBlockID { get; set; }
+            public int StormwaterJurisdictionID { get; set; }
+        }
+
+        private class LoadStatisticRow
+        {
+            public int? CompletedBaselineAssessmentCount { get; set; }
+            public int? CompletedProgressAssessmentCount { get; set; }
+            public DateTime? MostRecentAssessmentDate { get; set; }
+        }
+
         private async Task ReturnToEdit(int assessmentID)
         {
             var controller = new OnlandVisualTrashAssessmentController(_dbContext, NullLogger<OnlandVisualTrashAssessmentController>.Instance, Options.Create(new NeptuneConfiguration()));

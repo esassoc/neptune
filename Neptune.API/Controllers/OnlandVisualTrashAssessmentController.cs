@@ -8,6 +8,7 @@ using Neptune.API.Services.Authorization;
 using Neptune.EFModels.Entities;
 using Neptune.Models.DataTransferObjects;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Neptune.EFModels.Workflows;
 using NetTopologySuite.Features;
@@ -183,22 +184,25 @@ public class OnlandVisualTrashAssessmentController(
         onlandVisualTrashAssessment.OnlandVisualTrashAssessmentStatusID = (int) OnlandVisualTrashAssessmentStatusEnum.InProgress;
         onlandVisualTrashAssessment.AssessingNewArea = false;
 
-        // Save the status change first: the list below is an AsNoTracking query that reads from the database,
-        // so without this it would still see the assessment as Complete and keep the old area scores.
-        await DbContext.SaveChangesAsync();
-
         // update the assessment area scores now that this assessment no longer contributes
-        var onlandVisualTrashAssessments =
-            OnlandVisualTrashAssessments.ListByOnlandVisualTrashAssessmentAreaID(DbContext,
-                onlandVisualTrashAssessment.OnlandVisualTrashAssessmentAreaID.Value);
         var onlandVisualTrashAssessmentArea = onlandVisualTrashAssessment.OnlandVisualTrashAssessmentArea;
-        onlandVisualTrashAssessmentArea.OnlandVisualTrashAssessmentBaselineScoreID =
-            OnlandVisualTrashAssessmentAreas.CalculateBaselineScoreFromBackingData(onlandVisualTrashAssessments)?
-                .OnlandVisualTrashAssessmentScoreID;
+        if (onlandVisualTrashAssessmentArea != null)
+        {
+            // The list is an AsNoTracking query that reads from the database, where this assessment is still
+            // Complete until the save below, so leave it out. The status and the scores are saved together.
+            var otherAssessments =
+                OnlandVisualTrashAssessments.ListByOnlandVisualTrashAssessmentAreaID(DbContext,
+                        onlandVisualTrashAssessmentArea.OnlandVisualTrashAssessmentAreaID)
+                    .Where(x => x.OnlandVisualTrashAssessmentID != onlandVisualTrashAssessmentID)
+                    .ToList();
+            onlandVisualTrashAssessmentArea.OnlandVisualTrashAssessmentBaselineScoreID =
+                OnlandVisualTrashAssessmentAreas.CalculateBaselineScoreFromBackingData(otherAssessments)?
+                    .OnlandVisualTrashAssessmentScoreID;
 
-        onlandVisualTrashAssessmentArea.OnlandVisualTrashAssessmentProgressScoreID =
-            OnlandVisualTrashAssessments.CalculateProgressScore(onlandVisualTrashAssessments)?
-                .OnlandVisualTrashAssessmentScoreID;
+            onlandVisualTrashAssessmentArea.OnlandVisualTrashAssessmentProgressScoreID =
+                OnlandVisualTrashAssessments.CalculateProgressScore(otherAssessments)?
+                    .OnlandVisualTrashAssessmentScoreID;
+        }
 
         await DbContext.SaveChangesAsync();
         return Ok();
