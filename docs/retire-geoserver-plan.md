@@ -357,7 +357,7 @@ All under `map-layers`, in `MapLayersController`. An unknown `layerKey` returns 
 5. **Serve.** `GET map-layers/Parcels/pmtiles?v=` opens the blob as a seekable stream and returns `File(stream, "application/vnd.pmtiles", entityTag, enableRangeProcessing: true)`.
 6. **Clean up.** Each build deletes versions more than a day old, keeping the previous one for rollback.
 
-The `map-tiles` container is created in Terraform, private, and the files are served through the API (decided). That avoids a public container and its CORS setup, and leaves room to restrict a layer later. If range requests turn out to load the single API replica, the fallback is a public container read directly by the browser.
+The `map-tiles` container is private and is created by hand in each environment's storage account, as the app's other containers were; neither service creates it. It has to exist before the first build in an environment (until then the build job fails and the layer stays on API tiles). The files are served through the API (decided). That avoids a public container and its CORS setup, and leaves room to restrict a layer later. If range requests turn out to load the single API replica, the fallback is a public container read directly by the browser.
 
 The three small layers build in seconds. Only the Parcels build is long enough to hold up the Hangfire worker.
 
@@ -557,6 +557,17 @@ The layer's minimum zoom is set to 13 as a result. This query does use the parce
 | PMTiles file | 118 MB |
 | Peak memory of the building process | 223 MB |
 
+**The same build as the real job** (devcontainer, 2026-12-03): queued from the preview page, staged to blob storage, converted by the GDAL API on Linux, and written back.
+
+| Step | Result |
+|---|---|
+| Parcels in that database | 984,748 |
+| Whole job, queue to file recorded | 318 s (5.3 minutes) |
+| PMTiles file in blob storage | 118 MB |
+| Afterwards | The staged file was removed, the manifest listed Parcels as served from the PMTiles file, and the API answered byte-range requests for it with 206 |
+
+The whole job on Linux, including two transfers to blob storage, took less time than the conversion alone did in process on Windows.
+
 **Preview page in a desktop browser** (signed out, so view and identify only; map endpoints served from a local folder, not blob storage)
 
 | Measure | Result |
@@ -570,16 +581,16 @@ The layer's minimum zoom is set to 13 as a result. This query does use the parce
 | Navigation start to first idle, in the devcontainer | 566 ms |
 | A second open tab, after an edit saved in the first | Picked up the new shape within 30 seconds, with no reload |
 
-Two things the browser run showed:
+Two things the first browser run showed, both since dealt with:
 
-- Zooming to a large delineation can land below the layer's minimum zoom, so the outline shows but the layer itself is hidden until the user zooms in.
-- Where delineations overlap, a click picks the large one underneath. The page should prefer the smallest shape under the pointer.
+- Zooming to a large delineation could land below the layer's minimum zoom, hiding the layer. The overview removed that floor: a delineation large enough to fill the view is always drawn as an outline.
+- Where delineations overlap, a click picked the large one underneath. A click now reports every feature under it, and the page fetches them and selects the smallest.
 
 **Tests:** 72 pass: 33 on the kit without a database, 24 on the endpoints, versions, tile cache and the reader role against a database, 4 on how saves raise a layer's version, 6 on the PMTiles staging and conversion, and 5 through a real HTTP pipeline. The HTTP tests were added after a manual check found that an undeclared tile parameter returned 406 instead of 400; the cause was the tile action's content type being applied to its error responses.
 
 **Not done or not measured yet:**
 
-- The full-size PMTiles build through the GDAL API endpoint, and anything over blob storage. The PMTiles driver and the conversion tests do pass on the Linux GDAL runtime (run in the devcontainer, 2026-12-03), so what is left is the endpoint itself and the timing on Linux.
+- PMTiles range requests from inside the cluster. From a developer machine, through the API from blob storage, each range takes 66–100 ms (10 ms from a local folder; a bare request to the storage endpoint is 18 ms). It was 0.4–0.5 s at first, because the storage client's 4 MB default read-ahead was fetched for every small range; setting it to 256 KB fixed that. Each request still makes two calls to storage, one for the blob's properties and one for the bytes; caching the properties per file version would remove the first.
 - First-draw time against the existing Leaflet page on the same view.
 - A field tablet.
 - Labels: the glyph files have not been built, so parcel numbers are not shown.
