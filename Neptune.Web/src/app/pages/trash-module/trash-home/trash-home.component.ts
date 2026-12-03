@@ -1,4 +1,5 @@
 import { Component, DestroyRef, OnInit, inject } from "@angular/core";
+import { escapeHtml } from "src/app/shared/helpers/html-escape";
 import { AuthenticationService } from "src/app/services/authentication.service";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { PersonDto } from "src/app/shared/generated/model/person-dto";
@@ -366,10 +367,11 @@ export class TrashHomeComponent implements OnInit {
             },
             onEachFeature: (feature, layer) => {
                 // SPA detail route. Leaflet popups are raw HTML so we can't use [routerLink];
-                // root-relative path + target="_blank" still opens the SPA in a fresh tab.
+                // root-relative path + target="_blank" still opens the SPA in a fresh tab. Popups are raw HTML,
+                // so the user-entered name and type are escaped (as in InventoriedBMPsLayerComponent).
                 layer.bindPopup(
-                    `<b>Name:</b> <a target="_blank" href="/treatment-bmps/${feature.properties.TreatmentBMPID}">${feature.properties.TreatmentBMPName}</a><br>` +
-                        `<b>Type:</b> ${feature.properties.TreatmentBMPTypeName}`
+                    `<b>Name:</b> <a target="_blank" rel="noopener noreferrer" href="/treatment-bmps/${feature.properties.TreatmentBMPID}">${escapeHtml(feature.properties.TreatmentBMPName ?? "")}</a><br>` +
+                        `<b>Type:</b> ${escapeHtml(feature.properties.TreatmentBMPTypeName ?? "")}`
                 );
             },
         });

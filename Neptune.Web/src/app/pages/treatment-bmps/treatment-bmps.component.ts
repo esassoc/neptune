@@ -1,4 +1,5 @@
 import { Component, DestroyRef, inject, signal } from "@angular/core";
+import { escapeHtml } from "src/app/shared/helpers/html-escape";
 import { HttpClient } from "@angular/common/http";
 import { Router, RouterModule } from "@angular/router";
 import { DialogService } from "@ngneat/dialog";
@@ -289,7 +290,8 @@ export class TreatmentBmpsComponent {
                     const marker = L.marker([bmp.Latitude, bmp.Longitude], {
                         icon: this.getMarkerIcon(bmp.TreatmentBMPID === this.selectedTreatmentBMPID),
                     });
-                    marker.bindPopup(`<b>Name:</b> ${bmp.TreatmentBMPName}<br><b>Type:</b> ${bmp.TreatmentBMPTypeName}`);
+                    // Leaflet popups are raw HTML; the BMP name and type are user-entered text.
+                    marker.bindPopup(`<b>Name:</b> ${escapeHtml(bmp.TreatmentBMPName ?? "")}<br><b>Type:</b> ${escapeHtml(bmp.TreatmentBMPTypeName ?? "")}`);
                     marker.on("click", () => {
                         this.selectionFromMap = true;
                         this.selectedTreatmentBMPID = bmp.TreatmentBMPID;

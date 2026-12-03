@@ -163,7 +163,7 @@ export class TrashOvtaAreaDetailComponent {
     }
 
     public addNewOVTA(onlandVisualTrashAssessmentAreaID: number, onlandVisualTrashAssessmentAreaName: string, stormwaterJurisdictionID: number) {
-        const modalContents = `<p>You are about to begin a new OVTA for Assessment Area: ${onlandVisualTrashAssessmentAreaName}. 
+        const modalContents = `<p>You are about to begin a new OVTA for Assessment Area: ${escapeHtml(onlandVisualTrashAssessmentAreaName ?? "")}. 
         This will create a new Assessment record and allow you to start entering Assessment Observations on the next page.</p>`;
         this.confirmService
             .confirm({ buttonClassYes: "btn-primary", buttonTextYes: "Continue", buttonTextNo: "Cancel", title: "Add New OVTA", message: modalContents })
