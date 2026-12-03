@@ -1,0 +1,53 @@
+<button type="button" class="panel-toggle" [attr.aria-expanded]="isOpen()" (click)="toggleOpen()">
+    Layers
+    @if (visibleCount() > 0) {
+        <span class="panel-count">{{ visibleCount() }} on</span>
+    }
+    <span class="fa" [class.fa-chevron-down]="!isOpen()" [class.fa-chevron-up]="isOpen()" aria-hidden="true"></span>
+</button>
+
+@if (isOpen()) {
+    <ul class="panel-list">
+        @for (item of items(); track item.key) {
+            <li class="panel-item">
+                <label class="panel-item__toggle">
+                    <input type="checkbox" [checked]="item.visible" (change)="onToggle(item, $event)" />
+                    <span class="panel-item__title">{{ item.title }}</span>
+                    @if (item.legend?.length === 1) {
+                        <span
+                            class="legend-swatch"
+                            [class.legend-swatch--line]="!item.legend[0].fill"
+                            [style.background-color]="item.legend[0].fill ?? 'transparent'"
+                            [style.border-color]="item.legend[0].stroke ?? 'transparent'"></span>
+                    }
+                </label>
+
+                @if (item.error) {
+                    <p class="panel-item__note panel-item__note--error">{{ item.error }}</p>
+                } @else if (needsZoomIn(item)) {
+                    <p class="panel-item__note">Zoom in to see this layer.</p>
+                }
+
+                @if (item.visible) {
+                    @if (item.legend && item.legend.length > 1) {
+                        <ul class="legend">
+                            @for (row of item.legend; track row.label) {
+                                <li>
+                                    <span
+                                        class="legend-swatch"
+                                        [class.legend-swatch--line]="!row.fill"
+                                        [style.background-color]="row.fill ?? 'transparent'"
+                                        [style.border-color]="row.stroke ?? 'transparent'"></span>
+                                    {{ row.label }}
+                                </li>
+                            }
+                        </ul>
+                    }
+                    @if (item.legendImageUrl) {
+                        <img class="legend-image" [src]="item.legendImageUrl" [alt]="item.title + ' legend'" />
+                    }
+                }
+            </li>
+        }
+    </ul>
+}

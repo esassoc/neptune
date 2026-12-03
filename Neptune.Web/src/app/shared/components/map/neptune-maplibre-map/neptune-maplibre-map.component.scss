@@ -1,0 +1,85 @@
+@use "/src/scss/abstracts" as *;
+
+:host {
+    display: block;
+}
+
+.map-frame {
+    position: relative;
+    width: 100%;
+    // In fullscreen the frame is the fullscreen element; without a background the page behind shows as black gaps.
+    background: $gray-100;
+}
+
+.map-canvas {
+    position: absolute;
+    inset: 0;
+}
+
+.map-top-right {
+    position: absolute;
+    top: $spacing-200;
+    right: $spacing-200;
+    // Only as tall as the controls in it, so the map under the rest of the right edge still takes clicks.
+    // Capped short of the bottom, where the attribution button sits; a long layer list scrolls instead.
+    max-height: calc(100% - #{$spacing-200} - #{$spacing-600});
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: $spacing-100;
+}
+
+.basemap-picker {
+    flex-shrink: 0;
+    display: flex;
+    border: 2px solid rgba(0, 0, 0, 0.2);
+    border-radius: $border-radius-200;
+    background: $white;
+    overflow: hidden;
+}
+
+.basemap-option {
+    padding: $spacing-100 $spacing-200;
+    border: 0;
+    border-right: 1px solid $gray-200;
+    background: $white;
+    color: $gray-900;
+    font-size: $type-size-200;
+    line-height: 1.4;
+    cursor: pointer;
+
+    &:last-child {
+        border-right: 0;
+    }
+
+    &:hover {
+        background: $gray-100;
+    }
+
+    &--active,
+    &--active:hover {
+        background: $primary;
+        color: $white;
+        font-weight: 600;
+    }
+}
+
+.map-unavailable {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: $spacing-100;
+    padding: $spacing-400;
+    border: 1px solid $gray-300;
+    border-radius: $border-radius-200;
+    background: $gray-50;
+    color: $gray-800;
+    text-align: center;
+
+    p {
+        max-width: 36rem;
+        margin: 0;
+    }
+}

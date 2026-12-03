@@ -1,0 +1,123 @@
+import { inject, Injectable } from "@angular/core";
+import { addProtocol } from "maplibre-gl";
+import type { VectorSourceSpecification } from "maplibre-gl";
+import { Protocol } from "pmtiles";
+import { catchError, map, Observable, shareReplay, throwError } from "rxjs";
+import { MapLayersService } from "src/app/shared/generated/api/map-layers.service";
+import { Configuration } from "src/app/shared/generated/configuration";
+import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
+import { MapLayerManifestDto } from "src/app/shared/generated/model/map-layer-manifest-dto";
+import { MapLayerManifestItemDto } from "src/app/shared/generated/model/map-layer-manifest-item-dto";
+import { ServingMode } from "src/app/shared/generated/model/serving-mode";
+import { environment } from "src/environments/environment";
+
+/** MapLibre's addProtocol is global, so the PMTiles protocol is registered once for the whole app. */
+let pmtilesProtocol: Protocol | null = null;
+
+function registerPmtilesProtocol(): void {
+    if (!pmtilesProtocol) {
+        pmtilesProtocol = new Protocol();
+        addProtocol("pmtiles", pmtilesProtocol.tile);
+    }
+}
+
+/**
+ * The map layers the API serves (`GET map-layers`): which layers exist, how each is served, and their URLs.
+ * The manifest is read once and shared by every map on the page.
+ */
+@Injectable({
+    providedIn: "root",
+})
+export class MapLayerManifestService {
+    private readonly mapLayersService = inject(MapLayersService);
+    /** The same base path the generated API client uses. */
+    private readonly apiBaseUrl = inject(Configuration, { optional: true })?.basePath ?? environment.mainAppApiUrl;
+
+    private manifest$: Observable<MapLayerManifestDto> | null = null;
+    private manifestRequestedAt = 0;
+
+    constructor() {
+        registerPmtilesProtocol();
+    }
+
+    public getManifest(): Observable<MapLayerManifestDto> {
+        if (!this.manifest$) {
+            this.manifestRequestedAt = Date.now();
+            this.manifest$ =this.mapLayersService.getManifestMapLayers().pipe(
+                catchError((error) => {
+                    // Don't keep a failed read: the next map to ask tries again.
+                    this.manifest$ = null;
+                    return throwError(() => error);
+                }),
+                shareReplay(1)
+            );
+        }
+        return this.manifest$;
+    }
+
+    /**
+     * Forget the manifest, so the next read picks up new versions (after a save or a PMTiles build, say).
+     *
+     * @param keepIfNewerThanMs keep a manifest asked for within this many milliseconds. Layers that check for
+     * new versions on a timer pass it, so several layers checking at the same moment share one request.
+     */
+    public refresh(keepIfNewerThanMs = 0): void {
+        if (keepIfNewerThanMs > 0 && Date.now() - this.manifestRequestedAt < keepIfNewerThanMs) {
+            return;
+        }
+        this.manifest$ = null;
+    }
+
+    /** The manifest entry for a layer, or null when the API doesn't list it. */
+    public getLayer(layerKey: MapLayerKey): Observable<MapLayerManifestItemDto | null> {
+        return this.getManifest().pipe(map((manifest) => manifest.Layers?.find((layer) => layer.Key === layerKey) ?? null));
+    }
+
+    /**
+     * An absolute URL for a path the manifest gives relative to the API. The path is appended as text and not
+     * parsed, because tile URLs carry the `{z}/{x}/{y}` placeholders that URL parsing would escape.
+     */
+    public absoluteUrl(relativeUrl: string): string {
+        const base = new URL(this.apiBaseUrl, document.baseURI).href.replace(/\/+$/, "");
+        return `${base}/${relativeUrl.replace(/^\/+/, "")}`;
+    }
+
+    public isServedAsPmtiles(layer: MapLayerManifestItemDto): boolean {
+        return layer.Serving === ServingMode.Pmtiles && !!layer.PmtilesUrl;
+    }
+
+    /** The layer's tile URL template. It carries the layer's data version, so a new version is a new URL. */
+    public tilesUrl(layer: MapLayerManifestItemDto): string {
+        return this.absoluteUrl(layer.TilesUrl);
+    }
+
+    /** The `pmtiles://` URL of a layer's built file. */
+    public pmtilesUrl(layer: MapLayerManifestItemDto): string {
+        return `pmtiles://${this.absoluteUrl(layer.PmtilesUrl)}`;
+    }
+
+    /**
+     * The MapLibre source for a layer: its PMTiles file when one has been built, and otherwise (and for every
+     * layer served as tiles) the API's tile endpoint. The map overzooms past the layer's maximum zoom.
+     */
+    public buildSource(layer: MapLayerManifestItemDto): VectorSourceSpecification {
+        if (this.isServedAsPmtiles(layer)) {
+            return { type: "vector", url: this.pmtilesUrl(layer) };
+        }
+        return { type: "vector", tiles: [this.tilesUrl(layer)], minzoom: layer.MinZoom, maxzoom: layer.MaxZoom };
+    }
+
+    /** Whole features by id (`GET map-layers/{key}/features?ids=`). Features read from tiles are clipped to the tile. */
+    public getFeatures(layerKey: MapLayerKey, ids: number[]): Observable<GeoJSON.FeatureCollection> {
+        // The generated client types the response as a list of features; the API sends a GeoJSON FeatureCollection.
+        return this.mapLayersService.getFeaturesMapLayers(layerKey, ids.join(",")).pipe(
+            map((response: unknown) => {
+                const body = typeof response === "string" ? JSON.parse(response) : response;
+                if (Array.isArray(body)) {
+                    return { type: "FeatureCollection", features: body as GeoJSON.Feature[] } as GeoJSON.FeatureCollection;
+                }
+                return body as GeoJSON.FeatureCollection;
+            })
+        );
+    }
+}

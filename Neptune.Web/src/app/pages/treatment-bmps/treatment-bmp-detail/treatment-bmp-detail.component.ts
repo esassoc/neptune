@@ -3,7 +3,7 @@ import { FundingEventModalComponent, FundingEventModalContext } from "../funding
 import { BeginFieldVisitModalComponent, BeginFieldVisitModalContext } from "./begin-field-visit-modal/begin-field-visit-modal.component";
 import { FieldVisitService } from "src/app/shared/generated/api/field-visit.service";
 import { ConfirmService } from "src/app/shared/services/confirm/confirm.service";
-import { Component, OnInit, OnChanges, SimpleChanges, ViewChild, TemplateRef, Input, ViewContainerRef } from "@angular/core";
+import { Component, OnInit, OnChanges, SimpleChanges, ViewChild, TemplateRef, Input, ViewContainerRef, computed, signal, viewChild } from "@angular/core";
 import { Router, RouterLink } from "@angular/router";
 import { DatePipe, AsyncPipe, CommonModule } from "@angular/common";
 import { HttpErrorResponse } from "@angular/common/http";
@@ -12,23 +12,24 @@ import { BehaviorSubject, Observable } from "rxjs";
 import { finalize, shareReplay, switchMap, tap } from "rxjs/operators";
 import { PageHeaderComponent } from "src/app/shared/components/page-header/page-header.component";
 import { AlertDisplayComponent } from "src/app/shared/components/alert-display/alert-display.component";
-import * as L from "leaflet";
-import { MarkerHelper } from "src/app/shared/helpers/marker-helper";
+import { buildTreatmentBmpMapView, TreatmentBmpMapView } from "src/app/pages/treatment-bmps/treatment-bmp-detail/treatment-bmp-map-view";
 import { TreatmentBMPService } from "src/app/shared/generated/api/treatment-bmp.service";
 import { TreatmentBMPImageByTreatmentBMPService } from "src/app/shared/generated/api/treatment-bmp-image-by-treatment-bmp.service";
 import { TreatmentBMPDto } from "src/app/shared/generated/model/treatment-bmp-dto";
 import { ProjectLoadReducingResultDto } from "src/app/shared/generated/model/project-load-reducing-result-dto";
 import { TreatmentBMPNereidLogContentDto } from "src/app/shared/generated/model/treatment-bmp-nereid-log-content-dto";
 import { FieldDefinitionComponent } from "src/app/shared/components/field-definition/field-definition.component";
-import { NeptuneMapComponent } from "src/app/shared/components/leaflet/neptune-map/neptune-map.component";
-import { RegionalSubbasinsLayerComponent } from "src/app/shared/components/leaflet/layers/regional-subbasins-layer/regional-subbasins-layer.component";
-import { StormwaterNetworkLayerComponent } from "src/app/shared/components/leaflet/layers/stormwater-network-layer/stormwater-network-layer.component";
-import { JurisdictionsLayerComponent } from "src/app/shared/components/leaflet/layers/jurisdictions-layer/jurisdictions-layer.component";
-import { WqmpsLayerComponent } from "src/app/shared/components/leaflet/layers/wqmps-layer/wqmps-layer.component";
-import { DelineationsLayerComponent } from "src/app/shared/components/leaflet/layers/delineations-layer/delineations-layer.component";
-import { InventoriedBMPsLayerComponent } from "src/app/shared/components/leaflet/layers/inventoried-bmps-layer/inventoried-bmps-layer.component";
+import { NeptuneMaplibreMapComponent, ORANGE_COUNTY_BOUNDS } from "src/app/shared/components/map/neptune-maplibre-map/neptune-maplibre-map.component";
+import { MapLayerComponent } from "src/app/shared/components/map/map-layer/map-layer.component";
+import { MapGeojsonLayerComponent } from "src/app/shared/components/map/map-geojson-layer/map-geojson-layer.component";
+import { MapRasterLayerComponent } from "src/app/shared/components/map/map-raster-layer/map-raster-layer.component";
+import { OC_STORMWATER_NETWORK_LEGEND_IMAGE, OC_STORMWATER_NETWORK_TILE_SIZE, OC_STORMWATER_NETWORK_TILES } from "src/app/shared/components/map/map-raster-sources";
+import { MAP_PIN_HEIGHT, MapMarkerComponent } from "src/app/shared/components/map/map-marker/map-marker.component";
+import { INVENTORIED_BMPS_LAYER_TITLE, MapInventoriedBmpsLayerComponent } from "src/app/shared/components/map/map-inventoried-bmps-layer/map-inventoried-bmps-layer.component";
+import { MapLayerPanelChange, MapLayerPanelComponent, MapLayerPanelItem, panelItemForMapLayer } from "src/app/shared/components/map/map-layer-panel/map-layer-panel.component";
+import { outlineStyleLayers, withOpacity } from "src/app/shared/components/map/map-layer-styles";
+import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
 import { TreatmentBMPLifespanTypeEnum } from "src/app/shared/generated/enum/treatment-b-m-p-lifespan-type-enum";
-import { BoundingBoxDto } from "src/app/shared/generated/model/bounding-box-dto";
 import { LoadingDirective } from "src/app/shared/directives/loading.directive";
 import { ImageCarouselComponent } from "src/app/shared/components/image-carousel/image-carousel.component";
 import { ModeledBmpPerformanceComponent } from "src/app/shared/components/modeled-bmp-performance/modeled-bmp-performance.component";
@@ -60,7 +61,6 @@ import { CustomAttributeTypePurposeEnum } from "src/app/shared/generated/enum/cu
 import { TreatmentBMPTypeService } from "src/app/shared/generated/api/treatment-bmp-type.service";
 import { GroupByPipe } from "src/app/shared/pipes/group-by.pipe";
 import { SumPipe } from "src/app/shared/pipes/sum.pipe";
-import { OverlayMode } from "src/app/shared/components/leaflet/layers/generic-wms-wfs-layer/overlay-mode.enum";
 import { HruCharacteristicsGridComponent } from "src/app/shared/components/hru-characteristics-grid/hru-characteristics-grid.component";
 import { NoteComponent } from "src/app/shared/components/note/note.component";
 import { TrashCaptureStatusTypeEnum } from "src/app/shared/generated/enum/trash-capture-status-type-enum";
@@ -88,6 +88,12 @@ import {
     TreatmentBmpBenchmarkThresholdModalContext,
 } from "src/app/pages/treatment-bmps/treatment-bmp-detail/treatment-bmp-benchmark-threshold-modal/treatment-bmp-benchmark-threshold-modal.component";
 
+/** The layers the Location & Map card can switch on and off. */
+type TreatmentBmpMapLayer = "delineationArea" | "regionalSubbasins" | "stormwaterNetwork" | "jurisdictions" | "wqmps" | "delineations" | "inventoriedBMPs";
+
+const DELINEATION_AREA_COLOR = "#4488cc";
+const DELINEATION_AREA_FILL_OPACITY = 0.15;
+
 @Component({
     selector: "treatment-bmp-detail",
     templateUrl: "./treatment-bmp-detail.component.html",
@@ -101,13 +107,13 @@ import {
         PageHeaderComponent,
         AlertDisplayComponent,
         FieldDefinitionComponent,
-        NeptuneMapComponent,
-        RegionalSubbasinsLayerComponent,
-        StormwaterNetworkLayerComponent,
-        JurisdictionsLayerComponent,
-        WqmpsLayerComponent,
-        DelineationsLayerComponent,
-        InventoriedBMPsLayerComponent,
+        NeptuneMaplibreMapComponent,
+        MapLayerComponent,
+        MapGeojsonLayerComponent,
+        MapRasterLayerComponent,
+        MapMarkerComponent,
+        MapInventoriedBmpsLayerComponent,
+        MapLayerPanelComponent,
         LoadingDirective,
         ImageCarouselComponent,
         ModeledBmpPerformanceComponent,
@@ -125,7 +131,7 @@ export class TreatmentBmpDetailComponent implements OnInit, OnChanges {
 
     @Input() treatmentBMPID!: number;
 
-    public OverlayMode = OverlayMode;
+    public readonly MapLayerKey = MapLayerKey;
 
     fundingEvents$: Observable<FundingEventDto[]>;
     /**
@@ -145,11 +151,55 @@ export class TreatmentBmpDetailComponent implements OnInit, OnChanges {
             this.currentImageIndex = (idx + images.length) % images.length;
         }
     }
-    // Neptune map integration
-    boundingBox: any;
-    map: any;
-    layerControl: any;
-    mapIsReady = false;
+    // Location & Map card. The map is drawn with MapLibre from layers the API serves (NPT-1165).
+    /** Where the map opens, and the BMP's delineation to draw on it. Null until the BMP has loaded. */
+    public readonly mapView = signal<TreatmentBmpMapView | null>(null);
+    /** Extra room at the top, so the BMP's pin isn't cut off when the BMP is the northernmost thing shown. */
+    public readonly countyBounds = ORANGE_COUNTY_BOUNDS;
+    public readonly mapBoundsPadding ={ top: 20 + MAP_PIN_HEIGHT, bottom: 20, left: 20, right: 20 };
+    public readonly stormwaterNetworkTiles = OC_STORMWATER_NETWORK_TILES;
+    public readonly stormwaterNetworkTileSize = OC_STORMWATER_NETWORK_TILE_SIZE;
+    public readonly delineationAreaStyleLayers = outlineStyleLayers(DELINEATION_AREA_COLOR, 2, DELINEATION_AREA_FILL_OPACITY);
+    /** Which layers are switched on. Only this BMP's own delineation is on when the page opens. */
+    public readonly mapLayersOn = signal<Record<TreatmentBmpMapLayer, boolean>>({
+        delineationArea: true,
+        regionalSubbasins: false,
+        stormwaterNetwork: false,
+        jurisdictions: false,
+        wqmps: false,
+        delineations: false,
+        inventoriedBMPs: false,
+    });
+    private readonly regionalSubbasinsLayer = viewChild<MapLayerComponent>("regionalSubbasinsLayer");
+    private readonly jurisdictionsLayer = viewChild<MapLayerComponent>("jurisdictionsLayer");
+    private readonly wqmpsLayer = viewChild<MapLayerComponent>("wqmpsLayer");
+    private readonly delineationsLayer = viewChild<MapLayerComponent>("delineationsLayer");
+    private readonly inventoriedBMPsLayer = viewChild<MapInventoriedBmpsLayerComponent>("inventoriedBMPsLayer");
+    public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => {
+        const on = this.mapLayersOn();
+        const items: MapLayerPanelItem[] = [];
+        if (this.mapView()?.delineationArea) {
+            items.push({
+                key: "delineationArea",
+                title: "Delineation Area",
+                visible: on.delineationArea,
+                legend: [{ label: "Delineation Area", fill: withOpacity(DELINEATION_AREA_COLOR, DELINEATION_AREA_FILL_OPACITY), stroke: DELINEATION_AREA_COLOR }],
+            });
+        }
+        items.push(
+            panelItemForMapLayer("regionalSubbasins", MapLayerKey.RegionalSubbasins, "regionalSubbasin", on.regionalSubbasins, this.regionalSubbasinsLayer()),
+            { key: "stormwaterNetwork", title: "Stormwater Network", visible: on.stormwaterNetwork, legendImageUrl: OC_STORMWATER_NETWORK_LEGEND_IMAGE },
+            panelItemForMapLayer("jurisdictions", MapLayerKey.Jurisdictions, "jurisdictionOrange", on.jurisdictions, this.jurisdictionsLayer()),
+            panelItemForMapLayer("wqmps", MapLayerKey.WaterQualityManagementPlans, "wqmp", on.wqmps, this.wqmpsLayer()),
+            panelItemForMapLayer("delineations", MapLayerKey.Delineations, "delineation", on.delineations, this.delineationsLayer()),
+            { key: "inventoriedBMPs", title: INVENTORIED_BMPS_LAYER_TITLE, visible: on.inventoriedBMPs, error: this.inventoriedBMPsLayer()?.error() ?? null }
+        );
+        return items;
+    });
+
+    public setMapLayerOn(change: MapLayerPanelChange): void {
+        this.mapLayersOn.update((on) => ({ ...on, [change.key]: change.visible }));
+    }
 
     // Observables for async pipe
     treatmentBMP$!: Observable<TreatmentBMPDto>;
@@ -406,14 +456,7 @@ export class TreatmentBmpDetailComponent implements OnInit, OnChanges {
 
         this.treatmentBMP$ = this.treatmentBMPService.getByIDTreatmentBMP(this.treatmentBMPID).pipe(
             tap((bmp) => {
-                if (bmp && bmp.Latitude && bmp.Longitude) {
-                    this.boundingBox = new BoundingBoxDto({
-                        Left: bmp.Longitude - 0.001,
-                        Right: bmp.Longitude + 0.001,
-                        Bottom: bmp.Latitude - 0.001,
-                        Top: bmp.Latitude + 0.001,
-                    });
-                }
+                this.mapView.set(bmp ? buildTreatmentBmpMapView(bmp) : null);
 
                 if (bmp && bmp.RegionalSubbasinRevisionRequests) {
                     this.openRevisionRequest = bmp.RegionalSubbasinRevisionRequests.find(
@@ -610,51 +653,6 @@ export class TreatmentBmpDetailComponent implements OnInit, OnChanges {
     canEditBenchmarkAndThresholds = false;
     hasSettableBenchmarkAndThresholdValues = false;
     currentBenchmarks: TreatmentBMPBenchmarkAndThresholdWithObservationTypeDto[] = [];
-
-    private delineationLayer: L.GeoJSON | null = null;
-
-    // Handler for Neptune map load event
-    handleMapReady(event: any): void {
-        this.map = event.map;
-        this.layerControl = event.layerControl;
-        this.mapIsReady = true;
-        // Add marker for BMP location and delineation polygon
-        this.treatmentBMP$.subscribe((bmp) => {
-            if (bmp && bmp.Latitude && bmp.Longitude && this.map) {
-                const marker = L.marker([bmp.Latitude, bmp.Longitude], {
-                    icon: MarkerHelper.treatmentBMPMarker,
-                });
-                marker.addTo(this.map);
-                // A string popup is set as HTML; the BMP name is user-entered text.
-                marker.bindPopup(escapeHtml(bmp.TreatmentBMPName || "BMP Location"));
-
-                // Add delineation polygon (use upstream BMP's delineation if this BMP has one)
-                const delineationGeometry = bmp.UpstreamBMP?.Delineation?.Geometry || bmp.Delineation?.Geometry;
-                if (delineationGeometry) {
-                    try {
-                        const geoJson = JSON.parse(delineationGeometry);
-                        if (this.delineationLayer) {
-                            this.map.removeLayer(this.delineationLayer);
-                        }
-                        this.delineationLayer = L.geoJSON(geoJson, {
-                            style: {
-                                color: "#4488CC",
-                                weight: 2,
-                                fillOpacity: 0.15,
-                            },
-                        });
-                        this.delineationLayer.addTo(this.map);
-                        this.layerControl.addOverlay(this.delineationLayer, "Delineation Area");
-                        // Fit bounds to include both marker and delineation
-                        const bounds = this.delineationLayer.getBounds().extend([bmp.Latitude, bmp.Longitude]);
-                        this.map.fitBounds(bounds, { padding: [20, 20] });
-                    } catch {
-                        // If geometry parsing fails, just center on the marker
-                    }
-                }
-            }
-        });
-    }
 
     openEditBenchmarkAndThresholdsModal(benchmarks: TreatmentBMPBenchmarkAndThresholdWithObservationTypeDto[]): void {
         const dialogRef = this.dialogService.open(TreatmentBmpBenchmarkThresholdModalComponent, {
