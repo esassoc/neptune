@@ -13,6 +13,27 @@ namespace Neptune.Tests;
 public class RichTextSanitizerTests
 {
     [TestMethod]
+    public void KeepsCssTableBorders()
+    {
+        var result = RichTextSanitizer.Sanitize(
+            "<table style=\"border: 1px solid #000; border-spacing: 2px\"><tbody><tr>" +
+            "<td style=\"border-width: 1px; border-style: dashed; border-color: red\">c</td></tr></tbody></table>");
+
+        Assert.IsTrue(result.Contains("border-spacing"), result);
+        Assert.IsTrue(result.Contains("solid"), result);
+        Assert.IsTrue(result.Contains("dashed"), result);
+    }
+
+    [TestMethod]
+    public void RemovesDialog()
+    {
+        var result = RichTextSanitizer.Sanitize("<dialog open style=\"width: 100vw; height: 100vh\">x</dialog><p>ok</p>");
+
+        Assert.IsFalse(result.Contains("dialog"), result);
+        Assert.IsTrue(result.Contains("<p>ok</p>"), result);
+    }
+
+    [TestMethod]
     public void RemovesScriptTags()
     {
         var result = RichTextSanitizer.Sanitize("<p>Hello</p><script>alert(1)</script>");

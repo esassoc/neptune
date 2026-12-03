@@ -51,6 +51,11 @@ public static class RichTextSanitizer
         "text-align", "text-decoration", "text-decoration-line", "text-decoration-style",
         "text-decoration-color", "width", "min-width", "height", "padding", "padding-top", "padding-right", "padding-bottom",
         "padding-left", "margin-left", "margin-right", "float", "display",
+        // Table borders and spacing. The sanitizer expands border shorthands into per-side longhands before
+        // checking them, so those are listed too; otherwise every CSS border is dropped on save.
+        "border-spacing", "border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
+        "border-top-style", "border-right-style", "border-bottom-style", "border-left-style",
+        "border-top-color", "border-right-color", "border-bottom-color", "border-left-color",
         "vertical-align", "border-collapse", "border-width", "border-style", "border-color", "background-color"
     ];
 

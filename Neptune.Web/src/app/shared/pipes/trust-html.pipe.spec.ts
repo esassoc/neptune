@@ -19,6 +19,21 @@ describe("TrustHtmlPipe", () => {
         pipe = new TrustHtmlPipe(domSanitizer);
     });
 
+    it("drops dialog elements", () => {
+        expect(render(`<dialog open style="width: 100vw; height: 100vh">x</dialog><p>ok</p>`)).not.toContain("dialog");
+    });
+
+    it("drops data attributes", () => {
+        expect(render(`<a href="#" data-bs-dismiss="alert" data-bs-target="body">x</a>`)).not.toContain("data-bs");
+    });
+
+    it("keeps CSS table borders and spacing", () => {
+        const result = render(`<table style="border: 1px solid rgb(0, 0, 0); border-spacing: 2px;"><tbody><tr><td>c</td></tr></tbody></table>`);
+
+        expect(result).toContain("border-spacing: 2px");
+        expect(result).toContain("solid");
+    });
+
     it("strips script tags", () => {
         expect(render("<p>Hello</p><script>alert(1)</script>")).toBe("<p>Hello</p>");
     });
