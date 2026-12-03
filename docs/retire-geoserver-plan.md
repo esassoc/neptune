@@ -596,6 +596,51 @@ Two things the first browser run showed, both since dealt with:
 - Labels: the glyph files have not been built, so parcel numbers are not shown.
 - Drawing a new delineation for a BMP that has none.
 
+### First migrated page: Treatment BMP detail (2026-12-02)
+
+The Location & Map card on `/treatment-bmps/{id}` is the first existing page moved off Leaflet and GeoServer. It was chosen because it uses most of the reference layers and no editing, so it forced the shared pieces the later pages need.
+
+**Layers added to the registry**
+
+| Layer | Class | Zoom | Version raised by |
+|---|---|---|---|
+| RegionalSubbasins | Static (PMTiles, API tiles until a file is built) | 11–16 | the regional subbasin refresh |
+| Jurisdictions | Static (same) | 6–14 | nothing in this repository writes it |
+| WaterQualityManagementPlans | Live | 7–16 | saves to a plan's boundary, jurisdiction or trash capture status; deleting a plan |
+
+**Tile times** (densest area, median of five warm runs, read from the database)
+
+| Layer | Zoom | Features | Brotli | Time |
+|---|---|---|---|---|
+| RegionalSubbasins | 11 | 2,109 | 76.7 KB | 98 ms |
+| RegionalSubbasins | 12 | 621 | 26.7 KB | 28 ms |
+| RegionalSubbasins | 13–15 | 228–26 | 11.6–1.4 KB | 13–4 ms |
+| Jurisdictions | 6–8 | 35 | 2.6–6.0 KB | 10–11 ms |
+| Jurisdictions | 9–13 | 24–4 | 5.8–1.4 KB | 53–12 ms |
+| WaterQualityManagementPlans | 7–12 | 825–216 | 3.5–8.4 KB | 53–70 ms |
+| WaterQualityManagementPlans | 13–14 | 14–6 | 0.8–0.5 KB | 10 ms |
+
+The regional subbasin outline is only drawn from zoom 12, as in the GeoServer style, so the zoom 11 tile is fetched by nothing today; the layer's minimum zoom can be raised to 12 if no page needs it lower.
+
+**Shared pieces built** (`shared/components/map/`)
+
+- `map-layer-order.ts`: one draw order for every kind of layer component, by `sortOrder`.
+- `map-geojson-layer`: GeoJSON a page already holds (here, the BMP's delineation).
+- `map-raster-layer` and `map-raster-sources.ts`: pictures drawn by another server (here, the County's stormwater network, through the ArcGIS `export` operation, one image per tile).
+- `map-point-cluster-layer` and `map-inventoried-bmps-layer`: pins with numbered clusters and a popup. The cluster numbers are HTML over the map, because the map has no font files yet.
+- `map-marker`: one pin for the record a page is about.
+- `map-layer-panel`: the list of layers with a switch and legend each, under the basemap picker.
+
+**Behaviour that differs from the Leaflet page**
+
+- The inventoried BMP list is fetched when the layer is first switched on, not on every page view.
+- A live layer that is switched off does not check for new versions; it catches up when switched on. Layers checking at the same moment share one read of the layer list.
+- The stormwater network is asked for per tile, so a symbol can be cut at a tile edge. The Leaflet page asked for one image per view.
+
+**Checked:** in a desktop browser, signed out: the map opens on the BMP and its delineation, every layer switches on and draws, a pin's popup links to its BMP, a cluster opens when clicked, and the map still pans beside the open layer panel. 73 backend map-layer tests and 36 web specs pass.
+
+**Not done:** a selection and identify API on the map host. This page selects nothing, so it is left for the first page that does.
+
 ---
 
 ## 6. Review decisions (2026-12-02)
