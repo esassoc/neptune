@@ -11,7 +11,7 @@ import { PageHeaderComponent } from "src/app/shared/components/page-header/page-
 import { Alert } from "src/app/shared/models/alert";
 import { AlertContext } from "src/app/shared/models/enums/alert-context.enum";
 import { AlertService } from "src/app/shared/services/alert.service";
-import { uploadErrorMessage } from "src/app/shared/helpers/jurisdiction-forbidden";
+import { JURISDICTION_FORBIDDEN_MESSAGE, uploadErrorMessage } from "src/app/shared/helpers/jurisdiction-forbidden";
 
 @Component({
     selector: "ovta-area-upload",
@@ -70,7 +70,7 @@ export class OvtaAreaUploadComponent implements OnInit {
                 },
                 error: (err) => {
                     this.isUploading.set(false);
-                    this.alertService.pushAlert(new Alert(uploadErrorMessage(err), AlertContext.Danger, true));
+                    this.alertService.pushAlert(new Alert(uploadErrorMessage(err, JURISDICTION_FORBIDDEN_MESSAGE), AlertContext.Danger, true));
                 },
             });
     }

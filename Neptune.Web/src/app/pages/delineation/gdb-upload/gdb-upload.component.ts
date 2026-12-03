@@ -11,7 +11,7 @@ import { AlertContext } from "src/app/shared/models/enums/alert-context.enum";
 import { PageHeaderComponent } from "src/app/shared/components/page-header/page-header.component";
 import { AlertDisplayComponent } from "src/app/shared/components/alert-display/alert-display.component";
 import { FormFieldComponent, FormFieldType, FormInputOption } from "src/app/shared/components/forms/form-field/form-field.component";
-import { uploadErrorMessage } from "src/app/shared/helpers/jurisdiction-forbidden";
+import { JURISDICTION_FORBIDDEN_MESSAGE, uploadErrorMessage } from "src/app/shared/helpers/jurisdiction-forbidden";
 
 @Component({
     selector: "gdb-upload",
@@ -75,7 +75,7 @@ export class GdbUploadComponent implements OnInit {
                 },
                 error: (err) => {
                     this.isUploading.set(false);
-                    this.alertService.pushAlert(new Alert(uploadErrorMessage(err), AlertContext.Danger, true));
+                    this.alertService.pushAlert(new Alert(uploadErrorMessage(err, JURISDICTION_FORBIDDEN_MESSAGE), AlertContext.Danger, true));
                 },
             });
     }
