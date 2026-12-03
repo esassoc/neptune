@@ -287,19 +287,26 @@ CREATE TABLE dbo.MapLayerVersion
     MapLayerVersionID int IDENTITY(1,1) NOT NULL CONSTRAINT PK_MapLayerVersion_MapLayerVersionID PRIMARY KEY,
     MapLayerKey varchar(100) NOT NULL CONSTRAINT AK_MapLayerVersion_MapLayerKey UNIQUE,
     Version bigint NOT NULL,
+    PmtilesVersion bigint NULL,
     UpdatedAt datetime NOT NULL
 )
 ```
 
+- `Version` goes up whenever the layer's data changes. `PmtilesVersion` is the version the layer's built file is for. The file is used only while the two are equal, which is what makes the fallback in 4.1 #3 work: a resync bumps `Version`, the layer drops back to API tiles straight away, and it returns to PMTiles when the build records the new `PmtilesVersion`.
 - `MapLayerVersions.BumpAsync(connection, key)` is a single `MERGE` that increments and returns the version. `GetAsync` reads all rows with a 30-second in-process cache.
-- Live layers don't use the table for other users' freshness (they rely on the short cache), but the page that saves an edit reloads its own source with a fresh `?v=`.
+- **Live layers are versioned too** (changed 2026-12-03, after measuring). Every save that changes a live layer's rows raises its version, so its tiles can be cached like any other layer's, by the browser and in the API's memory.
+  - Saves through the database context are caught by `MapLayerChangeInterceptor`, registered on `NeptuneDbContext`, so callers don't have to remember. It knows which entities each layer is drawn from.
+  - Writes that go round the change tracker (`ExecuteDelete`, `ExecuteUpdate`, stored procedures) call `MapLayerVersionBumps.BumpAsync` themselves. For delineations that is the three delete helpers and the four `pDelineationMakeValid` call sites.
+  - A missed write path is the risk. Its cost is capped: a live layer's tiles are reused for at most five minutes under a version (`LiveTileCacheSeconds`), not a day.
+  - An open map asks for the manifest again every 30 seconds while a live layer is showing, and after its own save, and repoints the layer when the version has moved.
+  - Deriving the version from the data instead (a checksum over the layer) was tried and dropped: in SQL Server it cost 0.5–4 seconds per check for 10,000 geometries.
 
 | Layer | Bumped by |
 |---|---|
-| Parcels | the PMTiles build job, enqueued at the end of `OCGISService.RefreshParcels`, after the new file is uploaded (4.6) |
-| RegionalSubbasins | the PMTiles build job, enqueued at the end of `RegionalSubbasinRefreshJob` |
-| OCTAPrioritization | the PMTiles build job, enqueued at the end of `OCGISService.RefreshOCTAPrioritizations` |
-| Jurisdictions | the PMTiles build job, run by hand (no resync exists for this layer) |
+| Parcels | end of `OCGISService.RefreshParcels` (and the geometry backfill), which then enqueues the PMTiles build (4.6) |
+| RegionalSubbasins | end of `RegionalSubbasinRefreshJob`, which then enqueues the PMTiles build |
+| OCTAPrioritization | end of `OCGISService.RefreshOCTAPrioritizations`, which then enqueues the PMTiles build |
+| Jurisdictions | nothing; its PMTiles build is run by hand (no resync exists for this layer) |
 | LoadGeneratingUnits | end of `LoadGeneratingUnitRefreshJob` (both modes) |
 | LandUseBlocks | end of `LandUseBlockUploadBackgroundJob`; `PUT land-use-blocks/{id}` |
 | TrashGeneratingUnits | end of `TrashGeneratingUnitRefreshJob`; end of `LandUseBlockUploadBackgroundJob`; and, per 4.1 #1, the saves that change its styled attributes: OVTA finalize / return to edit / delete / bulk upload, land use block edit, BMP and WQMP trash-capture status changes, delineation save and delete |
@@ -314,7 +321,7 @@ All under `map-layers`, in `MapLayersController`. An unknown `layerKey` returns 
 | `GET map-layers/{layerKey}/tiles/{z}/{x}/{y}.pbf?v=` | `application/vnd.mapbox-vector-tile` | 204 for an empty tile or one below the layer's minimum zoom. |
 | `GET map-layers/{layerKey}/features?ids=` and `POST …/features` (IDs in the body) | GeoJSON `FeatureCollection` with whole geometries | For highlight, zoom-to and edit forms. Capped, with a `Truncated` flag. |
 | `GET map-layers/{layerKey}/at?longitude=&latitude=` | GeoJSON features under a point | Replaces the five WFS point lookups. |
-| `GET map-layers/{layerKey}?bbox=` | GeoJSON features in a box | Maximum box size and feature cap. |
+| `GET map-layers/{layerKey}/in?bbox=` | GeoJSON features in a box (`west,south,east,north`) | Maximum box size and feature cap. |
 | `GET map-layers/{layerKey}/pmtiles?v=` | `application/vnd.pmtiles` with range support | PMTiles layers only. |
 
 **Tile query** (the approach was proven in an internal prototype): the view's 4326 column, filtered with `STIntersects` against the tile's bounds expanded by 1/16, geometry read as `STAsBinary()` and parsed with `WKBReader` one row at a time. A row that fails to parse is skipped and logged, so one bad geometry no longer blanks a layer. The encoder clips to the buffered tile, simplifies to half a tile-grid unit, and writes with `NetTopologySuite.IO.VectorTiles.Mapbox` at extent 4096. The record ID is written as the feature `id`.
@@ -325,9 +332,10 @@ All under `map-layers`, in `MapLayersController`. An unknown `layerKey` returns 
 
 | Serving | `Cache-Control` |
 |---|---|
-| Live tiles | `public, max-age=60, stale-while-revalidate=300` |
+| Live tiles, `v` equals the current version | `public, max-age=300` |
 | Batch and Static tiles, `v` equals the current version | `public, max-age=86400, immutable` |
-| Batch and Static tiles, `v` missing or old | `public, max-age=60` |
+| Any tile, `v` missing or old | `public, max-age=30` |
+| Manifest | `no-cache` |
 | PMTiles under a version | `public, max-age=31536000, immutable`, `ETag` = version |
 | GeoJSON | `no-cache` |
 
@@ -345,7 +353,7 @@ All under `map-layers`, in `MapLayersController`. An unknown `layerKey` returns 
 1. **Trigger.** Each Static layer's resync job enqueues `MapLayerPmtilesBuildJob(layerKey)` when it finishes: `OCGISService.RefreshParcels`, `RegionalSubbasinRefreshJob` and `OCGISService.RefreshOCTAPrioritizations`. A SitkaAdmin endpoint enqueues the same job by hand for any layer; that is the only trigger for Jurisdictions, and the way to build files after a database restore.
 2. **Stage** (Neptune.Jobs, running in the API). Read the registry's view and tile attributes through the kit's reader connection (4.10), stream them to newline-delimited GeoJSON and upload it to blob storage, following `BlobStorageWritingJob<T>`. The GDAL API is handed a blob pointer and never a database login. It is streamed, not built in memory: 980k parcels is on the order of a gigabyte of GeoJSON.
 3. **Convert** (Neptune.GDALAPI). New endpoint `POST ogr2ogr/geojson-to-pmtiles` with the same blob-pointer DTO style as the existing endpoints: source container and name, layer name, attribute list, min and max zoom, destination container and name. It downloads to local disk, runs the in-process `VectorTranslate` with `-f PMTiles -dialect OGRSQL -sql "SELECT …" -t_srs EPSG:4326 -dsco MINZOOM= -dsco MAXZOOM=`, and uploads the result with `IAzureStorage.UploadAsync`. The output dataset must be closed with `Close()` followed by `GC.SuppressFinalize`; without that, a double free crashes the process.
-4. **Flip.** The job writes to `map-tiles/Parcels/{newVersion}.pmtiles`, verifies the blob exists and is non-empty, then bumps `MapLayerVersion`. A half-written file is never the current version.
+4. **Flip.** The file is written to `map-tiles/Parcels/{version}.pmtiles`, where `version` is the layer's data version when the build started. The job checks the blob is there, then records it as `PmtilesVersion`. A half-written file is never the current one, and a file built from data that changed mid-build is never used.
 5. **Serve.** `GET map-layers/Parcels/pmtiles?v=` opens the blob as a seekable stream and returns `File(stream, "application/vnd.pmtiles", entityTag, enableRangeProcessing: true)`.
 6. **Clean up.** Each build deletes versions more than a day old, keeping the previous one for rollback.
 
@@ -495,6 +503,87 @@ The second query must return no rows for the map reader and for the ExternalAPI 
 | The same edit on a field tablet | A representative tablet. The slice isn't deployed, so the tablet has to reach the developer machine's dev server. |
 
 **Done when:** the tests pass and the table above is filled in.
+
+### Results so far (2026-12-02)
+
+Measured on a developer machine against a local copy of production. Tile times are the median of five warm runs of the endpoint, in process, without network or response compression time.
+
+**Delineation tiles** (about 9,600 delineations; the tile at each zoom over the densest area)
+
+The existing GeoServer times are for the same tile areas, requested the way the Leaflet page does (a 256-pixel picture each for the Verified and the Provisional layer), from production over the internet.
+
+| Zoom | First version: time, compressed size | Now: features | Now: time | Now: compressed size | Existing GeoServer: two pictures |
+|---|---|---|---|---|---|
+| 7 | — | 846 | 98 ms | 6 KB | — |
+| 8 | — | 1,630 | 111 ms | 12 KB | — |
+| 9 | 869 ms, 222 KB | 2,125 | 96 ms | 14 KB | 239 ms, 20 KB |
+| 10 | 910 ms, 250 KB | 3,465 | 179 ms | 38 KB | 234 ms, 34 KB |
+| 11 | 724 ms, 206 KB | 2,694 | 191 ms | 68 KB | 213 ms, 41 KB |
+| 12 | 363 ms, 143 KB | 1,848 | 137 ms | 71 KB | 152 ms, 52 KB |
+| 13 | 29 ms, 39 KB | 877 | 25 ms | 37 KB | 105 ms, 14 KB |
+| 14 | 18 ms, 6 KB | 118 | 17 ms | 6 KB | 104 ms, 27 KB |
+| 15–18 | 17 ms, under 2 KB | 2–23 | 17 ms | under 2 KB | not measured |
+
+The first version was slower than GeoServer below zoom 13, because a vector tile carried every outline in its area while GeoServer sends a fixed-size picture. Two changes fixed that:
+
+1. **The encoder.** Four fifths of the time was in clipping and simplifying, not in the database. Simplifying before clipping, with a plain Douglas-Peucker pass and the faster overlay, cut encoding from 600–700 ms to 45–130 ms.
+2. **An overview for zoomed-out tiles.** Up to zoom 12, a delineation that would cover less than 4 screen pixels is sent as a dot instead of its outline, carrying only its type and status, and dots on the same spot are sent once. The map shows the same picture, and a county-level tile drops from 145 KB to 14 KB. This is a per-layer registry setting (`MapLayerOverview`).
+
+3. **Versioned tiles kept in memory.** The API keeps each encoded tile in a size-bounded memory cache, keyed by layer, data version, tile address and filter, so a tile is built once per version however many people ask for it. Over HTTP on a developer machine, a tile already built came back in 3–13 ms at every zoom (the first request for it pays the times in the table). Raising the version, as a save does, was visible in the manifest about 2 seconds later, and the next request built a fresh tile.
+
+For the same view on screen the gap is wider than the table shows: the Leaflet page loads about four times as many tiles as MapLibre does (256-pixel against 512-pixel tiles), and loads each one twice. MapLibre's zoom numbers also run one lower than Leaflet's for the same view.
+
+The layer's minimum zoom is now 7. Its query scans the delineation table instead of using the spatial index; at this row count that costs about 17 ms. One SQL Server finding worth keeping: choosing per row between an outline and a point inside a single statement (a `CASE` over the geometry) took 8 seconds, while two statements with the size test in the `WHERE` clause take under 100 ms together.
+
+**Parcel tiles from the database** (the fallback path; about 980,000 parcels, densest area)
+
+| Zoom | Features | Raw | Brotli | Time |
+|---|---|---|---|---|
+| 12 | 19,996 (cut short at the 20,000 cap) | 1,401 KB | 533 KB | 912 ms |
+| 13 | 1,398 | 104 KB | 56 KB | 73 ms |
+| 14 | 1,206 | 98 KB | 56 KB | 64 ms |
+| 15 | 432 | 37 KB | 18 KB | 21 ms |
+| 16 | 14 | 2 KB | 1 KB | 4 ms |
+
+The layer's minimum zoom is set to 13 as a result. This query does use the parcel spatial index.
+
+**Parcels PMTiles build** (zoom 13–16, conversion run in process on Windows)
+
+| Step | Result |
+|---|---|
+| Features staged | 979,555 |
+| Staging the view to newline-delimited GeoJSON | 8 s, 827 MB |
+| PMTiles build | 505 s (8.4 minutes) |
+| PMTiles file | 118 MB |
+| Peak memory of the building process | 223 MB |
+
+**Preview page in a desktop browser** (signed out, so view and identify only; map endpoints served from a local folder, not blob storage)
+
+| Measure | Result |
+|---|---|
+| Browser navigation start to the map's first idle | 1.8 s (0.8 s of it after the page component was created) |
+| PMTiles byte-range requests for one view of parcels at zoom 13–14 | 8 requests, median 10 ms, slowest 31 ms |
+| Fetching one whole delineation by id for the highlight | 28 ms |
+| Both layers at zoom 13.6 | Parcel outlines from the PMTiles file and delineations in all six styles drew correctly, with no console errors |
+| Click a delineation | The whole feature was fetched, outlined and zoomed to, and its details were shown |
+| Edit a boundary and save (signed in, in the devcontainer, 2026-12-03) | Saved. The API answered in 627 ms and the map had redrawn the new shape from fresh tiles 914 ms after the Save click. The layer's version went up, and the manifest carried the new version at once. |
+| Navigation start to first idle, in the devcontainer | 566 ms |
+| A second open tab, after an edit saved in the first | Picked up the new shape within 30 seconds, with no reload |
+
+Two things the browser run showed:
+
+- Zooming to a large delineation can land below the layer's minimum zoom, so the outline shows but the layer itself is hidden until the user zooms in.
+- Where delineations overlap, a click picks the large one underneath. The page should prefer the smallest shape under the pointer.
+
+**Tests:** 72 pass: 33 on the kit without a database, 24 on the endpoints, versions, tile cache and the reader role against a database, 4 on how saves raise a layer's version, 6 on the PMTiles staging and conversion, and 5 through a real HTTP pipeline. The HTTP tests were added after a manual check found that an undeclared tile parameter returned 406 instead of 400; the cause was the tile action's content type being applied to its error responses.
+
+**Not done or not measured yet:**
+
+- The full-size PMTiles build through the GDAL API endpoint, and anything over blob storage. The PMTiles driver and the conversion tests do pass on the Linux GDAL runtime (run in the devcontainer, 2026-12-03), so what is left is the endpoint itself and the timing on Linux.
+- First-draw time against the existing Leaflet page on the same view.
+- A field tablet.
+- Labels: the glyph files have not been built, so parcel numbers are not shown.
+- Drawing a new delineation for a BMP that has none.
 
 ---
 
