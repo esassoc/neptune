@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, effect, input, signal, untracked } 
 import { GeoJSONSource, Map as MapLibreMap, MapLayerMouseEvent, MapSourceDataEvent, Marker, Popup } from "maplibre-gl";
 import { findLayerToInsertBelow, forgetStyleLayers, isMapUsable, rememberStyleLayers } from "src/app/shared/components/map/map-layer-order";
 import { MAP_PIN_HEIGHT, MapPinColor, mapPinUrl } from "src/app/shared/components/map/map-marker/map-marker.component";
+import { popupForPins } from "src/app/shared/components/map/map-pin-popup";
 
 const EMPTY_FEATURE_COLLECTION: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 
@@ -14,7 +15,8 @@ let nextInstanceNumber = 1;
 
 /**
  * Many points on a MapLibre map, drawn as pins, with nearby pins gathered into a numbered cluster while
- * zoomed out. Clicking a cluster zooms in to open it; clicking a pin shows `popupContent` for that point.
+ * zoomed out. Clicking a cluster zooms in to open it; clicking a pin shows `popupContent` for that point,
+ * and for any other points at the same spot.
  *
  * The pins are a map layer. The numbered clusters are HTML over the map, because the map draws no text yet
  * (it has no font files to draw text with); their look is in scss/components/_maplibre.scss.
@@ -271,7 +273,7 @@ export class MapPointClusterLayerComponent {
         this.popup?.remove();
         this.popup = new Popup({ offset: [0, -MAP_PIN_HEIGHT + 6] })
             .setLngLat([longitude, latitude])
-            .setDOMContent(buildContent((feature.properties ?? {}) as Record<string, unknown>))
+            .setDOMContent(popupForPins(event.features ?? [], buildContent))
             .addTo(map);
     };
 

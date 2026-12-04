@@ -99,27 +99,36 @@ function delineationRuleCondition(rule: DelineationRule): ExpressionSpecificatio
     return ["all", ["==", ["get", "DelineationType"], rule.delineationType], ["==", ["get", "DelineationStatus"], rule.delineationStatus]];
 }
 
-/** `case` over the six rules. The fallback is never drawn, because the layer filter keeps only features a rule matches. */
-const DELINEATION_COLOR = ["case", ...DELINEATION_RULES.flatMap((rule) => [delineationRuleCondition(rule), rule.color]), "#000000"] as unknown as ExpressionSpecification;
+/** A delineation style that draws the given rules, and lists the same rules in its legend. */
+function delineationStyle(title: string, rules: readonly DelineationRule[]): MapLayerStyleDefinition {
+    // `case` over the rules. The fallback is never drawn, because the layer filter keeps only features a rule matches.
+    const color = ["case", ...rules.flatMap((rule) => [delineationRuleCondition(rule), rule.color]), "#000000"] as unknown as ExpressionSpecification;
+    const filter = ["any", ...rules.map(delineationRuleCondition)] as unknown as FilterSpecification;
+    return {
+        title,
+        layers: [
+            { id: "fill", type: "fill", filter, paint: { "fill-color": color, "fill-opacity": DELINEATION_FILL_OPACITY } },
+            { id: "line", type: "line", filter, paint: { "line-color": color, "line-width": DELINEATION_OUTLINE_WIDTH, "line-opacity": 1 } },
+            // When zoomed out, the API sends a delineation too small to see as a single point instead of its outline.
+            // Draw those as dots in the same colors, so the map still shows where delineations are.
+            {
+                id: "dot",
+                type: "circle",
+                filter: ["all", ["==", ["geometry-type"], "Point"], filter] as unknown as FilterSpecification,
+                paint: { "circle-color": color, "circle-radius": 2, "circle-opacity": 0.8 },
+            },
+        ],
+        legend: rules.map((rule) => ({ label: rule.label, fill: withOpacity(rule.color, DELINEATION_FILL_OPACITY), stroke: rule.color })),
+    };
+}
 
-const DELINEATION_FILTER = ["any", ...DELINEATION_RULES.map(delineationRuleCondition)] as unknown as FilterSpecification;
+const DELINEATION_STYLE = delineationStyle("Delineations", DELINEATION_RULES);
 
-const DELINEATION_STYLE: MapLayerStyleDefinition = {
-    title: "Delineations",
-    layers: [
-        { id: "fill", type: "fill", filter: DELINEATION_FILTER, paint: { "fill-color": DELINEATION_COLOR, "fill-opacity": DELINEATION_FILL_OPACITY } },
-        { id: "line", type: "line", filter: DELINEATION_FILTER, paint: { "line-color": DELINEATION_COLOR, "line-width": DELINEATION_OUTLINE_WIDTH, "line-opacity": 1 } },
-        // When zoomed out, the API sends a delineation too small to see as a single point instead of its outline.
-        // Draw those as dots in the same colors, so the map still shows where delineations are.
-        {
-            id: "dot",
-            type: "circle",
-            filter: ["all", ["==", ["geometry-type"], "Point"], DELINEATION_FILTER] as unknown as FilterSpecification,
-            paint: { "circle-color": DELINEATION_COLOR, "circle-radius": 2, "circle-opacity": 0.8 },
-        },
-    ],
-    legend: DELINEATION_RULES.map((rule) => ({ label: rule.label, fill: withOpacity(rule.color, DELINEATION_FILL_OPACITY), stroke: rule.color })),
-};
+/** Verified delineations only: what the Leaflet `delineations-layer` drew unless a page asked for provisional ones. */
+const DELINEATION_VERIFIED_STYLE = delineationStyle(
+    "Verified Delineations",
+    DELINEATION_RULES.filter((rule) => rule.delineationStatus === "Verified")
+);
 
 // ---------------------------------------------------------------------------------------------------------
 // regional_subbasin (from regional_subbasin.sld): a dark outline, drawn only when zoomed in.
@@ -176,7 +185,7 @@ const WQMP_STYLE: MapLayerStyleDefinition = {
 /** Every style variant each layer can be drawn with. */
 export const MAP_LAYER_STYLES = {
     [MapLayerKey.Parcels]: { parcel: PARCEL_STYLE },
-    [MapLayerKey.Delineations]: { delineation: DELINEATION_STYLE },
+    [MapLayerKey.Delineations]: { delineation: DELINEATION_STYLE, delineationVerified: DELINEATION_VERIFIED_STYLE },
     [MapLayerKey.RegionalSubbasins]: { regionalSubbasin: REGIONAL_SUBBASIN_STYLE },
     [MapLayerKey.Jurisdictions]: { jurisdictionOrange: JURISDICTION_ORANGE_STYLE },
     [MapLayerKey.WaterQualityManagementPlans]: { wqmp: WQMP_STYLE },

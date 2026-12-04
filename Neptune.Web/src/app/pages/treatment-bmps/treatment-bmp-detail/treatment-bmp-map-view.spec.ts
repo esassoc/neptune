@@ -1,3 +1,5 @@
+import { describe, expect, it } from "vitest";
+
 import { BMP_VIEW_MARGIN_DEGREES, buildTreatmentBmpMapView } from "src/app/pages/treatment-bmps/treatment-bmp-detail/treatment-bmp-map-view";
 import { TreatmentBMPDto } from "src/app/shared/generated/model/treatment-bmp-dto";
 
@@ -20,7 +22,7 @@ function bmp(values: Partial<TreatmentBMPDto>): TreatmentBMPDto {
 
 function expectBounds(actual: number[] | null, expected: number[]): void {
     expect(actual === null).toBe(false);
-    actual!.forEach((value, index) => expect(Math.abs(value - expected[index]) < 1e-9).withContext(`bounds[${index}] = ${value}`).toBeTrue());
+    actual!.forEach((value, index) => expect(Math.abs(value - expected[index]) < 1e-9, `bounds[${index}] = ${value}`).toBe(true));
 }
 
 describe("treatment BMP map view", () => {

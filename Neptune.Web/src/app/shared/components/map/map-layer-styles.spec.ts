@@ -1,4 +1,6 @@
 import { StyleSpecification, validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
+import { describe, expect, it } from "vitest";
+
 import { DELINEATION_RULES, getMapLayerStyle, listMapLayerStyles, MapLayerStyleDefinition, toLayerSpecifications } from "src/app/shared/components/map/map-layer-styles";
 import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
 
@@ -16,9 +18,10 @@ describe("map layer styles", () => {
 
     it("defines at least one style for every layer key", () => {
         for (const layerKey of Object.values(MapLayerKey)) {
-            expect(styles.some((style) => style.layerKey === layerKey))
-                .withContext(layerKey)
-                .toBeTrue();
+            expect(
+                styles.some((style) => style.layerKey === layerKey),
+                layerKey
+            ).toBe(true);
         }
     });
 
@@ -40,9 +43,7 @@ describe("map layer styles", () => {
                 const labels = definition.legend.map((row) => row.label);
                 expect(new Set(labels).size).toBe(labels.length);
                 for (const row of definition.legend) {
-                    expect(row.fill ?? row.stroke)
-                        .withContext(row.label)
-                        .toBeTruthy();
+                    expect(row.fill ?? row.stroke, row.label).toBeTruthy();
                 }
             });
 
@@ -64,5 +65,14 @@ describe("map layer styles", () => {
         const combinations = new Set(DELINEATION_RULES.map((rule) => `${rule.delineationType}|${rule.delineationStatus}`));
         expect(combinations.size).toBe(6);
         expect(getMapLayerStyle(MapLayerKey.Delineations, "delineation").legend.map((row) => row.label)).toEqual(DELINEATION_RULES.map((rule) => rule.label));
+    });
+
+    it("has a verified-only delineation style, which neither draws nor lists provisional ones", () => {
+        const verified = getMapLayerStyle(MapLayerKey.Delineations, "delineationVerified");
+        expect(verified.legend.map((row) => row.label)).toEqual(["Centralized (Verified)", "Distributed (Verified)", "WQMP Boundary (Verified)"]);
+        for (const layer of verified.layers) {
+            expect(JSON.stringify(layer.filter), layer.id).not.toContain("Provisional");
+            expect(JSON.stringify(layer.paint), layer.id).not.toContain("Provisional");
+        }
     });
 });

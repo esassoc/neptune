@@ -22,8 +22,15 @@ function registerPmtilesProtocol(): void {
 }
 
 /**
+ * How long a manifest that has been read is handed to new callers. Long enough that the layers of one page,
+ * which all ask as the map loads, share one request; short enough that a page opened later reads it again,
+ * and so picks up a layer's new version or newly built PMTiles file.
+ */
+export const MANIFEST_MAX_AGE_MS = 30000;
+
+/**
  * The map layers the API serves (`GET map-layers`): which layers exist, how each is served, and their URLs.
- * The manifest is read once and shared by every map on the page.
+ * One read is shared by every layer that asks within `MANIFEST_MAX_AGE_MS`.
  */
 @Injectable({
     providedIn: "root",
@@ -41,9 +48,14 @@ export class MapLayerManifestService {
     }
 
     public getManifest(): Observable<MapLayerManifestDto> {
+        // This service lives as long as the app does, so a manifest kept forever would point a map opened
+        // an hour later at versions, and PMTiles files, that have since been replaced.
+        if (this.manifest$ && Date.now() - this.manifestRequestedAt > MANIFEST_MAX_AGE_MS) {
+            this.manifest$ = null;
+        }
         if (!this.manifest$) {
             this.manifestRequestedAt = Date.now();
-            this.manifest$ =this.mapLayersService.getManifestMapLayers().pipe(
+            this.manifest$ = this.mapLayersService.getManifestMapLayers().pipe(
                 catchError((error) => {
                     // Don't keep a failed read: the next map to ask tries again.
                     this.manifest$ = null;

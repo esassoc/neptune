@@ -1,11 +1,13 @@
 import { StyleSpecification, validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
+import { describe, expect, it } from "vitest";
+
 import { ESRI_EXPORT_TILE_SIZE, esriMapServerExportTiles, OC_STORMWATER_NETWORK_TILES } from "src/app/shared/components/map/map-raster-sources";
 
 describe("map raster sources", () => {
     it("asks an ArcGIS map service for one transparent image per tile, in the map's own projection", () => {
         const tiles = esriMapServerExportTiles("https://example.invalid/arcgis/rest/services/Folder/Thing/MapServer");
 
-        expect(tiles.startsWith("https://example.invalid/arcgis/rest/services/Folder/Thing/MapServer/export?")).toBeTrue();
+        expect(tiles.startsWith("https://example.invalid/arcgis/rest/services/Folder/Thing/MapServer/export?")).toBe(true);
         const query = new URLSearchParams(tiles.split("?")[1]);
         // MapLibre fills this placeholder in with the tile's corners.
         expect(query.get("bbox")).toBe("{bbox-epsg-3857}");

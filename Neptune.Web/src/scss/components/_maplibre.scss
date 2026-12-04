@@ -39,3 +39,15 @@
 .maplibregl-popup-content {
     font-size: $type-size-200;
 }
+
+// A popup for several pins at the same spot (map-point-cluster-layer): one entry each, with a rule between.
+.map-popup-list {
+    max-height: 240px;
+    overflow-y: auto;
+}
+
+.map-popup-list__entry + .map-popup-list__entry {
+    margin-top: $spacing-100;
+    padding-top: $spacing-100;
+    border-top: 1px solid rgba(0, 0, 0, 0.15);
+}

@@ -1,4 +1,6 @@
 import type { Map as MapLibreMap } from "maplibre-gl";
+import { describe, expect, it } from "vitest";
+
 import { findLayerToInsertBelow, forgetStyleLayers, isMapUsable, rememberStyleLayers } from "src/app/shared/components/map/map-layer-order";
 
 /** A stand-in map that knows only which style layers exist. */
@@ -56,7 +58,7 @@ describe("map layer order", () => {
 
     it("treats a removed map as unusable", () => {
         const { map } = fakeMap();
-        expect(isMapUsable(map)).toBeTrue();
+        expect(isMapUsable(map)).toBe(true);
         (map as unknown as { _removed: boolean })._removed = true;
         expect(isMapUsable(map)).toBe(false);
     });
