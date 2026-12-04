@@ -35,6 +35,19 @@
     text-align: center;
 }
 
+// One pin that opens a popup (map-point-cluster-layer). It is only the pin's picture, with a ring when it
+// has the keyboard focus.
+.map-pin {
+    line-height: 0;
+    cursor: pointer;
+
+    &:focus-visible {
+        outline: 2px solid $primary;
+        outline-offset: 2px;
+        border-radius: 4px;
+    }
+}
+
 // Popups hold links to records; keep them readable at the app's base size.
 .maplibregl-popup-content {
     font-size: $type-size-200;

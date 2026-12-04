@@ -67,6 +67,9 @@ export class MapInventoriedBmpsLayerComponent {
             });
     }
 
+    /** What a screen reader calls a pin: the BMP's name. */
+    public readonly pinLabel = (properties: Record<string, unknown>): string => `BMP ${String(properties["TreatmentBMPName"] ?? "")}`.trim();
+
     /** Built as DOM nodes: a BMP's name and type are typed by users, so they are never parsed as HTML. */
     public readonly popupContent = (properties: Record<string, unknown>): HTMLElement => {
         const content = document.createElement("div");

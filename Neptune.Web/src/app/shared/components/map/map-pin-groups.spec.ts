@@ -1,0 +1,43 @@
+import { describe, expect, it } from "vitest";
+
+import { groupPinsByPosition, PIN_INDEX_PROPERTY, withPinIndex } from "src/app/shared/components/map/map-pin-groups";
+
+function point(name: string, longitude: number, latitude: number): GeoJSON.Feature {
+    return { type: "Feature", geometry: { type: "Point", coordinates: [longitude, latitude] }, properties: { Name: name } };
+}
+
+const DATA: GeoJSON.FeatureCollection = {
+    type: "FeatureCollection",
+    features: [point("A", -117.8, 33.6), point("B", -117.7, 33.7), point("C", -117.8, 33.6), point("D", -117.6, 33.8)],
+};
+
+describe("map pin groups", () => {
+    it("numbers each point by its place in the list, without changing the page's data", () => {
+        const indexed = withPinIndex(DATA);
+
+        expect(indexed.features.map((feature) => feature.properties?.[PIN_INDEX_PROPERTY])).toEqual([0, 1, 2, 3]);
+        expect(indexed.features[1].properties?.["Name"]).toBe("B");
+        expect(DATA.features[0].properties).toEqual({ Name: "A" });
+    });
+
+    it("gives each position one pin, holding every point there", () => {
+        const groups = groupPinsByPosition(DATA, [0, 1, 2]);
+
+        expect(groups.map((group) => group.features.map((feature) => feature.properties?.["Name"]))).toEqual([["A", "C"], ["B"]]);
+        expect(groups[0].coordinates).toEqual([-117.8, 33.6]);
+    });
+
+    it("counts a point once when the map hands it back for two tiles, and skips a place that isn't in the list", () => {
+        const groups = groupPinsByPosition(DATA, [1, 1, 99]);
+
+        expect(groups.length).toBe(1);
+        expect(groups[0].features.length).toBe(1);
+    });
+
+    it("keys a group by the points in it, so a pin is kept only while it shows the same points", () => {
+        const both = groupPinsByPosition(DATA, [2, 0])[0].key;
+
+        expect(groupPinsByPosition(DATA, [0, 2])[0].key).toBe(both);
+        expect(groupPinsByPosition(DATA, [0])[0].key).not.toBe(both);
+    });
+});

@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, effect, input, signal, untracked } from "@angular/core";
-import { GeoJSONSource, Map as MapLibreMap, MapLayerMouseEvent, MapSourceDataEvent, Marker, Popup } from "maplibre-gl";
+import { GeoJSONSource, Map as MapLibreMap, MapSourceDataEvent, Marker, Popup } from "maplibre-gl";
 import { findLayerToInsertBelow, forgetStyleLayers, isMapUsable, rememberStyleLayers } from "src/app/shared/components/map/map-layer-order";
-import { MAP_PIN_HEIGHT, MapPinColor, mapPinUrl } from "src/app/shared/components/map/map-marker/map-marker.component";
+import { createMapPinElement, MAP_PIN_HEIGHT, MapPinColor } from "src/app/shared/components/map/map-marker/map-marker.component";
+import { groupPinsByPosition, PIN_INDEX_PROPERTY, PinGroup, withPinIndex } from "src/app/shared/components/map/map-pin-groups";
 import { popupForPins } from "src/app/shared/components/map/map-pin-popup";
 
 const EMPTY_FEATURE_COLLECTION: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
@@ -18,8 +19,10 @@ let nextInstanceNumber = 1;
  * zoomed out. Clicking a cluster zooms in to open it; clicking a pin shows `popupContent` for that point,
  * and for any other points at the same spot.
  *
- * The pins are a map layer. The numbered clusters are HTML over the map, because the map draws no text yet
- * (it has no font files to draw text with); their look is in scss/components/_maplibre.scss.
+ * Pins and clusters are both HTML over the map, not part of the map's drawing, so each one can be reached
+ * and opened from the keyboard and is announced by a screen reader. Their look is in
+ * scss/components/_maplibre.scss. The map does the clustering: the points are a map source, and this
+ * component asks it which clusters and which single points the current view holds.
  *
  * It renders nothing itself; it can sit anywhere in the page's template.
  */
@@ -37,6 +40,8 @@ export class MapPointClusterLayerComponent {
     public readonly pinColor = input<MapPinColor>("orange");
     /** What a cluster holds, for screen readers: "12 BMPs". */
     public readonly pluralNoun = input("locations");
+    /** What a screen reader calls one pin, from the point's properties: a record's name. */
+    public readonly pinLabel = input<((properties: Record<string, unknown>) => string) | null>(null);
     /** Builds what a pin's popup shows from the point's properties. Build DOM nodes, not HTML text, from anything a user typed. */
     public readonly popupContent = input<((properties: Record<string, unknown>) => HTMLElement) | null>(null);
     public readonly visible = input(true);
@@ -45,34 +50,36 @@ export class MapPointClusterLayerComponent {
 
     private readonly instanceNumber = nextInstanceNumber++;
     private readonly sourceID = `map-point-cluster-${this.instanceNumber}`;
-    private readonly pinLayerID = `${this.sourceID}-pin`;
-    private readonly layerIDs: readonly string[] = [this.pinLayerID];
+    /**
+     * A map only loads a source that some layer draws, so the points get a layer that draws nothing.
+     * It also gives the pins and clusters their place in the page's draw order.
+     */
+    private readonly sourceLayerID = `${this.sourceID}-points`;
+    private readonly layerIDs: readonly string[] = [this.sourceLayerID];
     private readonly isAttached = signal(false);
     private attachedMap: MapLibreMap | null = null;
     private clusterMarkers = new Map<number, Marker>();
-    private popup: Popup | null = null;
+    private pinMarkers = new Map<string, Marker>();
+    private updateQueued = false;
 
     constructor() {
         effect((onCleanup) => {
             const map = this.map();
-            const pinColor = this.pinColor();
             if (!map) {
                 return;
             }
-            let cancelled = false;
-            untracked(() => {
-                void this.attach(map, pinColor, () => cancelled);
-            });
-            onCleanup(() => {
-                cancelled = true;
-                this.detach();
-            });
+            untracked(() => this.attach(map));
+            onCleanup(() => this.detach());
         });
 
         effect(() => {
             const data = this.data();
             if (this.isAttached()) {
-                untracked(() => this.source()?.setData(data ?? EMPTY_FEATURE_COLLECTION));
+                untracked(() => {
+                    // The pins on the map belong to the old list.
+                    this.clearPinMarkers();
+                    this.source()?.setData(data ? withPinIndex(data) : EMPTY_FEATURE_COLLECTION);
+                });
             }
         });
 
@@ -82,6 +89,19 @@ export class MapPointClusterLayerComponent {
                 untracked(() => this.applyVisibility(visible));
             }
         });
+
+        // A pin is built with these, so a change to any of them rebuilds the pins.
+        effect(() => {
+            this.pinColor();
+            this.pinLabel();
+            this.popupContent();
+            if (this.isAttached()) {
+                untracked(() => {
+                    this.clearPinMarkers();
+                    this.updateMarkers();
+                });
+            }
+        });
     }
 
     private source(): GeoJSONSource | undefined {
@@ -89,46 +109,25 @@ export class MapPointClusterLayerComponent {
         return map && isMapUsable(map) ? (map.getSource(this.sourceID) as GeoJSONSource | undefined) : undefined;
     }
 
-    private async attach(map: MapLibreMap, pinColor: MapPinColor, isCancelled: () => boolean): Promise<void> {
-        const imageID = `map-pin-${pinColor}`;
-        if (!map.hasImage(imageID)) {
-            try {
-                const image = await map.loadImage(new URL(mapPinUrl(pinColor, true), document.baseURI).href);
-                if (isCancelled() || !isMapUsable(map)) {
-                    return;
-                }
-                // Another layer may have added the same pin while this one was loading.
-                if (!map.hasImage(imageID)) {
-                    map.addImage(imageID, image.data, { pixelRatio: 2 });
-                }
-            } catch (error) {
-                console.error(`The map pin image for ${pinColor} could not be loaded.`, error);
-                return;
-            }
-        }
-        if (isCancelled() || !isMapUsable(map)) {
+    private attach(map: MapLibreMap): void {
+        if (!isMapUsable(map)) {
             return;
         }
-
+        const data = this.data();
         map.addSource(this.sourceID, {
             type: "geojson",
-            data: this.data() ?? EMPTY_FEATURE_COLLECTION,
+            data: data ? withPinIndex(data) : EMPTY_FEATURE_COLLECTION,
             cluster: true,
             clusterRadius: CLUSTER_RADIUS_PIXELS,
             clusterMaxZoom: CLUSTER_MAX_ZOOM,
         });
         map.addLayer(
             {
-                id: this.pinLayerID,
-                type: "symbol",
+                id: this.sourceLayerID,
+                type: "circle",
                 source: this.sourceID,
-                filter: ["!", ["has", "point_count"]],
-                layout: {
-                    "icon-image": imageID,
-                    "icon-anchor": "bottom",
-                    "icon-allow-overlap": true,
-                    "visibility": this.visible() ? "visible" : "none",
-                },
+                paint: { "circle-radius": 0, "circle-opacity": 0 },
+                layout: { visibility: this.visible() ? "visible" : "none" },
             },
             findLayerToInsertBelow(map, this.sortOrder())
         );
@@ -136,10 +135,12 @@ export class MapPointClusterLayerComponent {
         rememberStyleLayers(map, this.layerIDs, this.sortOrder());
 
         map.on("sourcedata", this.onSourceData);
-        map.on("moveend", this.updateClusterMarkers);
-        map.on("click", this.pinLayerID, this.onPinClick);
-        map.on("mouseenter", this.pinLayerID, this.onPinEnter);
-        map.on("mouseleave", this.pinLayerID, this.onPinLeave);
+        map.on("move", this.queueUpdate);
+        map.on("moveend", this.updateMarkers);
+        // While new tiles load after a zoom, the map still holds the old zoom level's tiles, and answers
+        // with their clusters as well. Once it has settled it holds only the current ones, so the markers
+        // are brought up to date once more then.
+        map.on("idle", this.updateMarkers);
         this.isAttached.set(true);
     }
 
@@ -148,8 +149,7 @@ export class MapPointClusterLayerComponent {
         this.attachedMap = null;
         this.isAttached.set(false);
         this.clearClusterMarkers();
-        this.popup?.remove();
-        this.popup = null;
+        this.clearPinMarkers();
         if (!map) {
             return;
         }
@@ -159,12 +159,11 @@ export class MapPointClusterLayerComponent {
             return;
         }
         map.off("sourcedata", this.onSourceData);
-        map.off("moveend", this.updateClusterMarkers);
-        map.off("click", this.pinLayerID, this.onPinClick);
-        map.off("mouseenter", this.pinLayerID, this.onPinEnter);
-        map.off("mouseleave", this.pinLayerID, this.onPinLeave);
-        if (map.getLayer(this.pinLayerID)) {
-            map.removeLayer(this.pinLayerID);
+        map.off("move", this.queueUpdate);
+        map.off("moveend", this.updateMarkers);
+        map.off("idle", this.updateMarkers);
+        if (map.getLayer(this.sourceLayerID)) {
+            map.removeLayer(this.sourceLayerID);
         }
         if (map.getSource(this.sourceID)) {
             map.removeSource(this.sourceID);
@@ -176,27 +175,44 @@ export class MapPointClusterLayerComponent {
         if (!map || !isMapUsable(map)) {
             return;
         }
-        map.setLayoutProperty(this.pinLayerID, "visibility", visible ? "visible" : "none");
+        map.setLayoutProperty(this.sourceLayerID, "visibility", visible ? "visible" : "none");
         if (visible) {
-            this.updateClusterMarkers();
+            this.updateMarkers();
         } else {
             this.clearClusterMarkers();
-            this.popup?.remove();
+            this.clearPinMarkers();
         }
     }
 
     private readonly onSourceData = (event: MapSourceDataEvent): void => {
         if (event.sourceId === this.sourceID && event.isSourceLoaded) {
-            this.updateClusterMarkers();
+            this.updateMarkers();
         }
     };
 
-    /** Bring the numbered cluster markers in line with the clusters the map has for the current view. */
-    private readonly updateClusterMarkers = (): void => {
+    /** While the map is being dragged or zoomed, bring the pins up to date once a frame at most. */
+    private readonly queueUpdate = (): void => {
+        if (this.updateQueued) {
+            return;
+        }
+        this.updateQueued = true;
+        requestAnimationFrame(() => {
+            this.updateQueued = false;
+            this.updateMarkers();
+        });
+    };
+
+    /** Bring the cluster and pin markers in line with what the map has for the current view. */
+    private readonly updateMarkers = (): void => {
         const map = this.attachedMap;
         if (!map || !isMapUsable(map) || !this.visible()) {
             return;
         }
+        this.updateClusterMarkers(map);
+        this.updatePinMarkers(map);
+    };
+
+    private updateClusterMarkers(map: MapLibreMap): void {
         // A cluster comes back once for each map tile it falls in; each is kept once.
         const current = new Map<number, GeoJSON.Feature<GeoJSON.Point>>();
         for (const feature of map.querySourceFeatures(this.sourceID, { filter: ["has", "point_count"] })) {
@@ -221,7 +237,90 @@ export class MapPointClusterLayerComponent {
             const marker = new Marker({ element: this.createClusterElement(clusterID, count, [longitude, latitude]) }).setLngLat([longitude, latitude]).addTo(map);
             this.clusterMarkers.set(clusterID, marker);
         }
-    };
+    }
+
+    private updatePinMarkers(map: MapLibreMap): void {
+        const data = this.data();
+        if (!data) {
+            this.clearPinMarkers();
+            return;
+        }
+        // The single points in view, by their place in the page's list. The positions and properties
+        // are then taken from that list, which has them exactly; the map's copies are rounded to its tiles.
+        const indices = map
+            .querySourceFeatures(this.sourceID, { filter: ["!", ["has", "point_count"]] })
+            .map((feature) => feature.properties?.[PIN_INDEX_PROPERTY] as number | undefined)
+            .filter((index): index is number => index != null);
+        const current = new Map(groupPinsByPosition(data, indices).map((group) => [group.key, group] as const));
+
+        for (const [key, marker] of this.pinMarkers) {
+            if (!current.has(key)) {
+                marker.remove();
+                this.pinMarkers.delete(key);
+            }
+        }
+        for (const [key, group] of current) {
+            if (!this.pinMarkers.has(key)) {
+                this.pinMarkers.set(key, this.createPinMarker(group).addTo(map));
+            }
+        }
+    }
+
+    /**
+     * One pin for the points at one position. With `popupContent` it acts as a button: the map's own
+     * marker handling makes it focusable and opens its popup on a click, and Enter or Space open it when
+     * the pin has the keyboard focus. It is not a `<button>` element, because a button turns a key into a
+     * click as well, and the popup would open and close at once.
+     */
+    private createPinMarker(group: PinGroup): Marker {
+        const buildContent = this.popupContent();
+        const label = this.describe(group);
+        const image = createMapPinElement(this.pinColor(), buildContent ? "" : label);
+        if (!buildContent) {
+            return new Marker({ element: image, anchor: "bottom" }).setLngLat(group.coordinates);
+        }
+
+        const button = document.createElement("div");
+        button.className = "map-pin";
+        button.setAttribute("role", "button");
+        button.setAttribute("aria-label", label);
+        button.appendChild(image);
+
+        const popup = new Popup({ offset: [0, -MAP_PIN_HEIGHT + 6] }).setDOMContent(popupForPins(group.features, buildContent));
+        // Opening the popup moves the focus into it; Escape closes it from there.
+        popup.on("open", () => {
+            popup.getElement()?.addEventListener("keydown", (event) => {
+                if (event.key === "Escape") {
+                    popup.remove();
+                }
+            });
+        });
+        // Closing the popup removes what had the focus, so hand the focus back to the pin, unless the
+        // user has already put it somewhere else.
+        popup.on("close", () => {
+            if (button.isConnected && (!document.activeElement || document.activeElement === document.body)) {
+                button.focus();
+            }
+        });
+        const marker = new Marker({ element: button, anchor: "bottom" }).setLngLat(group.coordinates).setPopup(popup);
+        // Enter and Space open and close the popup. They are handled here, on the key going down, and
+        // stopped there: that keeps Space from scrolling the page, and keeps the map's own handler (which
+        // listens for the key press that would follow) from toggling the popup a second time.
+        button.addEventListener("keydown", (event) => {
+            if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                marker.togglePopup();
+            }
+        });
+        return marker;
+    }
+
+    private describe(group: PinGroup): string {
+        if (group.features.length > 1) {
+            return `${group.features.length.toLocaleString()} ${this.pluralNoun()} at this spot`;
+        }
+        return this.pinLabel()?.((group.features[0].properties ?? {}) as Record<string, unknown>) || "Map pin";
+    }
 
     private createClusterElement(clusterID: number, count: number, center: [number, number]): HTMLElement {
         const button = document.createElement("button");
@@ -262,32 +361,11 @@ export class MapPointClusterLayerComponent {
         this.clusterMarkers.clear();
     }
 
-    private readonly onPinClick = (event: MapLayerMouseEvent): void => {
-        const map = this.attachedMap;
-        const buildContent = this.popupContent();
-        const feature = event.features?.[0];
-        if (!map || !buildContent || !feature || feature.geometry.type !== "Point") {
-            return;
+    private clearPinMarkers(): void {
+        for (const marker of this.pinMarkers.values()) {
+            marker.getPopup()?.remove();
+            marker.remove();
         }
-        const [longitude, latitude] = feature.geometry.coordinates;
-        this.popup?.remove();
-        this.popup = new Popup({ offset: [0, -MAP_PIN_HEIGHT + 6] })
-            .setLngLat([longitude, latitude])
-            .setDOMContent(popupForPins(event.features ?? [], buildContent))
-            .addTo(map);
-    };
-
-    private readonly onPinEnter = (): void => {
-        const map = this.attachedMap;
-        if (map && this.popupContent()) {
-            map.getCanvas().style.cursor = "pointer";
-        }
-    };
-
-    private readonly onPinLeave = (): void => {
-        const map = this.attachedMap;
-        if (map) {
-            map.getCanvas().style.cursor = "";
-        }
-    };
+        this.pinMarkers.clear();
+    }
 }
