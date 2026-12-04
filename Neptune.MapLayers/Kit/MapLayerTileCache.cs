@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 
@@ -29,9 +31,25 @@ public sealed class MapLayerTileCache : IDisposable
 
     public void Set(string key, CachedTile tile, TimeSpan lifetime)
     {
-        // The size counts the key and bookkeeping too, so a flood of empty tiles is still bounded.
-        _cache?.Set(key, tile, new MemoryCacheEntryOptions { Size = tile.Bytes.Length + 256, AbsoluteExpirationRelativeToNow = lifetime });
+        _cache?.Set(key, tile, new MemoryCacheEntryOptions { Size = EntrySize(key, tile), AbsoluteExpirationRelativeToNow = lifetime });
     }
+
+    /// <summary>
+    /// What an entry is counted as against the size limit: the tile, the key (two bytes a character) and
+    /// an allowance for bookkeeping. The key is counted because it carries request text, so a flood of
+    /// empty tiles under long keys is still bounded by the limit.
+    /// </summary>
+    public static long EntrySize(string key, CachedTile tile) => tile.Bytes.Length + key.Length * 2L + 256;
+
+    /// <summary>
+    /// The part of a cache key that comes from the request's filters. A long filter (a list of ids, say)
+    /// is replaced by its hash, so no key is longer than a short filter's.
+    /// </summary>
+    public static string FilterKey(string filterQuery) => filterQuery.Length <= MaxFilterKeyLength
+        ? filterQuery
+        : "#" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(filterQuery)));
+
+    public const int MaxFilterKeyLength = 128;
 
     public void Dispose() => _cache?.Dispose();
 }

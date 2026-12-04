@@ -34,6 +34,14 @@ public static class MapLayerFiles
 
     /// <summary>The file's name within the store: one folder per layer, one file per version.</summary>
     public static string Name(MapLayerKey key, long version) => $"{key}/{version}.pmtiles";
+
+    /// <summary>
+    /// After a build: the oldest version whose file is kept. That is the file the map was using until
+    /// now, because maps opened before the build are still reading it. Versions are not consecutive (a
+    /// failed build leaves a gap), so it is the version recorded, not the one numbered just below the new one.
+    /// </summary>
+    public static long KeepFromVersion(long? previousFileVersion, long builtVersion) =>
+        previousFileVersion is > 0 && previousFileVersion < builtVersion ? previousFileVersion.Value : builtVersion;
 }
 
 /// <summary>Keeps PMTiles files in a local folder. For development and tests.</summary>

@@ -17,7 +17,10 @@ Select
 	CONCAT('#',tcs.TrashCaptureStatusTypeColorCode) as TrashCaptureStatusTypeColorCode
 From
 	dbo.WaterQualityManagementPlan w
+    -- NPT-1165: a SQL-invalid boundary is treated as no boundary. A spatial test against one
+    -- (STIntersects, STArea) throws error 24144 and fails the whole read, not just that row.
     left join dbo.WaterQualityManagementPlanBoundary wqmpb on w.WaterQualityManagementPlanID = wqmpb.WaterQualityManagementPlanID
+        and wqmpb.Geometry4326.STIsValid() = 1
 	join dbo.TrashCaptureStatusType tcs on w.TrashCaptureStatusTypeID = tcs.TrashCaptureStatusTypeID
 	join dbo.vStormwaterJurisdictionOrganizationMapping som on w.StormwaterJurisdictionID = som.StormwaterJurisdictionID
 

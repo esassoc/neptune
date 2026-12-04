@@ -100,7 +100,7 @@ public class MapLayersController(
         }
 
         // The data version is part of the key, so a tile is built once per version however many people ask.
-        var cacheKey = $"{layer.Key}|{current.Version.ToString(CultureInfo.InvariantCulture)}|{z}/{x}/{y}|{FilterQuery()}";
+        var cacheKey = $"{layer.Key}|{current.Version.ToString(CultureInfo.InvariantCulture)}|{z}/{x}/{y}|{MapLayerTileCache.FilterKey(FilterQuery())}";
         if (tileCache.TryGet(cacheKey, out var tile))
         {
             Response.Headers[CacheHeader] = "hit";

@@ -87,11 +87,12 @@ public class MapLayerPmtilesBuildJob(
             }
 
             await built.Content.DisposeAsync();
+            var previousFileVersion = await MapLayerVersions.ReadPmtilesVersionAsync(connection, key, cancellationToken: cancellationToken);
             await MapLayerVersions.RecordPmtilesBuiltAsync(connection, key, version, cancellationToken: cancellationToken);
             versions.Invalidate();
 
-            // Keep the previous file for anyone still reading it; drop anything older.
-            await fileStore.DeleteOlderThanAsync(key, version - 1, cancellationToken);
+            // Keep the file the map was using until now; drop anything older.
+            await fileStore.DeleteOlderThanAsync(key, MapLayerFiles.KeepFromVersion(previousFileVersion, version), cancellationToken);
 
             logger.LogInformation("MapLayerPmtilesBuildCompleted: {MapLayerKey} version {Version}, {FeatureCount} features, {Megabytes:F1} MB, {Seconds:F0} s",
                 key, version, featureCount, result.SizeInBytes / 1024d / 1024d, (DateTime.UtcNow - started).TotalSeconds);

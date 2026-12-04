@@ -127,6 +127,76 @@ public class MapLayerKitTests
     }
 
     [TestMethod]
+    public void Encode_DrawsThePolygonsOfAMixedCollection()
+    {
+        // What SQL Server's MakeValid returns for a polygon with a spike: the polygon, plus a line.
+        const int z = 14, x = 2817, y = 6556;
+        var tile = VectorTileEncoder.TileEnvelope(z, x, y);
+        var square = SquareIn(tile, 0.25, 0.5, 42);
+        var spike = Wgs84.CreateLineString([new Coordinate(tile.MinX + tile.Width * 0.5, tile.MinY + tile.Height * 0.5), new Coordinate(tile.MinX + tile.Width * 0.7, tile.MinY + tile.Height * 0.7)]);
+        var mixed = new Feature(Wgs84.CreateGeometryCollection([square.Geometry, spike]), square.Attributes);
+
+        var decoded = Decode(VectorTileEncoder.Encode(z, x, y, "Things", [mixed]), z, x, y);
+
+        Assert.AreEqual(1, decoded.Layers[0].Features.Count, "The shape must not vanish from the map.");
+        Assert.IsInstanceOfType<IPolygonal>(decoded.Layers[0].Features[0].Geometry);
+        Assert.AreEqual(42, Convert.ToInt32(decoded.Layers[0].Features[0].Attributes["ThingID"]));
+    }
+
+    [TestMethod]
+    public void SingleKind_KeepsTheHighestDimensionOfAMixedCollectionAndLeavesTheRestAlone()
+    {
+        var polygon = Wgs84.ToGeometry(new Envelope(0, 1, 0, 1));
+        var line = Wgs84.CreateLineString([new Coordinate(1, 1), new Coordinate(2, 2)]);
+        var point = Wgs84.CreatePoint(new Coordinate(3, 3));
+
+        Assert.AreSame(polygon, VectorTileEncoder.SingleKind(polygon));
+        var multiPolygon = Wgs84.CreateMultiPolygon([(Polygon)polygon]);
+        Assert.AreSame(multiPolygon, VectorTileEncoder.SingleKind(multiPolygon), "A multipolygon is already one kind.");
+
+        Assert.IsInstanceOfType<MultiPolygon>(VectorTileEncoder.SingleKind(Wgs84.CreateGeometryCollection([polygon, line, point])));
+        Assert.IsInstanceOfType<MultiLineString>(VectorTileEncoder.SingleKind(Wgs84.CreateGeometryCollection([line, point])));
+        Assert.IsInstanceOfType<MultiPoint>(VectorTileEncoder.SingleKind(Wgs84.CreateGeometryCollection([point])));
+    }
+
+    // ---- tile cache ----
+
+    [TestMethod]
+    public void TileCache_CountsTheKeyAgainstTheSizeLimit()
+    {
+        var empty = new CachedTile([], false);
+        var shortKey = "Parcels|3|14/1/1|";
+        var longKey = shortKey + new string('7', 8000);
+
+        Assert.IsTrue(MapLayerTileCache.EntrySize(longKey, empty) >= MapLayerTileCache.EntrySize(shortKey, empty) + 16000,
+            "An empty tile under a long key takes the key's memory, so it must count for it.");
+    }
+
+    [TestMethod]
+    public void TileCache_ALongFilterBecomesAShortKeyThatStillTellsFiltersApart()
+    {
+        var oneList = "ids=" + string.Join(",", Enumerable.Range(1, 1500));
+        var anotherList = "ids=" + string.Join(",", Enumerable.Range(2, 1500));
+
+        Assert.AreEqual("status=Verified", MapLayerTileCache.FilterKey("status=Verified"), "A short filter is kept readable.");
+        Assert.IsTrue(MapLayerTileCache.FilterKey(oneList).Length <= MapLayerTileCache.MaxFilterKeyLength);
+        Assert.AreEqual(MapLayerTileCache.FilterKey(oneList), MapLayerTileCache.FilterKey(oneList));
+        Assert.AreNotEqual(MapLayerTileCache.FilterKey(oneList), MapLayerTileCache.FilterKey(anotherList));
+    }
+
+    // ---- built files ----
+
+    [TestMethod]
+    [DataRow(5L, 7L, 5L, DisplayName = "The file in use is kept, even when it isn't numbered just below the new one")]
+    [DataRow(6L, 7L, 6L, DisplayName = "The usual case: the previous version's file")]
+    [DataRow(null, 7L, 7L, DisplayName = "No file before this one")]
+    [DataRow(7L, 7L, 7L, DisplayName = "The same version built again")]
+    public void KeepFromVersion_IsTheFileTheMapWasUsing(long? previousFileVersion, long builtVersion, long expected)
+    {
+        Assert.AreEqual(expected, MapLayerFiles.KeepFromVersion(previousFileVersion, builtVersion));
+    }
+
+    [TestMethod]
     public void Encode_ReturnsNothingForATileWithNoFeatures()
     {
         Assert.AreEqual(0, VectorTileEncoder.Encode(14, 2817, 6556, "Things", []).Length);
