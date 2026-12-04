@@ -265,6 +265,13 @@ public class OCGISService(
                 throw new InvalidOperationException("No parcels were left to load after skipping invalid ones.");
             }
 
+            // NPT-1165: the repair above is the geometry library's, and SQL Server doesn't agree with it
+            // about every shape. A shape SQL Server calls invalid fails any map read that reaches it, so
+            // the staged shapes are checked by SQL Server too, and the few that fail are repaired, before
+            // any of them go live.
+            stage = "repairing staged shapes SQL Server calls invalid";
+            counts.RepairedBySqlServer = await dbContext.Database.ExecuteSqlRawAsync("EXEC dbo.pParcelStagingMakeValid");
+
             stage = "swapping staged parcels into the live tables";
             await Parcels.SwapFromStagingAsync(dbContext, counts.Staged);
         }
@@ -279,8 +286,8 @@ public class OCGISService(
             throw;
         }
 
-        Logger.LogInformation("ParcelSyncCompleted: Fetched={Fetched}, Staged={Staged}, Repaired={Repaired}, Skipped={Skipped}, BlankParcelNumber={BlankParcelNumber}",
-            counts.Fetched, counts.Staged, counts.Repaired, counts.Skipped.Count, counts.BlankParcelNumber);
+        Logger.LogInformation("ParcelSyncCompleted: Fetched={Fetched}, Staged={Staged}, Repaired={Repaired}, Skipped={Skipped}, BlankParcelNumber={BlankParcelNumber}, RepairedBySqlServer={RepairedBySqlServer}",
+            counts.Fetched, counts.Staged, counts.Repaired, counts.Skipped.Count, counts.BlankParcelNumber, counts.RepairedBySqlServer);
         await MarkParcelMapLayerChanged();
         if (counts.Skipped.Count > 0)
         {
@@ -390,11 +397,14 @@ public class OCGISService(
         public int Fetched { get; set; }
         public int Staged { get; set; }
         public int Repaired { get; set; }
+
+        /// <summary>Staged shapes SQL Server still called invalid, and repaired, after the repair counted in <see cref="Repaired"/>.</summary>
+        public int RepairedBySqlServer { get; set; }
         public int BlankParcelNumber { get; set; }
         public List<SkippedParcel> Skipped { get; } = [];
 
         public string Describe() =>
-            $"Fetched from OCGIS: {Fetched:N0}\nStaged: {Staged:N0}\nRepaired: {Repaired:N0}\nSkipped (invalid geometry): {Skipped.Count:N0}\nSkipped (no parcel number): {BlankParcelNumber:N0}";
+            $"Fetched from OCGIS: {Fetched:N0}\nStaged: {Staged:N0}\nRepaired: {Repaired:N0}\nRepaired again by SQL Server: {RepairedBySqlServer:N0}\nSkipped (invalid geometry): {Skipped.Count:N0}\nSkipped (no parcel number): {BlankParcelNumber:N0}";
 
         public string DescribeSkipped(int maxListed)
         {
