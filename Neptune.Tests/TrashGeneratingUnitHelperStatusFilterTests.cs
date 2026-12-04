@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Neptune.API.Helpers;
 using Neptune.EFModels.Entities;
@@ -12,16 +13,9 @@ namespace Neptune.Tests
     [TestClass]
     public class TrashGeneratingUnitHelperStatusFilterTests
     {
-        private static TrashGeneratingUnit TguWithWqmpStatus(int? statusID, int trashCaptureStatusTypeID)
+        private static TrashGeneratingUnitHelper.TrashCaptureRow TguWithWqmpStatus(int? statusID, int trashCaptureStatusTypeID)
         {
-            return new TrashGeneratingUnit
-            {
-                WaterQualityManagementPlan = new WaterQualityManagementPlan
-                {
-                    WaterQualityManagementPlanStatusID = statusID,
-                    TrashCaptureStatusTypeID = trashCaptureStatusTypeID,
-                },
-            };
+            return new TrashGeneratingUnitHelper.TrashCaptureRow(0, null, null, statusID, trashCaptureStatusTypeID);
         }
 
         [TestMethod]
@@ -55,8 +49,33 @@ namespace Neptune.Tests
         [TestMethod]
         public void IsFullTrashCapture_NoWqmpAndNoDelineation_False()
         {
-            var tgu = new TrashGeneratingUnit();
+            var tgu = new TrashGeneratingUnitHelper.TrashCaptureRow(0, null, null, null, null);
             Assert.IsFalse(tgu.IsFullTrashCapture());
+        }
+
+        // NPT-1167: the Area-Based acreage sums, now computed from projected rows.
+        [TestMethod]
+        public void Acreage_SplitsFullPartialAndPluAlu()
+        {
+            const int alu = (int)PriorityLandUseTypeEnum.ALU;
+            var full = (int)TrashCaptureStatusTypeEnum.Full;
+            var partial = (int)TrashCaptureStatusTypeEnum.Partial;
+            var active = (int)WaterQualityManagementPlanStatusEnum.Active;
+            var draft = (int)WaterQualityManagementPlanStatusEnum.Draft;
+            var rows = new List<TrashGeneratingUnitHelper.TrashCaptureRow>
+            {
+                new(4046.8564224, 1, full, null, null),          // PLU, full by BMP: 1 acre
+                new(8093.7128448, 1, null, active, partial),     // PLU, partial by active WQMP: 2 acres
+                new(4046.8564224, 1, null, draft, full),         // PLU, draft WQMP gets no credit
+                new(12140.5692672, alu, partial, null, null),    // ALU, partial by BMP: 3 acres
+                new(4046.8564224, alu, partial, active, full),   // ALU, BMP partial but WQMP full: full wins, 1 acre
+                new(4046.8564224, null, full, null, null),       // no priority type counts as PLU
+            };
+
+            Assert.AreEqual(2d, rows.FullTrashCaptureAcreage(true), 0.0001);
+            Assert.AreEqual(2d, rows.PartialTrashCaptureAcreage(true), 0.0001);
+            Assert.AreEqual(1d, rows.FullTrashCaptureAcreage(false), 0.0001);
+            Assert.AreEqual(3d, rows.PartialTrashCaptureAcreage(false), 0.0001);
         }
     }
 }

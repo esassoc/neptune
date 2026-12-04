@@ -1,4 +1,5 @@
 import { Component, inject, OnInit, signal, ViewContainerRef } from "@angular/core";
+import { escapeHtml } from "src/app/shared/helpers/html-escape";
 import { FormControl, ReactiveFormsModule, Validators } from "@angular/forms";
 import { map, Observable } from "rxjs";
 import { AsyncPipe } from "@angular/common";
@@ -97,7 +98,8 @@ export class WqmpUploadModalComponent implements OnInit {
                 if (err.status === 409 && err.error?.CanOverwrite) {
                     this.confirmService.confirm({
                         title: "WQMP Already Exists",
-                        message: err.error.Message,
+                        // The message names the uploaded WQMP; it is text, and the confirm modal renders HTML.
+                        message: escapeHtml(err.error.Message ?? ""),
                         buttonTextYes: "Overwrite",
                         buttonTextNo: "Cancel",
                         buttonClassYes: "btn-danger",

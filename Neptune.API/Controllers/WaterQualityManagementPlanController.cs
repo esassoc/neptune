@@ -15,6 +15,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NetTopologySuite.Features;
+using NetTopologySuite.Geometries;
 using Neptune.Common.Services.GDAL;
 using Neptune.API.Common;
 using Neptune.Common.Services;
@@ -103,6 +104,16 @@ namespace Neptune.API.Controllers
             return Ok(dtos);
         }
 
+        // NPT-1155: the WQMP Boundary Overlap Report. Same role gate as the Delineation Reconciliation
+        // Report; the helper scopes the pairs to the caller's jurisdictions.
+        [HttpGet("boundary-overlap-report")]
+        [JurisdictionEditFeature]
+        public async Task<ActionResult<List<WaterQualityManagementPlanBoundaryOverlapGridDto>>> ListBoundaryOverlaps()
+        {
+            var currentPerson = People.GetByID(DbContext, CallingUser.PersonID);
+            return Ok(await vWaterQualityManagementPlanBoundaryOverlaps.ListAsGridDtoAsync(DbContext, currentPerson));
+        }
+
         [HttpGet("display-dtos")]
         // NPT-1104: reference list consumed by JE/JM-facing flows (BMP Edit Basics WQMP dropdown /
         // BMP create) — AdminFeature 403'd those flows on open.
@@ -154,13 +165,145 @@ namespace Neptune.API.Controllers
                 .Where(x => x.WaterQualityManagementPlanID == waterQualityManagementPlanID)
                 .Select(x => x.WaterQualityManagementPlanStatusID)
                 .FirstAsync();
+            var oldModelingApproachID = await GetModelingApproachIDAsync(waterQualityManagementPlanID);
             var updated = await WaterQualityManagementPlans.UpdateAsync(DbContext, waterQualityManagementPlanID, dto);
             if (updated == null) return NotFound();
-            if (await WaterQualityManagementPlans.HandleStatusTransitionAsync(DbContext, waterQualityManagementPlanID, oldStatusID))
+            var refreshQueued = await QueueLGURefreshIfModelingApproachChangedAsync(waterQualityManagementPlanID, oldModelingApproachID);
+            // the status handler reads the WQMP's LGUs, so it runs before the refresh below replaces them
+            var statusCrossedActive = await WaterQualityManagementPlans.HandleStatusTransitionAsync(DbContext, waterQualityManagementPlanID, oldStatusID);
+            if (statusCrossedActive && !refreshQueued)
+            {
+                refreshQueued = await QueueLGURefreshForStatusChangeAsync(waterQualityManagementPlanID);
+            }
+            if (statusCrossedActive && !refreshQueued)
             {
                 BackgroundJob.Enqueue<DeltaSolveJob>(x => x.RunJob());
             }
             return Ok(updated);
+        }
+
+        // NPT-1155: only Active WQMPs are Load Generating Unit inputs (see
+        // vPyQgisWaterQualityManagementPlanLGUInput), so a status change to or from Active adds or
+        // removes the boundary as an input and the LGUs under it have to be rebuilt. A Detailed WQMP
+        // is not an input in any status. Call this after the change is saved.
+        //
+        // Returns true when a refresh was queued. The caller must then NOT start a Delta Solve itself:
+        // the rebuilt LGUs have no land-use (HRU) rows until the HRU refresh that follows the LGU
+        // refresh has run, and a solve in between would leave their load out and use up the dirty
+        // markers. The markers wait for the scheduled Delta Solve instead.
+        private async Task<bool> QueueLGURefreshForStatusChangeAsync(int waterQualityManagementPlanID)
+        {
+            var modelingApproachID = await GetModelingApproachIDAsync(waterQualityManagementPlanID);
+            if (modelingApproachID == (int)WaterQualityManagementPlanModelingApproachEnum.Detailed)
+            {
+                return false;
+            }
+
+            var boundaryGeometry = await GetBoundaryGeometryAsync(waterQualityManagementPlanID);
+            if (boundaryGeometry == null)
+            {
+                return false;
+            }
+
+            await MarkNodesDownstreamOfBoundaryDirtyAsync(boundaryGeometry);
+            await ModelingEngineUtilities.QueueLGURefreshForArea(boundaryGeometry, null, DbContext);
+            return true;
+        }
+
+        private async Task<int?> GetModelingApproachIDAsync(int waterQualityManagementPlanID)
+        {
+            return await DbContext.WaterQualityManagementPlans.AsNoTracking()
+                .Where(x => x.WaterQualityManagementPlanID == waterQualityManagementPlanID)
+                .Select(x => (int?)x.WaterQualityManagementPlanModelingApproachID)
+                .FirstOrDefaultAsync();
+        }
+
+        private async Task<Geometry?> GetBoundaryGeometryAsync(int waterQualityManagementPlanID)
+        {
+            return await DbContext.WaterQualityManagementPlanBoundaries.AsNoTracking()
+                .Where(x => x.WaterQualityManagementPlanID == waterQualityManagementPlanID)
+                .Select(x => x.GeometryNative)
+                .FirstOrDefaultAsync();
+        }
+
+        // NPT-1159: only Simplified WQMPs are Load Generating Unit inputs (Detailed ones are excluded,
+        // see vPyQgisWaterQualityManagementPlanLGUInput), so a change of modeling approach adds or
+        // removes the boundary as an input and the LGUs under it have to be rebuilt. Call this after
+        // the change is saved, and outside any open transaction: the queued job reads the refresh
+        // area on its own connection.
+        // Returns true when a refresh was queued.
+        private async Task<bool> QueueLGURefreshIfModelingApproachChangedAsync(int waterQualityManagementPlanID, int? oldModelingApproachID)
+        {
+            var newModelingApproachID = await GetModelingApproachIDAsync(waterQualityManagementPlanID);
+            if (newModelingApproachID == oldModelingApproachID)
+            {
+                return false;
+            }
+
+            if (newModelingApproachID == (int)WaterQualityManagementPlanModelingApproachEnum.Detailed)
+            {
+                // it is no longer a node in the model, so its cached results are stale
+                await WaterQualityManagementPlans.DeleteModelResultsAsync(DbContext, [waterQualityManagementPlanID]);
+            }
+
+            var boundaryGeometry = await GetBoundaryGeometryAsync(waterQualityManagementPlanID);
+            if (boundaryGeometry != null)
+            {
+                await MarkNodesDownstreamOfBoundaryDirtyAsync(boundaryGeometry);
+                await ModelingEngineUtilities.QueueLGURefreshForArea(boundaryGeometry, null, DbContext);
+                return true;
+            }
+
+            return false;
+        }
+
+        // NPT-1155: a WQMP that treats nothing gives up the ground it shares with one that treats (see
+        // OverlayEngine.YieldToTreatingPlans), so when a change to a plan's simple BMPs flips whether
+        // it treats, the LGUs under its boundary have to be rebuilt. Pass the plans whose simple BMPs
+        // were just saved and which of them treated beforehand. Only plans that are LGU inputs
+        // (Active, not Detailed, with a boundary) are refreshed. Call this after the change is saved,
+        // and outside any open transaction.
+        private async Task QueueLGURefreshIfTreatmentChangedAsync(ICollection<int> waterQualityManagementPlanIDs, HashSet<int> waterQualityManagementPlanIDsThatTreated)
+        {
+            var waterQualityManagementPlanIDsThatTreat = await WaterQualityManagementPlans.ListIDsThatTreatAsync(DbContext, waterQualityManagementPlanIDs);
+            var changedIDs = waterQualityManagementPlanIDs
+                .Where(x => waterQualityManagementPlanIDsThatTreated.Contains(x) != waterQualityManagementPlanIDsThatTreat.Contains(x))
+                .ToList();
+            if (changedIDs.Count == 0)
+            {
+                return;
+            }
+
+            var changedBoundaryGeometries = await DbContext.WaterQualityManagementPlanBoundaries.AsNoTracking()
+                .Where(x => changedIDs.Contains(x.WaterQualityManagementPlanID) && x.GeometryNative != null
+                            && x.WaterQualityManagementPlan.WaterQualityManagementPlanStatusID == (int)WaterQualityManagementPlanStatusEnum.Active
+                            && x.WaterQualityManagementPlan.WaterQualityManagementPlanModelingApproachID != (int)WaterQualityManagementPlanModelingApproachEnum.Detailed)
+                .Select(x => x.GeometryNative!)
+                .ToListAsync();
+            var changedArea = changedBoundaryGeometries.UnionListGeometries();
+            if (changedArea != null)
+            {
+                await MarkNodesDownstreamOfBoundaryDirtyAsync(changedArea);
+                await ModelingEngineUtilities.QueueLGURefreshForArea(changedArea, null, DbContext);
+            }
+        }
+
+        // NPT-1159: a WQMP entering or leaving the model (modeling approach change, delete) changes the
+        // load reaching the regional subbasins under its boundary. Marking the WQMP itself dirty does
+        // nothing once it is no longer a node, so mark those subbasins and their centralized BMPs.
+        // The subbasins are found from the LGUs on the ground, not from the LGUs that carry the WQMP:
+        // a WQMP that was Detailed has none. Call this before the LGUs are deleted or refreshed.
+        private async Task MarkNodesDownstreamOfBoundaryDirtyAsync(Geometry boundaryGeometry)
+        {
+            var regionalSubbasinIDs = await DbContext.LoadGeneratingUnits.AsNoTracking()
+                .Where(x => x.RegionalSubbasinID != null && x.LoadGeneratingUnitGeometry.Intersects(boundaryGeometry))
+                .Select(x => x.RegionalSubbasinID)
+                .Distinct()
+                .ToListAsync();
+            if (regionalSubbasinIDs.Any())
+            {
+                await NereidUtilities.MarkRegionalSubbasinsAndTheirCentralizedBMPsDirty(regionalSubbasinIDs, DbContext);
+            }
         }
 
         [HttpDelete("{waterQualityManagementPlanID}")]
@@ -168,8 +311,19 @@ namespace Neptune.API.Controllers
         [EntityNotFound(typeof(WaterQualityManagementPlan), "waterQualityManagementPlanID")]
         public async Task<IActionResult> Delete([FromRoute] int waterQualityManagementPlanID)
         {
+            // NPT-1159: the delete removes the Load Generating Units that carry this WQMP, leaving its
+            // ground with none, so rebuild the LGUs under the boundary it had.
+            var boundaryGeometry = await GetBoundaryGeometryAsync(waterQualityManagementPlanID);
+            if (boundaryGeometry != null)
+            {
+                await MarkNodesDownstreamOfBoundaryDirtyAsync(boundaryGeometry);
+            }
             var deleted = await WaterQualityManagementPlans.DeleteAsync(DbContext, waterQualityManagementPlanID);
             if (!deleted) return NotFound();
+            if (boundaryGeometry != null)
+            {
+                await ModelingEngineUtilities.QueueLGURefreshForArea(boundaryGeometry, null, DbContext);
+            }
             return NoContent();
         }
 
@@ -514,8 +668,10 @@ namespace Neptune.API.Controllers
             }
 
             var wqmp = WaterQualityManagementPlans.GetByIDWithChangeTracking(DbContext, waterQualityManagementPlanID);
+            var oldModelingApproachID = wqmp.WaterQualityManagementPlanModelingApproachID;
             wqmp.WaterQualityManagementPlanModelingApproachID = modelingApproachID;
             await DbContext.SaveChangesAsync();
+            await QueueLGURefreshIfModelingApproachChangedAsync(waterQualityManagementPlanID, oldModelingApproachID);
             await NereidUtilities.MarkWqmpDirty(wqmp, DbContext);
             return NoContent();
         }
@@ -567,9 +723,11 @@ namespace Neptune.API.Controllers
                 return BadRequest(validationError);
             }
 
+            var treatedBefore = await WaterQualityManagementPlans.ListIDsThatTreatAsync(DbContext, [waterQualityManagementPlanID]);
             await QuickBMPs.MergeAsync(DbContext, waterQualityManagementPlanID, quickBMPs);
             var wqmp = WaterQualityManagementPlans.GetByIDWithChangeTracking(DbContext, waterQualityManagementPlanID);
             await NereidUtilities.MarkWqmpDirty(wqmp, DbContext);
+            await QueueLGURefreshIfTreatmentChangedAsync([waterQualityManagementPlanID], treatedBefore);
             return NoContent();
         }
 
@@ -1035,6 +1193,7 @@ namespace Neptune.API.Controllers
 
             var current = WaterQualityManagementPlans.GetByIDWithChangeTracking(DbContext, waterQualityManagementPlanID);
             dto.WaterQualityManagementPlanStatusID = current.WaterQualityManagementPlanStatusID;
+            var oldModelingApproachID = current.WaterQualityManagementPlanModelingApproachID;
 
             await using var transaction = await DbContext.Database.BeginTransactionAsync();
             try
@@ -1046,6 +1205,7 @@ namespace Neptune.API.Controllers
                 await NereidUtilities.MarkWqmpDirty(wqmp, DbContext);
 
                 await transaction.CommitAsync();
+                await QueueLGURefreshIfModelingApproachChangedAsync(waterQualityManagementPlanID, oldModelingApproachID);
                 return Ok(new WaterQualityManagementPlanSectionSaveResponseDto
                 {
                     WaterQualityManagementPlan = updated,
@@ -1089,7 +1249,12 @@ namespace Neptune.API.Controllers
             // results until then.
             if (await WaterQualityManagementPlans.HandleStatusTransitionAsync(DbContext, waterQualityManagementPlanID, oldStatusID))
             {
-                BackgroundJob.Enqueue<DeltaSolveJob>(x => x.RunJob());
+                // NPT-1155: a Draft WQMP's boundary was not a Load Generating Unit input until now. When
+                // its LGUs are being rebuilt the solve has to wait for them (see the helper).
+                if (!await QueueLGURefreshForStatusChangeAsync(waterQualityManagementPlanID))
+                {
+                    BackgroundJob.Enqueue<DeltaSolveJob>(x => x.RunJob());
+                }
             }
 
             var dto = await WaterQualityManagementPlans.GetByIDAsDtoAsync(DbContext, waterQualityManagementPlanID);
@@ -1114,6 +1279,7 @@ namespace Neptune.API.Controllers
                 return BadRequest(quickBMPValidationError);
             }
 
+            var treatedBefore = await WaterQualityManagementPlans.ListIDsThatTreatAsync(DbContext, [waterQualityManagementPlanID]);
             await using var transaction = await DbContext.Database.BeginTransactionAsync();
             try
             {
@@ -1124,6 +1290,7 @@ namespace Neptune.API.Controllers
                 var updated = await WaterQualityManagementPlans.GetByIDAsDtoAsync(DbContext, waterQualityManagementPlanID);
 
                 await transaction.CommitAsync();
+                await QueueLGURefreshIfTreatmentChangedAsync([waterQualityManagementPlanID], treatedBefore);
                 return Ok(new WaterQualityManagementPlanSectionSaveResponseDto
                 {
                     WaterQualityManagementPlan = updated,
@@ -1169,6 +1336,16 @@ namespace Neptune.API.Controllers
                 return Ok(result);
             }
 
+            // NPT-1159: the parser overwrites the modeling approach on the tracked WQMPs, so note what
+            // each one was first.
+            var oldModelingApproachIDs = await DbContext.WaterQualityManagementPlans.AsNoTracking()
+                .Where(x => x.StormwaterJurisdictionID == form.StormwaterJurisdictionID)
+                .ToDictionaryAsync(x => x.WaterQualityManagementPlanID, x => x.WaterQualityManagementPlanModelingApproachID);
+            // NPT-1155: the same for the status, which decides whether the boundary is an LGU input at all.
+            var oldStatusIDs = await DbContext.WaterQualityManagementPlans.AsNoTracking()
+                .Where(x => x.StormwaterJurisdictionID == form.StormwaterJurisdictionID)
+                .ToDictionaryAsync(x => x.WaterQualityManagementPlanID, x => x.WaterQualityManagementPlanStatusID);
+
             var wqmps = WQMPXSLXParserHelper.ParseWQMPRowsFromXLSX(DbContext, dataTable, form.StormwaterJurisdictionID, out var errorList);
             if (errorList.Any())
             {
@@ -1180,6 +1357,66 @@ namespace Neptune.API.Controllers
             var updated = wqmps.Where(x => x.WaterQualityManagementPlanID > 0).ToList();
             await DbContext.WaterQualityManagementPlans.AddRangeAsync(added);
             await DbContext.SaveChangesAsync();
+
+            // One LGU refresh over the boundaries of every WQMP whose modeling approach the upload
+            // changed (see QueueLGURefreshIfModelingApproachChangedAsync). New WQMPs have no boundary yet.
+            var modelingApproachChangedIDs = updated
+                .Where(x => oldModelingApproachIDs.TryGetValue(x.WaterQualityManagementPlanID, out var oldModelingApproachID)
+                            && oldModelingApproachID != x.WaterQualityManagementPlanModelingApproachID)
+                .Select(x => x.WaterQualityManagementPlanID)
+                .ToList();
+            // NPT-1155: and of every WQMP whose status the upload moved to or from Active. The status
+            // handler cleans up or re-dirties the model for each; it reads the WQMP's LGUs, so it runs
+            // before the refresh is queued.
+            var statusCrossedActiveIDs = updated
+                .Where(x => oldStatusIDs.TryGetValue(x.WaterQualityManagementPlanID, out var oldStatusID)
+                            && WaterQualityManagementPlans.ClassifyStatusTransition(oldStatusID, x.WaterQualityManagementPlanStatusID) != StatusTransitionEffect.None)
+                .Select(x => x.WaterQualityManagementPlanID)
+                .ToList();
+            foreach (var statusCrossedActiveID in statusCrossedActiveIDs)
+            {
+                await WaterQualityManagementPlans.HandleStatusTransitionAsync(DbContext, statusCrossedActiveID, oldStatusIDs[statusCrossedActiveID]);
+            }
+
+            // A Detailed WQMP is not an LGU input in any status, so a change of status alone does not
+            // call for a refresh of its boundary.
+            var statusChangedLguInputIDs = updated
+                .Where(x => statusCrossedActiveIDs.Contains(x.WaterQualityManagementPlanID)
+                            && x.WaterQualityManagementPlanModelingApproachID != (int)WaterQualityManagementPlanModelingApproachEnum.Detailed)
+                .Select(x => x.WaterQualityManagementPlanID)
+                .ToList();
+            var lguInputChangedIDs = modelingApproachChangedIDs.Union(statusChangedLguInputIDs).ToList();
+            var refreshQueued = false;
+            if (lguInputChangedIDs.Any())
+            {
+                // those that became Detailed are no longer nodes in the model, so their cached results are stale
+                var becameDetailedIDs = updated
+                    .Where(x => modelingApproachChangedIDs.Contains(x.WaterQualityManagementPlanID)
+                                && x.WaterQualityManagementPlanModelingApproachID == (int)WaterQualityManagementPlanModelingApproachEnum.Detailed)
+                    .Select(x => x.WaterQualityManagementPlanID)
+                    .ToList();
+                await WaterQualityManagementPlans.DeleteModelResultsAsync(DbContext, becameDetailedIDs);
+
+                var changedBoundaryGeometries = await DbContext.WaterQualityManagementPlanBoundaries.AsNoTracking()
+                    .Where(x => lguInputChangedIDs.Contains(x.WaterQualityManagementPlanID) && x.GeometryNative != null)
+                    .Select(x => x.GeometryNative!)
+                    .ToListAsync();
+                var changedArea = changedBoundaryGeometries.UnionListGeometries();
+                if (changedArea != null)
+                {
+                    await MarkNodesDownstreamOfBoundaryDirtyAsync(changedArea);
+                    await ModelingEngineUtilities.QueueLGURefreshForArea(changedArea, null, DbContext);
+                    refreshQueued = true;
+                }
+            }
+
+            // With a refresh queued the solve has to wait for the rebuilt LGUs to get their land-use
+            // rows (see QueueLGURefreshForStatusChangeAsync); the dirty markers stay for the scheduled
+            // Delta Solve.
+            if (statusCrossedActiveIDs.Any() && !refreshQueued)
+            {
+                BackgroundJob.Enqueue<DeltaSolveJob>(x => x.RunJob());
+            }
 
             result.AddedCount = added.Count;
             result.UpdatedCount = updated.Count;
@@ -1218,6 +1455,14 @@ namespace Neptune.API.Controllers
                 return Ok(result);
             }
 
+            // NPT-1155: note which of the jurisdiction's WQMPs treat anything before the upload changes
+            // their simple BMPs (the parser edits the tracked rows).
+            var jurisdictionWaterQualityManagementPlanIDs = await DbContext.WaterQualityManagementPlans.AsNoTracking()
+                .Where(x => x.StormwaterJurisdictionID == form.StormwaterJurisdictionID)
+                .Select(x => x.WaterQualityManagementPlanID)
+                .ToListAsync();
+            var treatedBefore = await WaterQualityManagementPlans.ListIDsThatTreatAsync(DbContext, jurisdictionWaterQualityManagementPlanIDs);
+
             var quickBMPs = SimplifiedBMPsExcelParserHelper.ParseWQMPRowsFromXLSX(DbContext, form.StormwaterJurisdictionID, dataTable, out var errorList);
             if (errorList.Any())
             {
@@ -1229,6 +1474,7 @@ namespace Neptune.API.Controllers
             var updated = quickBMPs.Where(x => x.QuickBMPID > 0).ToList();
             await DbContext.QuickBMPs.AddRangeAsync(added);
             await DbContext.SaveChangesAsync();
+            await QueueLGURefreshIfTreatmentChangedAsync(jurisdictionWaterQualityManagementPlanIDs, treatedBefore);
 
             result.AddedCount = added.Count;
             result.UpdatedCount = updated.Count;

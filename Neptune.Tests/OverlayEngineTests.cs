@@ -1,8 +1,11 @@
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Neptune.OverlayAPI.Services.Overlay;
 using NetTopologySuite.Geometries;
+using NetTopologySuite.IO;
+using NetTopologySuite.Operation.Union;
 
 namespace Neptune.Tests;
 
@@ -33,6 +36,13 @@ public class OverlayEngineTests
             new Coordinate(minX, minY + size),
             new Coordinate(minX, minY),
         });
+    }
+
+    // A polygon from its corners in order; the ring is closed for you.
+    private static Geometry Ring(params (double X, double Y)[] corners)
+    {
+        return OverlayEngine.Factory2D.CreatePolygon(
+            corners.Append(corners[0]).Select(c => new Coordinate(c.X, c.Y)).ToArray());
     }
 
     private static OverlayFeature Delineation(int id, Geometry geometry, double tcEffect = 0, int? sjid = null) => new()
@@ -256,6 +266,31 @@ public class OverlayEngineTests
         }
     }
 
+    [TestMethod]
+    public void Flatten_ResolvesAPairThatBecomesAContainmentAfterAnEarlierCut()
+    {
+        // NPT-1143: feature 1 pokes 0.3 mm out of feature 3, so the containment phase sees a partial
+        // overlap and skips the pair. Cutting feature 2 out of feature 1 then puts feature 1 on the
+        // 1 mm overlay grid, which removes the poke and leaves it wholly inside feature 3. The
+        // overlap phase must still resolve that pair; it used to skip it because a containment is
+        // not a partial overlap, leaving feature 1 whole on feature 3's ground.
+        var poking = OverlayEngine.Factory2D.CreatePolygon(new[]
+        {
+            new Coordinate(8, 8), new Coordinate(20.0003, 8), new Coordinate(20.0003, 12), new Coordinate(8, 12), new Coordinate(8, 8),
+        });
+
+        var flattened = FlattenDelineations(new List<OverlayFeature>
+        {
+            Delineation(1, poking, tcEffect: 0),             // loses to both others
+            Delineation(2, Square(5, 5, 5), tcEffect: 50),   // inside 3, overlaps 1, beats both
+            Delineation(3, Square(0, 0, 20), tcEffect: 0),   // beats 1 on the ID tie-break
+        });
+
+        Assert.IsFalse(flattened.Any(x => x.DelineationID == 1), "feature 1 lies under two winners and must not survive");
+        Assert.AreEqual(25, flattened.Single(x => x.DelineationID == 2).Geometry.Area, 0.001);
+        Assert.AreEqual(375, flattened.Single(x => x.DelineationID == 3).Geometry.Area, 0.001);
+    }
+
     // ---------- UnionLayers ----------
 
     [TestMethod]
@@ -317,6 +352,81 @@ public class OverlayEngineTests
         Assert.AreEqual(expectedFootprint, pieces.Sum(x => x.Geometry.Area), 0.001);
     }
 
+    // ---------- NPT-1143: overlay that failed silently at floating precision ----------
+
+    // A block lying wholly inside three overlapping areas: one very large (TCEffect 0) and two small
+    // ones (TCEffect 100) that split the block between them. Captured from a case where
+    // OverlayNGRobust returned an empty intersection and an untouched difference for the block
+    // against the union of the flattened areas, without throwing. The coordinates are translated
+    // from the original by a whole number of metres: the failure depends on the exact coordinate
+    // bits, which is why the fixture is hex WKB and not rounded WKT.
+    private static Geometry NestedBlockFixture(string name)
+    {
+        var resourceName = $"Neptune.Tests.OverlayFixtures.NestedBlock.{name}.wkb.hex";
+        using var stream = typeof(OverlayEngineTests).Assembly.GetManifestResourceStream(resourceName);
+        Assert.IsNotNull(stream, $"embedded fixture {resourceName} not found");
+        using var reader = new StreamReader(stream);
+        var geometry = new WKBReader().Read(WKBReader.HexToBytes(reader.ReadToEnd().Trim()));
+        return OverlayEngine.ToPolygonal2D(geometry);
+    }
+
+    private static List<OverlayFeature> FlattenedNestedBlockAreas() => FlattenDelineations(OverlayEngine.Clean(new List<OverlayFeature>
+    {
+        Delineation(1, NestedBlockFixture("Area1"), tcEffect: 0),
+        Delineation(2, NestedBlockFixture("Area2"), tcEffect: 100),
+        Delineation(3, NestedBlockFixture("Area3"), tcEffect: 100),
+    }));
+
+    // Snapping to the 1 mm overlay grid can move the block's ~520 m boundary by under a millimetre,
+    // so areas agree to well under 1 m²; the defect was off by the block's whole 9,179 m².
+    private const double NestedBlockAreaTolerance = 1.0;
+
+    [TestMethod]
+    public void UnionLayers_DoesNotCountABlockTwice_WhenItLiesInsideTheOtherLayer()
+    {
+        var block = LandUseBlock(10, NestedBlockFixture("Block"), sjid: 7);
+
+        var blockPieces = OverlayEngine.UnionLayers(new List<OverlayFeature> { block }, FlattenedNestedBlockAreas())
+            .Where(x => x.LandUseBlockID == 10).ToList();
+
+        Assert.AreEqual(block.Geometry.Area, blockPieces.Sum(x => x.Geometry.Area), NestedBlockAreaTolerance,
+            "the block's pieces must tile the block, not cover it twice");
+        Assert.AreEqual(0, blockPieces.Where(x => x.DelineationID == null).Sum(x => x.Geometry.Area), NestedBlockAreaTolerance,
+            "the areas cover the whole block, so no unattributed remainder is left");
+    }
+
+    [TestMethod]
+    public void IntersectionAndDifference_AreCorrect_WhenFirstOperandLiesInsideTheSecond()
+    {
+        var block = NestedBlockFixture("Block");
+        var areasUnion = UnaryUnionOp.Union(FlattenedNestedBlockAreas().Select(x => x.Geometry).ToList());
+        Assert.IsTrue(areasUnion.Contains(block.InteriorPoint), "fixture sanity: the block sits inside the unioned areas");
+
+        // Both must be checked against known answers: the failing results (0 and the whole block)
+        // add up to the block's area, so a conservation check alone passes on the defect.
+        Assert.AreEqual(block.Area, OverlayEngine.Intersection(block, areasUnion).Area, NestedBlockAreaTolerance);
+        Assert.AreEqual(0, OverlayEngine.Difference(block, areasUnion).Area, NestedBlockAreaTolerance);
+    }
+
+    [TestMethod]
+    public void FindOverCountedSources_ReturnsOnlySourcesWhosePiecesExceedThemBeyondTolerance()
+    {
+        var sourceAreas = new Dictionary<int, double> { { 1, 100 }, { 2, 100 }, { 3, 100 } };
+        var pieces = new List<(int SourceID, double Area)>
+        {
+            (1, 60), (1, 40),      // tiles its source exactly
+            (2, 100), (2, 100),    // counted twice
+            (3, 70), (3, 30.5),    // over, but within tolerance
+        };
+
+        var overCounted = OverlayEngine.FindOverCountedSources(pieces, sourceAreas, tolerance: 1);
+
+        Assert.AreEqual(1, overCounted.Count);
+        Assert.AreEqual(2, overCounted[0].SourceID);
+        Assert.AreEqual(100, overCounted[0].SourceArea, AreaTolerance);
+        Assert.AreEqual(200, overCounted[0].PieceArea, AreaTolerance);
+    }
+
     // ---------- Clip / FilterIntersecting / ExplodeAndDropSlivers ----------
 
     [TestMethod]
@@ -351,6 +461,122 @@ public class OverlayEngineTests
     }
 
     [TestMethod]
+    public void PlanDeltaRefresh_ReplacesOnlyThePartsNearTheRefreshArea()
+    {
+        // NPT-1158: one piece in two separate parts, only one of them in the refresh area. Inserting
+        // the far part too, while only the near part's stored row was deleted, left one more copy of
+        // the far part after every refresh.
+        var twoParts = OverlayEngine.Factory2D.CreateMultiPolygon(new[]
+        {
+            (Polygon)Square(0, 0, 10),     // in the refresh area
+            (Polygon)Square(500, 500, 10), // far from it
+        });
+        var pieces = new List<OverlayFeature>
+        {
+            Delineation(1, twoParts),
+            Delineation(2, Square(5, 5, 10)),   // single part clipping the area's corner: replaced whole
+            Delineation(3, Square(50, 50, 10)), // disjoint: left alone
+        };
+        var stored = new List<(int ID, OverlayFeature Feature)>
+        {
+            (101, Delineation(1, Square(0, 0, 10))),
+            (102, Delineation(1, Square(500, 500, 10))),
+            (103, Delineation(2, Square(5, 5, 10))),
+            (104, Delineation(3, Square(50, 50, 10))),
+        };
+        var refreshArea = Square(0, 0, 6);
+
+        Assert.AreEqual(2, OverlayEngine.FilterIntersecting(pieces, refreshArea).Count, "the piece-level filter keeps the two-part piece whole");
+
+        var (deleted, inserted, matchedBeyondCandidateZone) = OverlayEngine.PlanDeltaRefresh(stored, pieces, refreshArea);
+
+        CollectionAssert.AreEquivalent(new[] { 101, 103 }, deleted);
+        Assert.AreEqual(2, inserted.Count);
+        Assert.IsTrue(inserted.Single(x => x.Feature.DelineationID == 1).Polygon.Intersects(refreshArea), "only the part in the refresh area is inserted");
+        Assert.AreEqual(100, inserted.Single(x => x.Feature.DelineationID == 2).Polygon.Area, AreaTolerance, "an inserted polygon is not clipped");
+        Assert.AreEqual(0, matchedBeyondCandidateZone, "everything was selected by the reach test");
+    }
+
+    [TestMethod]
+    public void PlanDeltaRefresh_DeletesAndInsertsTheSamePolygons_WhenStoredCopiesAreSlightlyOff()
+    {
+        // NPT-1158: the stored rows are the polygons of an earlier run and can sit a fraction of a
+        // millimetre from where this run puts them. On the refresh area's own edge, where LGU edges
+        // routinely lie, a polygon and its stored copy 0.3 mm away must still be treated as one.
+        var refreshArea = Square(0, 0, 10);
+        const double storedOffset = 0.0003;
+        var ids = new[] { 1, 2, 3, 4 };
+        Geometry Shape(int id, double offset) => id switch
+        {
+            1 => Square(2, 2, 3),                     // inside the area
+            2 => Square(10 + offset, 0, 5),           // on the area's edge
+            3 => Square(10 + offset, 10 + offset, 5), // on the area's corner
+            _ => Square(40, 40, 5),                   // well clear of the area
+        };
+        var pieces = ids.Select(x => Delineation(x, Shape(x, 0))).ToList();
+        var stored = ids.Select(x => (ID: x, Feature: Delineation(x, Shape(x, storedOffset)))).ToList();
+
+        var (deleted, inserted, matchedBeyondCandidateZone) = OverlayEngine.PlanDeltaRefresh(stored, pieces, refreshArea);
+
+        CollectionAssert.AreEquivalent(new[] { 1, 2, 3 }, deleted);
+        CollectionAssert.AreEquivalent(deleted, inserted.Select(x => x.Feature.DelineationID!.Value).ToList(),
+            "what is deleted and what is inserted must be the same polygons");
+        Assert.AreEqual(0, matchedBeyondCandidateZone, "everything was selected by the reach test");
+    }
+
+    [TestMethod]
+    [DataRow("square", 0, 0.0003, DisplayName = "square: new polygon within reach, stored copy just outside")]
+    [DataRow("square", 0.0003, 0, DisplayName = "square: stored copy within reach, new polygon just outside")]
+    [DataRow("strip", 0, 0.0006, DisplayName = "1 mm strip: new polygon within reach, stored copy just outside")]
+    [DataRow("strip", 0.0006, 0, DisplayName = "1 mm strip: stored copy within reach, new polygon just outside")]
+    [DataRow("neck", 0, 0.0006, DisplayName = "narrow neck: new polygon within reach, stored copy just outside")]
+    [DataRow("neck", 0.0006, 0, DisplayName = "narrow neck: stored copy within reach, new polygon just outside")]
+    public void PlanDeltaRefresh_ReconcilesAPolygonOnTheEdgeOfItsReach(string shape, double newOffset, double storedOffset)
+    {
+        // The reach test alone only moves the sensitive edge half a metre out. A polygon lying exactly
+        // on that edge is selected on one side and not the other: left alone, the first case keeps the
+        // stored copy next to its replacement (a duplicate) and the second deletes the stored row
+        // without replacing it (a gap). Reconciling by shared ground settles both.
+        var refreshArea = Square(0, 0, 10);
+        var reach = OverlayEngine.DeltaRefreshReach(refreshArea);
+        var reachEdge = reach.EnvelopeInternal.MaxX;
+        // The strip and the neck are the shapes an interior-point match gets wrong: shifted by more
+        // than half their 1 mm width, the copies overlap but neither covers the other's interior point.
+        Geometry Shape(double x) => shape switch
+        {
+            "square" => Square(x, 2, 5),
+            // 1 mm wide, 2 km long: 2 m², above the sliver floor
+            "strip" => Ring((x, 2), (x + 0.001, 2), (x + 0.001, 2002), (x, 2002)),
+            // a 1 mm wide, 2 km tall neck on the reach edge, with a 1 mm tall foot running east
+            _ => Ring((x, 2), (x + 3, 2), (x + 3, 2.001), (x + 0.001, 2.001), (x + 0.001, 2002), (x, 2002)),
+        };
+        var newPolygon = Shape(reachEdge + newOffset);
+        var storedPolygon = Shape(reachEdge + storedOffset);
+        Assert.IsTrue(newPolygon.Area >= 1 && newPolygon.IsValid, "sanity: the shape is a valid polygon above the sliver floor");
+        Assert.AreNotEqual(reach.Intersects(newPolygon), reach.Intersects(storedPolygon), "sanity: the reach test alone treats the two differently");
+
+        var pieces = new List<OverlayFeature>
+        {
+            Delineation(1, newPolygon),
+            Delineation(2, Square(reachEdge + 0.2, 8, 5)), // a different unit just outside reach: not part of this
+        };
+        var stored = new List<(int ID, OverlayFeature Feature)>
+        {
+            (101, Delineation(1, storedPolygon)),
+            (102, Delineation(2, Square(reachEdge + 0.2, 8, 5))),
+        };
+
+        var (deleted, inserted, matchedBeyondCandidateZone) = OverlayEngine.PlanDeltaRefresh(stored, pieces, refreshArea);
+
+        CollectionAssert.AreEquivalent(new[] { 101 }, deleted);
+        Assert.AreEqual(1, inserted.Count);
+        Assert.AreEqual(1, inserted[0].Feature.DelineationID);
+        // The matched polygon runs on past the zone the candidates were loaded from, so anything it
+        // overlaps out there was never considered. The plan reports that so the caller can log it.
+        Assert.AreEqual(1, matchedBeyondCandidateZone);
+    }
+
+    [TestMethod]
     public void ExplodeAndDropSlivers_ExplodesMultiPolygons_AndDropsSubMinimumPieces()
     {
         var multi = OverlayEngine.Factory2D.CreateMultiPolygon(new[]
@@ -365,5 +591,94 @@ public class OverlayEngineTests
         Assert.AreEqual(2, exploded.Count);
         Assert.IsTrue(exploded.All(x => x.Polygon.Area >= 1));
         Assert.IsTrue(exploded.All(x => x.Feature.DelineationID == 1), "exploded pieces keep their source attributes");
+    }
+
+    // ---------- YieldToTreatingPlans (NPT-1155) ----------
+
+    private static OverlayFeature Wqmp(int id, Geometry geometry, bool treats) => new()
+    {
+        Geometry = geometry,
+        WaterQualityManagementPlanID = id,
+        TreatsRunoff = treats,
+    };
+
+    private static double AreaOf(IEnumerable<OverlayFeature> plans, int id) =>
+        plans.Where(x => x.WaterQualityManagementPlanID == id).Sum(x => x.Geometry.Area);
+
+    [TestMethod]
+    public void YieldToTreatingPlans_PlanThatTreatsNothing_GivesUpTheSharedGround()
+    {
+        // two 10 x 10 squares sharing a 5 x 10 strip
+        var plans = new List<OverlayFeature> { Wqmp(1, Square(0, 0, 10), treats: true), Wqmp(2, Square(5, 0, 10), treats: false) };
+
+        var result = OverlayEngine.YieldToTreatingPlans(plans);
+
+        Assert.AreEqual(100, AreaOf(result, 1), AreaTolerance, "the plan that treats keeps all of its ground");
+        Assert.AreEqual(50, AreaOf(result, 2), AreaTolerance, "the plan that treats nothing keeps only what the other does not cover");
+        var treating = result.Single(x => x.WaterQualityManagementPlanID == 1).Geometry;
+        var notTreating = result.Single(x => x.WaterQualityManagementPlanID == 2).Geometry;
+        Assert.AreEqual(0, treating.Intersection(notTreating).Area, AreaTolerance);
+    }
+
+    [TestMethod]
+    public void YieldToTreatingPlans_PlanThatTreatsNothing_InsideATreatingPlan_DropsOut()
+    {
+        var plans = new List<OverlayFeature> { Wqmp(1, Square(0, 0, 10), treats: true), Wqmp(2, Square(2, 2, 3), treats: false) };
+
+        var result = OverlayEngine.YieldToTreatingPlans(plans);
+
+        Assert.AreEqual(1, result.Count);
+        Assert.AreEqual(1, result.Single().WaterQualityManagementPlanID);
+    }
+
+    [TestMethod]
+    public void YieldToTreatingPlans_TreatingPlanInsideOneThatTreatsNothing_IsPunchedOut()
+    {
+        var plans = new List<OverlayFeature> { Wqmp(1, Square(0, 0, 10), treats: false), Wqmp(2, Square(2, 2, 3), treats: true) };
+
+        var result = OverlayEngine.YieldToTreatingPlans(plans);
+
+        Assert.AreEqual(91, AreaOf(result, 1), AreaTolerance);
+        Assert.AreEqual(9, AreaOf(result, 2), AreaTolerance);
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void YieldToTreatingPlans_TwoPlansAlike_AreLeftOverlapping(bool bothTreat)
+    {
+        // nothing says which of two plans that both treat (or both treat nothing) is right
+        var plans = new List<OverlayFeature> { Wqmp(1, Square(0, 0, 10), bothTreat), Wqmp(2, Square(5, 0, 10), bothTreat) };
+
+        var result = OverlayEngine.YieldToTreatingPlans(plans);
+
+        Assert.AreEqual(100, AreaOf(result, 1), AreaTolerance);
+        Assert.AreEqual(100, AreaOf(result, 2), AreaTolerance);
+    }
+
+    [TestMethod]
+    public void YieldToTreatingPlans_SharedEdgeOnly_ChangesNothing()
+    {
+        var plans = new List<OverlayFeature> { Wqmp(1, Square(0, 0, 10), treats: true), Wqmp(2, Square(10, 0, 10), treats: false) };
+
+        var result = OverlayEngine.YieldToTreatingPlans(plans);
+
+        Assert.AreEqual(100, AreaOf(result, 2), AreaTolerance);
+        Assert.AreSame(plans[1], result.Single(x => x.WaterQualityManagementPlanID == 2), "an untouched plan is passed through as it came in");
+    }
+
+    [TestMethod]
+    public void YieldToTreatingPlans_PlanThatTreatsNothing_UnderTwoTreatingPlans_LosesBoth()
+    {
+        var plans = new List<OverlayFeature>
+        {
+            Wqmp(1, Square(0, 0, 4), treats: true),
+            Wqmp(2, Square(6, 0, 4), treats: true),
+            Wqmp(3, Square(0, 0, 10), treats: false),
+        };
+
+        var result = OverlayEngine.YieldToTreatingPlans(plans);
+
+        Assert.AreEqual(100 - 16 - 16, AreaOf(result, 3), AreaTolerance);
     }
 }

@@ -171,7 +171,12 @@ export class AuthenticationService {
 
     private auth0Logout(): void {
         const areaRoot = this.getAreaRootFromUrl(this.router.url);
-        const returnTo = window.location.origin + areaRoot;
+        // NPT-1160: Auth0 only accepts registered return URLs, and signing out from a module (e.g. /trash)
+        // failed on its path. Return to the site root and restore the module after the redirect.
+        const returnTo = window.location.origin;
+        if (areaRoot !== "/") {
+            sessionStorage.setItem("postLogoutTarget", areaRoot);
+        }
         this.auth0.logout({ logoutParams: { returnTo } } as any);
     }
 

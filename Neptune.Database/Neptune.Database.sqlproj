@@ -120,6 +120,7 @@
     <Build Include="dbo\Tables\dbo.LandUseBlockStaging.sql" />
     <Build Include="dbo\Tables\dbo.LoadGeneratingUnit.sql" />
     <Build Include="dbo\Tables\dbo.LoadGeneratingUnitRefreshArea.sql" />
+    <Build Include="dbo\Tables\dbo.LoadGeneratingUnitStaging.sql" />
     <Build Include="dbo\Tables\dbo.MaintenanceRecord.sql" />
     <Build Include="dbo\Tables\dbo.MaintenanceRecordObservation.sql" />
     <Build Include="dbo\Tables\dbo.MaintenanceRecordObservationValue.sql" />
@@ -198,6 +199,7 @@
     <Build Include="dbo\Tables\dbo.TrashGeneratingUnit.sql" />
     <Build Include="dbo\Tables\dbo.TrashGeneratingUnit4326.sql" />
     <Build Include="dbo\Tables\dbo.TrashGeneratingUnitAdjustment.sql" />
+    <Build Include="dbo\Tables\dbo.TrashGeneratingUnitStaging.sql" />
     <Build Include="dbo\Tables\dbo.TreatmentBMP.sql" />
     <Build Include="dbo\Tables\dbo.TreatmentBMPAssessment.sql" />
     <Build Include="dbo\Tables\dbo.TreatmentBMPAssessmentObservationType.sql" />
@@ -328,29 +330,20 @@
     <Build Include="dbo\Views\dbo.vPowerBITreatmentBMP.sql" />
     <Build Include="dbo\Views\dbo.vPowerBIWaterQualityManagementPlan.sql" />
     <Build Include="dbo\Views\dbo.vPowerBIWaterQualityManagementPlanOAndMVerification.sql" />
-    <Build Include="dbo\Views\dbo.vProjectDryWeatherWQLRIScore.sql" />
     <Build Include="dbo\Views\dbo.vProjectGrantScore.sql" />
     <Build Include="dbo\Views\dbo.vProjectLoadGeneratingResult.sql" />
     <Build Include="dbo\Views\dbo.vProjectLoadReducingResult.sql" />
-    <Build Include="dbo\Views\dbo.vProjectWetWeatherWQLRIScore.sql" />
-    <Build Include="dbo\Views\dbo.vPyQgisDelineationLGUInput.sql" />
-    <Build Include="dbo\Views\dbo.vPyQgisDelineationTGUInput.sql" />
-    <Build Include="dbo\Views\dbo.vPyQgisLandUseBlockTGUInput.sql" />
-    <Build Include="dbo\Views\dbo.vPyQgisModelBasinLGUInput.sql" />
     <Build Include="dbo\Views\dbo.vPyQgisOnlandVisualTrashAssessmentAreaDated.sql" />
-    <Build Include="dbo\Views\dbo.vPyQgisProjectDelineationLGUInput.sql" />
-    <Build Include="dbo\Views\dbo.vPyQgisRegionalSubbasinLGUInput.sql" />
     <Build Include="dbo\Views\dbo.vPyQgisWaterQualityManagementPlanLGUInput.sql" />
-    <Build Include="dbo\Views\dbo.vPyQgisWaterQualityManagementPlanTGUInput.sql" />
     <Build Include="dbo\Views\dbo.vRegionalSubbasinUpstream.sql" />
     <Build Include="dbo\Views\dbo.vRegionalSubbasinUpstreamCatchmentGeometry4326.sql" />
     <Build Include="dbo\Views\dbo.vStormwaterJurisdictionOrganizationMapping.sql" />
     <Build Include="dbo\Views\dbo.vTrashGeneratingUnitLoadStatistic.sql" />
     <Build Include="dbo\Views\dbo.vTreatmentBMPDetailed.sql" />
     <Build Include="dbo\Views\dbo.vWaterQualityManagementPlanLGUAudit.sql" />
+    <Build Include="dbo\Views\dbo.vWaterQualityManagementPlanBoundaryOverlap.sql" />
     <Build Include="dbo\Functions\dbo.fGetTGUInputGeometry.sql" />
     <Build Include="dbo\Functions\dbo.fProjectGrantScore.sql" />
-    <Build Include="dbo\Procs\dbo.pDeleteLoadGeneratingUnitsPriorToDeltaRefresh.sql" />
     <Build Include="dbo\Procs\dbo.pDeleteNereidResults.sql" />
     <Build Include="dbo\Procs\dbo.pDeleteProjectLoadGeneratingUnitsPriorToRefreshForProject.sql" />
     <Build Include="dbo\Procs\dbo.pDeleteProjectNereidResults.sql" />
@@ -402,7 +395,10 @@
     <Build Include="dbo\Views\dbo.vTreatmentBMPObservation.sql" />
     <Build Include="dbo\Views\dbo.vRegionalSubbasinUpstreamCatchmentGeometry.sql" />
     <Build Include="dbo\Views\dbo.vHRUCharacteristic.sql" />
-    <Build Include="dbo\Procs\dbo.pTrashGeneratingUnitDelete.sql" />
+    <Build Include="dbo\Procs\dbo.pTrashGeneratingUnitStagingDelete.sql" />
+    <Build Include="dbo\Procs\dbo.pTrashGeneratingUnitUpdateFromStaging.sql" />
+    <Build Include="dbo\Procs\dbo.pLoadGeneratingUnitStagingDelete.sql" />
+    <Build Include="dbo\Procs\dbo.pLoadGeneratingUnitUpdateFromStaging.sql" />
     <Build Include="dbo\Procs\dbo.pProjectLoadGeneratingUnitMakeValid.sql" />
     <Build Include="dbo\Procs\dbo.pLoadGeneratingUnitMakeValid.sql" />
     <Build Include="dbo\Procs\dbo.pTrashGeneratingUnitMakeValid.sql" />
@@ -452,6 +448,7 @@
     <None Include="Scripts\ReleaseScripts\042 - NPT-1136 Recalculate OVTA scores with midpoint-up rounding.sql" />
     <None Include="Scripts\ReleaseScripts\043 - NPT-1137 Add Field Definitions for Simple BMP grid.sql" />
     <None Include="Scripts\ReleaseScripts\044 - NPT-1137 Update Simple BMP area field definitions.sql" />
+    <None Include="Scripts\ReleaseScripts\045 - NPT-1112 Drop the legacy NeptuneWeb database user.sql" />
     <Build Include="dbo\Tables\dbo.WaterQualityManagementPlanExtractionResult.sql" />
     <Build Include="dbo\Tables\dbo.AITokenUsage.sql" />
   </ItemGroup>

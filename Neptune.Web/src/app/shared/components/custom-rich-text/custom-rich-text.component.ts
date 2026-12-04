@@ -10,6 +10,7 @@ import { NeptunePageDto } from "src/app/shared/generated/model/neptune-page-dto"
 import { CustomRichTextService } from "src/app/shared/generated/api/custom-rich-text.service";
 import { FormsModule } from "@angular/forms";
 import { fileResourceUrl } from "src/app/shared/helpers/file-resource-url";
+import { trustSanitizedHtml } from "src/app/shared/helpers/sanitize-html";
 
 import { LoadingDirective } from "src/app/shared/directives/loading.directive";
 import { IconComponent } from "src/app/shared/components/icon/icon.component";
@@ -74,7 +75,7 @@ export class CustomRichTextComponent implements OnInit, AfterViewChecked, OnDest
     private loadCustomRichText(customRichText: NeptunePageDto) {
         this.editedTitle = this.customRichTextTitle;
 
-        this.customRichTextContent = this.sanitizer.bypassSecurityTrustHtml(this.rewriteFileResourceUrls(customRichText.NeptunePageContent));
+        this.customRichTextContent = trustSanitizedHtml(this.sanitizer, this.rewriteFileResourceUrls(customRichText.NeptunePageContent));
         this.editedContent = customRichText.NeptunePageContent;
         this.isEmptyContent = customRichText.IsEmptyContent;
         this.isLoading = false;

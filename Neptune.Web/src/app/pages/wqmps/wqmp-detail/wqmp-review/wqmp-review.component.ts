@@ -39,7 +39,8 @@ import { WaterQualityManagementPlanModelingApproachEnum, WaterQualityManagementP
 import { US_STATES } from "src/app/shared/constants/us-states";
 import {
     PDF_EXTRACTION_FAILURE_HINT,
-    PDF_EXTRACTION_LIMITS_HTML_PANEL,
+    PDF_EXTRACTION_LIMITS_BULLETS,
+    PDF_EXTRACTION_LIMITS_PANEL_TITLE,
 } from "src/app/shared/constants/pdf-extraction-limits";
 import { environment } from "src/environments/environment";
 
@@ -457,7 +458,8 @@ export class WqmpReviewComponent implements OnInit, IDeactivateComponent {
             : "Run AI extraction against the uploaded PDF. The wizard will populate with the AI's suggestions for you to review.";
         const confirmed = await this.confirmService.confirm({
             title: isReRun ? "Re-run extraction?" : "Run AI extraction?",
-            message: `<p class="mb-3">${intro}</p>${PDF_EXTRACTION_LIMITS_HTML_PANEL}`,
+            message: `<p>${intro}</p>`,
+            infoPanel: { title: PDF_EXTRACTION_LIMITS_PANEL_TITLE, items: PDF_EXTRACTION_LIMITS_BULLETS },
             buttonTextYes: isReRun ? "Re-run" : "Run Extraction",
             buttonTextNo: "Cancel",
             // btn-primary in both states — re-run replaces AI suggestions but saved

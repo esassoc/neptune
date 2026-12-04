@@ -204,6 +204,48 @@ public static partial class WaterQualityManagementPlans
         }
     }
 
+    /// <summary>
+    /// Which of the given WQMPs treat anything: those with at least one simple BMP the solve sends
+    /// to the model (<see cref="QuickBMPs.IsSentToModel"/>). A plan that treats nothing gives up
+    /// ground it shares with one that does (NPT-1155), so a change in this answer changes the Load
+    /// Generating Unit inputs.
+    /// </summary>
+    public static async Task<HashSet<int>> ListIDsThatTreatAsync(NeptuneDbContext dbContext, ICollection<int> waterQualityManagementPlanIDs)
+    {
+        if (waterQualityManagementPlanIDs.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = await dbContext.QuickBMPs.AsNoTracking()
+            .Where(QuickBMPs.IsSentToModel)
+            .Where(x => waterQualityManagementPlanIDs.Contains(x.WaterQualityManagementPlanID))
+            .Select(x => x.WaterQualityManagementPlanID)
+            .Distinct()
+            .ToListAsync();
+        return ids.ToHashSet();
+    }
+
+    /// <summary>
+    /// Deletes the cached model results of WQMPs that have left the modeling graph (NPT-1159: a change
+    /// from Simplified to Detailed). The Delta Solve only adds and updates results, so a departed
+    /// node's rows would otherwise stay, and be exported, until the nightly Total Network Solve.
+    /// </summary>
+    public static async Task DeleteModelResultsAsync(NeptuneDbContext dbContext, List<int> waterQualityManagementPlanIDs)
+    {
+        if (waterQualityManagementPlanIDs.Count == 0)
+        {
+            return;
+        }
+
+        await dbContext.NereidResults
+            .Where(x => x.WaterQualityManagementPlanID != null && waterQualityManagementPlanIDs.Contains(x.WaterQualityManagementPlanID.Value))
+            .ExecuteDeleteAsync();
+        await dbContext.ProjectNereidResults
+            .Where(x => x.WaterQualityManagementPlanID != null && waterQualityManagementPlanIDs.Contains(x.WaterQualityManagementPlanID.Value))
+            .ExecuteDeleteAsync();
+    }
+
     public static async Task<bool> DeleteAsync(NeptuneDbContext dbContext, int waterQualityManagementPlanID)
     {
         var entity = await dbContext.WaterQualityManagementPlans.FirstOrDefaultAsync(x => x.WaterQualityManagementPlanID == waterQualityManagementPlanID);
@@ -291,12 +333,9 @@ public static partial class WaterQualityManagementPlans
 
             if (!quickBMPs.Any()) return;
 
-            // Mirrors Neptune.WebMvc.Models.QuickBMPModelExtensions.IsFullyParameterized — kept inline to
-            // avoid a cross-project reference; if this logic gets reused elsewhere in the SPA stack,
-            // lift it into a shared QuickBMPExtensionMethods.cs entry per the static-helpers convention.
-            bool IsParameterized(QuickBMP bmp) =>
-                bmp is { PercentOfSiteTreated: not null, PercentCaptured: not null, PercentRetained: not null }
-                && bmp.TreatmentBMPType.IsAnalyzedInModelingModule;
+            // NPT-1155: the same test the solve uses, so the guidance matches what is modeled. A blank
+            // % Retained counts as zero and no longer makes a simple BMP "not fully parameterized".
+            bool IsParameterized(QuickBMP bmp) => QuickBMPs.IsSentToModelCompiled(bmp);
 
             dto.AnySimpleBMPsNotFullyParameterized = quickBMPs.Any(b => !IsParameterized(b));
             dto.AllSimpleBMPsNotFullyParameterized = quickBMPs.All(b => !IsParameterized(b));

@@ -1,0 +1,70 @@
+@use "/src/scss/abstracts" as *;
+
+.version-update-notice {
+    position: fixed;
+    right: $spacing-400;
+    bottom: $spacing-400;
+    // Above modals (1000) and dropdowns (1111): the prompt must stay reachable whatever is open.
+    z-index: 1200;
+
+    display: flex;
+    align-items: center;
+    gap: $spacing-300;
+    max-width: calc(100vw - 2 * #{$spacing-400});
+    padding: $spacing-300 $spacing-400;
+    border-radius: $border-radius-300;
+    box-shadow: $shadow-300;
+    background-color: $blue-800;
+    color: $white;
+    font-size: $type-size-200;
+
+    &__icon {
+        flex-shrink: 0;
+    }
+
+    &__message {
+        flex: 1;
+    }
+
+    &__action,
+    &__close {
+        flex-shrink: 0;
+        border: none;
+        border-radius: $border-radius-200;
+        color: inherit;
+        font-family: inherit;
+        cursor: pointer;
+    }
+
+    &__action {
+        padding: $spacing-100 $spacing-200;
+        background-color: rgba($white, 0.2);
+        font-size: $type-size-150;
+        font-weight: 600;
+
+        &:hover {
+            background-color: rgba($white, 0.3);
+        }
+    }
+
+    &__close {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 1.5rem;
+        height: 1.5rem;
+        background-color: transparent;
+        opacity: 0.7;
+
+        &:hover {
+            opacity: 1;
+            background-color: rgba($white, 0.1);
+        }
+    }
+
+    &__action:focus-visible,
+    &__close:focus-visible {
+        outline: 2px solid $white;
+        outline-offset: 2px;
+    }
+}

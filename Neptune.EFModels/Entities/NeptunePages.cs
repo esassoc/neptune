@@ -20,6 +20,7 @@ Source code is available upon request via <support@sitkatech.com>.
 -----------------------------------------------------------------------*/
 
 using Microsoft.EntityFrameworkCore;
+using Neptune.Common;
 using Neptune.Common.DesignByContract;
 using Neptune.Models.DataTransferObjects;
 
@@ -43,7 +44,8 @@ namespace Neptune.EFModels.Entities
                 .SingleOrDefault(x => x.NeptunePageTypeID == neptunePageID);
 
             // null check occurs in calling endpoint method.
-            neptunePage.NeptunePageContent = customRichTextUpdateDto.NeptunePageContent;
+            // Edited in TinyMCE and rendered with Angular's sanitizer bypassed; see RichTextSanitizer.
+            neptunePage.NeptunePageContent = RichTextSanitizer.Sanitize(customRichTextUpdateDto.NeptunePageContent);
 
             dbContext.SaveChanges();
 

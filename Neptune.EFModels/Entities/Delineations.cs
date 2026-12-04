@@ -25,6 +25,7 @@ using Neptune.Common;
 using Neptune.Common.DesignByContract;
 using Neptune.Common.GeoSpatial;
 using NetTopologySuite.Features;
+using NetTopologySuite.Geometries;
 
 namespace Neptune.EFModels.Entities
 {
@@ -105,6 +106,64 @@ namespace Neptune.EFModels.Entities
             return dtos;
         }
 
+        /// <summary>
+        /// The geometries of the given delineations that are (isVerified: true) or would become
+        /// (isVerified: false) Load Generating Unit inputs: distributed, on a modeled BMP type, not on a
+        /// project BMP. Only verified ones are inputs (<see cref="ListLoadGeneratingUnitInputs"/>), so
+        /// verifying or un-verifying one of these adds or removes an input and the LGUs under it have to
+        /// be rebuilt.
+        /// </summary>
+        public static async Task<Dictionary<int, Geometry>> ListLoadGeneratingUnitInputGeometriesAsync(NeptuneDbContext dbContext, ICollection<int> delineationIDs, bool isVerified)
+        {
+            if (delineationIDs.Count == 0)
+            {
+                return new Dictionary<int, Geometry>();
+            }
+
+            return await ListLoadGeneratingUnitInputs(dbContext, isVerified)
+                .Where(x => delineationIDs.Contains(x.DelineationID))
+                .ToDictionaryAsync(x => x.DelineationID, x => x.DelineationGeometry);
+        }
+
+        /// <summary>
+        /// The delineations that take ground in the Load Generating Unit overlay: distributed, on a
+        /// modeled BMP type, not on a project BMP, and verified. A provisional delineation is not
+        /// modeled, so it does not take ground from the layers below it (NPT-1155). Pass
+        /// isVerified: false for the ones that would become inputs if they were verified.
+        /// </summary>
+        public static IQueryable<Delineation> ListLoadGeneratingUnitInputs(NeptuneDbContext dbContext, bool isVerified = true)
+        {
+            return dbContext.Delineations.AsNoTracking()
+                .Where(x => x.IsVerified == isVerified
+                            && x.DelineationTypeID == (int)DelineationTypeEnum.Distributed
+                            && x.TreatmentBMP.TreatmentBMPType.TreatmentBMPModelingTypeID != null
+                            && x.TreatmentBMP.ProjectID == null);
+        }
+
+        /// <summary>
+        /// The delineations that take ground in a project's Load Generating Unit overlay: the existing
+        /// inputs (<see cref="ListLoadGeneratingUnitInputs"/>) plus the project's own distributed
+        /// delineations on modeled BMP types. A project's own delineations are provisional by nature
+        /// and are modeled in that project's solve, so they count whatever their verified status.
+        /// </summary>
+        public static IQueryable<Delineation> ListProjectLoadGeneratingUnitInputs(NeptuneDbContext dbContext, int projectID)
+        {
+            return dbContext.Delineations.AsNoTracking()
+                .Where(x => x.DelineationTypeID == (int)DelineationTypeEnum.Distributed
+                            && x.TreatmentBMP.TreatmentBMPType.TreatmentBMPModelingTypeID != null
+                            && ((x.IsVerified && x.TreatmentBMP.ProjectID == null) || x.TreatmentBMP.ProjectID == projectID));
+        }
+
+        /// <summary>
+        /// The delineations that take ground in the Trash Generating Unit overlay: verified, of either
+        /// type, and not on a project BMP. Project BMPs are planned, and belong to the planning module.
+        /// </summary>
+        public static IQueryable<Delineation> ListTrashGeneratingUnitInputs(NeptuneDbContext dbContext)
+        {
+            return dbContext.Delineations.AsNoTracking()
+                .Where(x => x.IsVerified && x.TreatmentBMP.ProjectID == null);
+        }
+
         // Manager Dashboard: bulk-verify a set of delineations. Jurisdiction-scoped via
         // TreatmentBMP.CanView. Calls NereidUtilities.MarkDelineationDirty so the model
         // queue knows these need re-running. Returns verified count.
@@ -123,6 +182,16 @@ namespace Neptune.EFModels.Entities
                 delineation.MarkAsVerified(currentPerson);
             }
             await Nereid.NereidUtilities.MarkDelineationDirty(delineations, dbContext);
+            // NPT-1155: a centralized delineation has no node of its own; verifying it puts its BMP
+            // into the model, so that is the node to re-solve.
+            var centralizedTreatmentBMPs = delineations
+                .Where(x => x.DelineationTypeID == (int)DelineationTypeEnum.Centralized && x.TreatmentBMP.ProjectID == null)
+                .Select(x => x.TreatmentBMP)
+                .ToList();
+            if (centralizedTreatmentBMPs.Any())
+            {
+                await Nereid.NereidUtilities.MarkTreatmentBMPDirty(centralizedTreatmentBMPs, dbContext);
+            }
             // MarkDelineationDirty does its own SaveChangesAsync internally; defensive call
             // ensures the IsVerified/DateLastVerified flags persist if the helper changes shape.
             await dbContext.SaveChangesAsync();

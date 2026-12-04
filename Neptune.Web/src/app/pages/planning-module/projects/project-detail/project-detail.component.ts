@@ -1,4 +1,5 @@
 import { Component, OnInit } from "@angular/core";
+import { escapeHtml } from "src/app/shared/helpers/html-escape";
 import { Router, RouterLink } from "@angular/router";
 import { Input } from "@angular/core";
 import { AuthenticationService } from "src/app/services/authentication.service";
@@ -92,7 +93,7 @@ export class ProjectDetailComponent implements OnInit {
     }
 
     makeProjectCopy(project: ProjectDto) {
-        const modalContents = `<p>Are you sure you want to copy project <b>${project.ProjectName}</b>?
+        const modalContents = `<p>Are you sure you want to copy project <b>${escapeHtml(project.ProjectName ?? "")}</b>?
       The new copy will be assigned the same name with the addition of <em>- Copy</em> and the current time and date. 
       You can change the name in the project editing workflow afterwards.</p>
       <p>Note: Model results and attachments will not be copied.</p>`;

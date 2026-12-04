@@ -18,7 +18,7 @@ namespace Neptune.OverlayAPI.Services.Overlay;
 ///  - deterministic winner tie-breaks in Flatten (QGIS was iteration-order-dependent and did not
 ///    reproduce its own output run-to-run on contested boundaries);
 ///  - no self-snap step (qgis:snapgeometries existed to stop GeometryCollection fallout from
-///    union; OverlayNGRobust handles robustness, validated against the golden outputs);
+///    union); intersections and differences are noded on a fixed 1 mm grid instead (see Overlay);
 ///  - all geometries normalized to strictly-2D packed sequences (mixed 2D/3D coordinates make
 ///    OverlayNG's elevation model throw).
 /// </summary>
@@ -100,22 +100,67 @@ public static class OverlayEngine
             }
         }
 
-        // phase 3: partial overlaps — loser keeps (loser - winner)
+        // phase 3: every remaining pair whose interiors share ground — loser keeps (loser - winner).
+        // Deliberately not just Overlaps(): that predicate is false when one polygon contains the
+        // other, and a pair can be a partial overlap when phase 2 looks at it and a containment by
+        // the time phase 3 does (NPT-1143). Results come back on the 1 mm overlay grid, so a
+        // neighbour that was exactly inside an untouched polygon pokes out of the cut one by a
+        // fraction of a millimetre, then sits inside it again once it has been cut itself. Phase 2
+        // skipped such a pair as "not within" and Overlaps() skipped it as "not a partial overlap",
+        // leaving both features whole on the same ground.
         foreach (var (idA, idB) in CandidatePairs(alive, idOf))
         {
             if (!alive.TryGetValue(idA, out var a) || !alive.TryGetValue(idB, out var b)) continue;
-            if (!Relates(a.Geometry, b.Geometry, RelatePredicate.Overlaps())) continue;
-            if (firstLoses(a, b))
+            if (!Relates(a.Geometry, b.Geometry, InteriorsIntersect)) continue;
+            var (loserId, loser, winner) = firstLoses(a, b) ? (idA, a, b) : (idB, b, a);
+            loser.Geometry = Difference(loser.Geometry, winner.Geometry);
+            if (loser.Geometry.IsEmpty)
             {
-                a.Geometry = Difference(a.Geometry, b.Geometry);
-            }
-            else
-            {
-                b.Geometry = Difference(b.Geometry, a.Geometry);
+                alive.Remove(loserId);
             }
         }
 
         return alive.Values.Where(x => !x.Geometry.IsEmpty).ToList();
+    }
+
+    /// <summary>
+    /// NPT-1155: a WQMP that treats nothing gives up the ground it shares with a WQMP that treats
+    /// (<see cref="OverlayFeature.TreatsRunoff"/>). It keeps whatever no treating plan covers; one
+    /// lying wholly inside treating plans drops out. This is not a flatten: two plans that both
+    /// treat, or that both treat nothing, are left overlapping, because nothing says which of
+    /// them is right. Those are for the jurisdiction to reconcile.
+    /// </summary>
+    public static List<OverlayFeature> YieldToTreatingPlans(IReadOnlyList<OverlayFeature> waterQualityManagementPlans)
+    {
+        var treatingPlans = waterQualityManagementPlans.Where(x => x.TreatsRunoff == true).ToList();
+        var result = new List<OverlayFeature>(waterQualityManagementPlans.Count);
+        foreach (var plan in waterQualityManagementPlans)
+        {
+            if (plan.TreatsRunoff == true)
+            {
+                result.Add(plan);
+                continue;
+            }
+
+            var treatingPlansOnSharedGround = treatingPlans
+                .Where(x => x.Geometry.EnvelopeInternal.Intersects(plan.Geometry.EnvelopeInternal)
+                            && Relates(x.Geometry, plan.Geometry, InteriorsIntersect))
+                .Select(x => x.Geometry)
+                .ToList();
+            if (treatingPlansOnSharedGround.Count == 0)
+            {
+                result.Add(plan);
+                continue;
+            }
+
+            var remainder = Difference(plan.Geometry, ToPolygonal2D(UnaryUnionOp.Union(treatingPlansOnSharedGround)));
+            if (!remainder.IsEmpty)
+            {
+                result.Add(plan.WithGeometry(remainder));
+            }
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -240,11 +285,121 @@ public static class OverlayEngine
         }
     }
 
+    // How far past the refresh area a delta refresh reaches, in metres.
+    private const double DeltaRefreshReachMeters = 0.5;
+
+    // How far past its reach a delta refresh looks for polygons to reconcile, in metres.
+    private const double DeltaRefreshCandidateMarginMeters = 1;
+
+    /// <summary>
+    /// The ground a delta refresh replaces: the refresh area grown by half a metre (NPT-1158).
+    /// Refresh areas are built from the edited shapes, so LGU edges routinely lie exactly on the
+    /// area's own edge; half a metre out, very little does.
+    /// </summary>
+    public static Geometry DeltaRefreshReach(Geometry refreshArea) => ToPolygonal2D(refreshArea.Buffer(DeltaRefreshReachMeters));
+
+    /// <summary>
+    /// Where a delta refresh looks for candidates: its reach plus a margin. Load the stored rows that
+    /// intersect this, and filter the overlay pieces with it, before calling PlanDeltaRefresh.
+    /// </summary>
+    public static Geometry DeltaRefreshCandidateZone(Geometry refreshArea) =>
+        ToPolygonal2D(refreshArea.Buffer(DeltaRefreshReachMeters + DeltaRefreshCandidateMarginMeters));
+
+    /// <summary>
+    /// Decides which stored rows a delta refresh deletes and which new polygons it inserts (NPT-1158).
+    /// The two used to be chosen independently and did not agree, so ground gained one more stored
+    /// copy on every refresh:
+    ///  - whole pieces were inserted when any part touched the area, while only the touching part's
+    ///    stored row was deleted. Here both sides are single polygons;
+    ///  - a stored polygon and its recomputed twin can differ by under a millimetre, so on the edge
+    ///    of the test area one was selected and the other not. Here the two sets are reconciled after
+    ///    the reach test: a stored row holding the same ground as a polygon being inserted is deleted
+    ///    too, and a new polygon holding the same ground as a row being deleted is inserted too,
+    ///    repeated until nothing changes.
+    /// </summary>
+    /// <param name="stored">Stored rows intersecting DeltaRefreshCandidateZone, as single polygons with their attributes.</param>
+    /// <param name="pieces">Overlay pieces intersecting DeltaRefreshCandidateZone.</param>
+    /// <returns>
+    /// MatchedBeyondCandidateZone counts the rows and polygons that reconciliation, not the reach
+    /// test, selected and that extend past the candidate zone. Only candidates near the refresh area
+    /// are considered, on the premise that the overlay result differs only where the refresh area
+    /// says the inputs changed. A non-zero count means a match led outside what was loaded, so that
+    /// premise may not have held and a copy or a gap may remain out there: log it.
+    /// </returns>
+    public static (List<int> StoredIDsToDelete, List<(OverlayFeature Feature, Polygon Polygon)> PolygonsToInsert, int MatchedBeyondCandidateZone)
+        PlanDeltaRefresh(IReadOnlyList<(int ID, OverlayFeature Feature)> stored, IEnumerable<OverlayFeature> pieces, Geometry refreshArea,
+            double minimumArea = 1.0)
+    {
+        var reach = PreparedGeometryFactory.Prepare(DeltaRefreshReach(refreshArea));
+        var candidateZone = PreparedGeometryFactory.Prepare(DeltaRefreshCandidateZone(refreshArea));
+        // parts of a multi-part piece that lie outside the zone have no stored row among the candidates
+        // to reconcile against, so they are left alone
+        var replacements = ExplodeAndDropSlivers(pieces, minimumArea).Where(x => candidateZone.Intersects(x.Polygon)).ToList();
+
+        var deleteByReach = stored.Select(x => reach.Intersects(x.Feature.Geometry)).ToArray();
+        var insertByReach = replacements.Select(x => reach.Intersects(x.Polygon)).ToArray();
+        var delete = (bool[])deleteByReach.Clone();
+        var insert = (bool[])insertByReach.Clone();
+
+        // Same attributes and interiors that share ground. Not an interior-point test: a strip a
+        // millimetre wide and its copy shifted by half that overlap without either covering the
+        // other's interior point.
+        bool HoldSameGround(int storedIndex, int replacementIndex)
+        {
+            var storedFeature = stored[storedIndex].Feature;
+            var (replacementFeature, replacementPolygon) = replacements[replacementIndex];
+            return storedFeature.RegionalSubbasinID == replacementFeature.RegionalSubbasinID
+                   && storedFeature.DelineationID == replacementFeature.DelineationID
+                   && storedFeature.WaterQualityManagementPlanID == replacementFeature.WaterQualityManagementPlanID
+                   && storedFeature.Geometry.EnvelopeInternal.Intersects(replacementPolygon.EnvelopeInternal)
+                   && Relates(storedFeature.Geometry, replacementPolygon, InteriorsIntersect);
+        }
+
+        bool changed;
+        do
+        {
+            changed = false;
+            for (var s = 0; s < stored.Count; s++)
+            {
+                if (delete[s]) continue;
+                for (var r = 0; r < replacements.Count; r++)
+                {
+                    if (!insert[r] || !HoldSameGround(s, r)) continue;
+                    delete[s] = true;
+                    changed = true;
+                    break;
+                }
+            }
+            for (var r = 0; r < replacements.Count; r++)
+            {
+                if (insert[r]) continue;
+                for (var s = 0; s < stored.Count; s++)
+                {
+                    if (!delete[s] || !HoldSameGround(s, r)) continue;
+                    insert[r] = true;
+                    changed = true;
+                    break;
+                }
+            }
+        } while (changed);
+
+        var matchedBeyondCandidateZone =
+            stored.Where((x, i) => delete[i] && !deleteByReach[i] && !candidateZone.Covers(x.Feature.Geometry)).Count()
+            + replacements.Where((x, i) => insert[i] && !insertByReach[i] && !candidateZone.Covers(x.Polygon)).Count();
+
+        return (stored.Where((_, i) => delete[i]).Select(x => x.ID).ToList(),
+            replacements.Where((_, i) => insert[i]).ToList(), matchedBeyondCandidateZone);
+    }
+
     /// <summary>
     /// Spatial predicate via RelateNG — the legacy V1 relate throws "side location conflict"
     /// TopologyExceptions on full-precision DB geometries (hit on the first ported TGU run).
     /// Falls back to fixing both operands and retrying if even NG objects.
     /// </summary>
+    // DE-9IM "T********": the two interiors have at least a point in common. For polygons that is
+    // any shared ground — partial overlap, containment either way, or equality — but not a shared edge.
+    private static TopologyPredicate InteriorsIntersect => RelatePredicate.Matches("T********");
+
     private static bool Relates(Geometry a, Geometry b, TopologyPredicate predicate)
     {
         try
@@ -257,28 +412,50 @@ public static class OverlayEngine
         }
     }
 
-    public static Geometry Difference(Geometry a, Geometry b)
+    public static Geometry Difference(Geometry a, Geometry b) => Overlay(a, b, SpatialFunction.Difference);
+
+    public static Geometry Intersection(Geometry a, Geometry b) => Overlay(a, b, SpatialFunction.Intersection);
+
+    /// <summary>
+    /// Every overlay is noded on a fixed 1 mm grid (snap-rounding), not at floating precision
+    /// (NPT-1143). OverlayNGRobust tries floating-precision noding first and only falls back to
+    /// snapping when that attempt THROWS; on some inputs it instead returns a wrong answer without
+    /// throwing — an empty intersection and an untouched difference for a polygon lying wholly
+    /// inside the other operand — which made UnionLayers emit a block's area twice. The two wrong
+    /// answers still add up to the first operand's area, so comparing
+    /// area(A ∩ B) + area(A − B) with area(A) cannot detect it; snap-rounding avoids the failure
+    /// instead of trying to spot it. Result vertices land on the grid, so they can sit up to
+    /// ~0.7 mm from the input's.
+    /// </summary>
+    private static Geometry Overlay(Geometry a, Geometry b, SpatialFunction operation)
     {
         try
         {
-            return ToPolygonal2D(OverlayNGRobust.Overlay(a, b, SpatialFunction.Difference));
+            return ToPolygonal2D(OverlayNG.Overlay(a, b, operation, OverlayPrecisionModel));
         }
         catch (TopologyException)
         {
-            return ToPolygonal2D(OverlayNGRobust.Overlay(a.Buffer(0), b.Buffer(0), SpatialFunction.Difference));
+            return ToPolygonal2D(OverlayNG.Overlay(a.Buffer(0), b.Buffer(0), operation, OverlayPrecisionModel));
         }
     }
 
-    public static Geometry Intersection(Geometry a, Geometry b)
+    // Grid cells per coordinate unit. The overlay inputs are in metres (NAD83(HARN) California
+    // zone VI), so 1000 is a 1 mm grid: three orders of magnitude finer than the 1 m² sliver floor.
+    private static readonly PrecisionModel OverlayPrecisionModel = new(1000);
+
+    /// <summary>
+    /// Post-run check for a layer union whose pieces must tile their source features (TGUs tile
+    /// their land use block): returns each source whose pieces total more than the source's own
+    /// area by more than <paramref name="tolerance"/>, i.e. ground that was counted twice.
+    /// </summary>
+    public static List<(int SourceID, double SourceArea, double PieceArea)> FindOverCountedSources(
+        IEnumerable<(int SourceID, double Area)> pieces, IReadOnlyDictionary<int, double> sourceAreas, double tolerance)
     {
-        try
-        {
-            return ToPolygonal2D(OverlayNGRobust.Overlay(a, b, SpatialFunction.Intersection));
-        }
-        catch (TopologyException)
-        {
-            return ToPolygonal2D(OverlayNGRobust.Overlay(a.Buffer(0), b.Buffer(0), SpatialFunction.Intersection));
-        }
+        return pieces.GroupBy(x => x.SourceID)
+            .Select(x => (SourceID: x.Key, SourceArea: sourceAreas.GetValueOrDefault(x.Key), PieceArea: x.Sum(y => y.Area)))
+            .Where(x => x.PieceArea - x.SourceArea > tolerance)
+            .OrderBy(x => x.SourceID)
+            .ToList();
     }
 
     /// <summary>

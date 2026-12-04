@@ -140,7 +140,10 @@ namespace Neptune.EFModels.Entities
 
             // Fetch every existing BMP sharing this name once, then derive both checks in memory
             // (one query per row instead of two).
+            // Custom attributes and their values are loaded so an update finds the rows that already exist
+            // instead of creating a duplicate per attribute.
             var existingBMPsWithName = dbContext.TreatmentBMPs.Include(x => x.TreatmentBMPType)
+                .Include(x => x.CustomAttributes).ThenInclude(x => x.CustomAttributeValues)
                 .Where(x => x.TreatmentBMPName == treatmentBMPName)
                 .ToList();
 
@@ -449,6 +452,13 @@ namespace Neptune.EFModels.Entities
             var isNew = !IsRealPrimaryKeyValue(treatmentBMP.TreatmentBMPID);
             foreach (var customAttributeType in customAttributeTypes)
             {
+                // An existing BMP keeps the attributes the CSV doesn't mention. Building a CustomAttribute
+                // that points at a tracked BMP would also add it to the context, so skip it entirely.
+                if (!isNew && !fieldsDict.ContainsKey(customAttributeType.CustomAttributeTypeName))
+                {
+                    continue;
+                }
+
                 var treatmentBMPTypeCustomAttributeType = customAttributeType.TreatmentBMPTypeCustomAttributeTypes.Single(x => x.TreatmentBMPTypeID == treatmentBMPType.TreatmentBMPTypeID);
                 var customAttribute =
                     treatmentBMP.CustomAttributes.SingleOrDefault(x =>

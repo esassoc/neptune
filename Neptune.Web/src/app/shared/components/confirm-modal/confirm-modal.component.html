@@ -7,8 +7,19 @@
 
     <div class="modal-body">
         <div class="modal-body__content"
-             [class.modal-body__content--danger]="(modalContext.buttonClassYes ?? '').includes('btn-danger')"
-             [innerHtml]="modalContext.message | trustHtml"></div>
+             [class.modal-body__content--danger]="(modalContext.buttonClassYes ?? '').includes('btn-danger')">
+            <div [innerHtml]="modalContext.message | trustHtml"></div>
+            @if (modalContext.infoPanel; as infoPanel) {
+                <div class="alert alert-info mt-3">
+                    <strong>{{ infoPanel.title }}</strong>
+                    <ul class="mb-0 mt-1">
+                        @for (item of infoPanel.items; track $index) {
+                            <li>{{ item }}</li>
+                        }
+                    </ul>
+                </div>
+            }
+        </div>
     </div>
 
     <div class="modal-footer">

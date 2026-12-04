@@ -11,14 +11,6 @@ variable "resourceGroupName" {
   type = string
 }
 
-variable "sqlUsername" {
-  type = string
-}
-
-variable "sqlPassword" {
-  type = string
-}
-
 variable "databaseName" {
   type = string
 }
@@ -44,10 +36,6 @@ variable "azureClusterResourceGroup" {
 }
 
 variable "databaseResourceGroup" {
-  type = string
-}
-
-variable "sqlApiUsername" {
   type = string
 }
 
@@ -320,31 +308,6 @@ output "database_id" {
   value = azurerm_mssql_database.database.id
 }
 
-### BEGIN API Sql user/login ###
-resource "random_password" "sqlApiPassword" {
-  length           = 16
-  special          = true
-  override_special = "!+-"
-  min_lower        = 3
-  min_upper        = 3
-  min_special      = 3
-  min_numeric      = 3
-  keepers = {
-    amd_id = var.amd_id
-  }
-}
-
-output "sql_api_password" {
-  sensitive = true
-  value = random_password.sqlApiPassword.result
-  depends_on = [
-    random_password.sqlApiPassword
-  ]
-}
-
-### END API Sql user/login ###
-
-
 ### BEGIN Geoserver Sql user/login ###
 resource "random_password" "geoserverAdminPassword" {
   length           = 16
@@ -443,61 +406,6 @@ resource "azurerm_key_vault" "web" {
   sku_name = "standard"
 }
 
-resource "azurerm_key_vault_secret" "sqlAdminPass" {
-  name                         = "sqlAdministratorPassword"
-  value                        = var.sqlPassword
-  key_vault_id                 = azurerm_key_vault.web.id
-
-  tags                         = local.tags
-  depends_on = [
-    time_sleep.kv_rbac_propagation
-  ]
-}
- 
-resource "azurerm_key_vault_secret" "sqlAdminUser" {
-  name                         = "sqlAdministratorUsername"
-  value                        = var.sqlUsername
-  key_vault_id                 = azurerm_key_vault.web.id
-
-  tags                         = local.tags
-  depends_on = [
-    time_sleep.kv_rbac_propagation
-  ]
-}
- 
-resource "azurerm_key_vault_secret" "sqlApiUsername" {
-  name                         = "sqlApiUsername"
-  value                        = var.sqlApiUsername
-  key_vault_id                 = azurerm_key_vault.web.id
-
-  tags                         = local.tags
-  depends_on = [
-    time_sleep.kv_rbac_propagation
-  ]
-}
-
-resource "azurerm_key_vault_secret" "sqlApiPassword" {
-  name                         = "sqlApiPassword"
-  value                        = random_password.sqlApiPassword.result
-  key_vault_id                 = azurerm_key_vault.web.id
-
-  tags                         = local.tags
-  depends_on = [
-    time_sleep.kv_rbac_propagation
-  ]
-}
-
-resource "azurerm_key_vault_secret" "sqlApiConnectionString" {
-  name                         = "sqlApiConnectionString"
-  value                        = "Data Source=tcp:${data.azurerm_mssql_server.spoke.fully_qualified_domain_name},1433;Initial Catalog=${var.databaseName};Persist Security Info=True;User ID=${var.sqlApiUsername};Password=${random_password.sqlApiPassword.result}"
-  key_vault_id                 = azurerm_key_vault.web.id
-
-  tags                         = local.tags
-  depends_on = [
-    time_sleep.kv_rbac_propagation
-  ]
-}
-
 resource "azurerm_key_vault_secret" "sqlGeoserverUsername" {
   name                         = "sqlGeoserverUsername"
   value                        = var.sqlGeoserverUsername
@@ -568,9 +476,9 @@ resource "azurerm_key_vault_secret" "hangfirePassword" {
 # 'Authentication=Active Directory Default' — no SQL usernames/passwords.
 # Mirrors wave-runup WAVE-30.
 #
-# GeoServer, OverlayAPI, GDALAPI and the nereid services stay on SQL auth and
-# keep reading their password-based secrets (sqlApi*/sqlGeoserver*/geoserver*)
-# above — they are intentionally NOT federated here.
+# OverlayAPI is federated to the same identity (see workload_identity_subjects).
+# GeoServer stays on SQL auth and keeps reading its password-based secrets
+# (sqlGeoserver*/geoserver*) above. GDALAPI has no database access.
 
 # The pipeline SP writes/seeds secrets via RBAC once the vault flips.
 resource "azurerm_role_assignment" "pipeline_kv_secrets_officer" {
@@ -771,9 +679,7 @@ resource "azurerm_key_vault_secret" "appDatabaseConnectionString" {
   # identity -> azurerm_user_assigned_identity.neptune). The DB user for the
   # identity is created by the pipeline's db-aad-user.yml@BuildTemplates step
   # after every DacPac deploy (CREATE USER FROM EXTERNAL PROVIDER); the shared
-  # spoke SQL server's Entra admin is already configured. The legacy sqlApi*
-  # secrets + SQL login are retained during the transition; remove them once
-  # nothing reads the password path.
+  # spoke SQL server's Entra admin is already configured.
   value        = "Server=tcp:${data.azurerm_mssql_server.spoke.fully_qualified_domain_name},1433;Database=${var.databaseName};Authentication=Active Directory Default;Encrypt=True;"
   key_vault_id = azurerm_key_vault.web.id
   tags         = local.tags
@@ -925,7 +831,7 @@ resource "datadog_synthetics_test" "geoserver_test" {
   subtype = "http"
   request_definition {
     method = "GET"
-    url    = "https://${var.domainGeoserver}/geoserver/web/wicket/resource/org.geoserver.web.GeoServerBasePage/img/logo.png"
+    url    = "https://${var.domainGeoserver}/geoserver/OCStormwater/ows?service=WMS&request=GetCapabilities"
   }
   request_headers = {
     Content-Type   = "application/json"
