@@ -1,0 +1,29 @@
+@if (webglAvailable()) {
+    <div #frame class="map-frame" [style.height]="height()">
+        <div #container class="map-canvas"></div>
+        <div class="map-top-right">
+            <div class="basemap-picker" role="group" aria-label="Basemap">
+                @for (basemap of basemaps; track basemap.key) {
+                    <button
+                        type="button"
+                        class="basemap-option"
+                        [class.basemap-option--active]="basemap.key === activeBasemap()"
+                        [attr.aria-pressed]="basemap.key === activeBasemap()"
+                        (click)="setBasemap(basemap.key)">
+                        {{ basemap.label }}
+                    </button>
+                }
+            </div>
+            <!-- A page's own controls (the layer panel, say) stack under the basemap picker. -->
+            <ng-content select="[mapTopRight]"></ng-content>
+        </div>
+        <ng-content></ng-content>
+    </div>
+} @else {
+    <div class="map-unavailable" [style.height]="height()" role="alert">
+        <p>
+            <strong>The map can't be shown in this browser.</strong>
+        </p>
+        <p>It needs WebGL 2, which is turned off or not supported here. Try a current version of Chrome, Edge, Firefox or Safari, and check that hardware acceleration is on.</p>
+    </div>
+}

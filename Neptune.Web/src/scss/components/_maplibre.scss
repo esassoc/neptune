@@ -1,0 +1,66 @@
+@use "/src/scss/abstracts" as *;
+
+// Elements the MapLibre map components create themselves, outside any component's template, so they can't
+// be styled from a component's own stylesheet.
+
+// A numbered cluster of pins (map-point-cluster-layer). Same look as the Leaflet .treatment-bmp-cluster.
+.map-cluster {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 20px;
+    background-color: rgba(184, 184, 184, 0.7);
+    background-clip: padding-box;
+    cursor: pointer;
+
+    &:focus-visible {
+        outline: 2px solid $primary;
+        outline-offset: 2px;
+    }
+}
+
+.map-cluster__count {
+    display: block;
+    width: 30px;
+    height: 30px;
+    border-radius: 15px;
+    background-color: rgba(115, 115, 115, 0.7);
+    color: #161616;
+    font: 12px "Helvetica Neue", Arial, Helvetica, sans-serif;
+    line-height: 30px;
+    text-align: center;
+}
+
+// One pin that opens a popup (map-point-cluster-layer). It is only the pin's picture, with a ring when it
+// has the keyboard focus.
+.map-pin {
+    line-height: 0;
+    cursor: pointer;
+
+    &:focus-visible {
+        outline: 2px solid $primary;
+        outline-offset: 2px;
+        border-radius: 4px;
+    }
+}
+
+// Popups hold links to records; keep them readable at the app's base size.
+.maplibregl-popup-content {
+    font-size: $type-size-200;
+}
+
+// A popup for several pins at the same spot (map-point-cluster-layer): one entry each, with a rule between.
+.map-popup-list {
+    max-height: 240px;
+    overflow-y: auto;
+}
+
+.map-popup-list__entry + .map-popup-list__entry {
+    margin-top: $spacing-100;
+    padding-top: $spacing-100;
+    border-top: 1px solid rgba(0, 0, 0, 0.15);
+}

@@ -320,16 +320,63 @@
                 </div>
                 <div class="card-body">
                     @if (treatmentBMP$ | async; as treatmentBMP) {
-                        <neptune-map [mapHeight]="'400px'" [showLegend]="false" [boundingBox]="boundingBox" (onMapLoad)="handleMapReady($event)">
-                            @if (mapIsReady) {
-                                <regional-subbasins-layer [mode]="OverlayMode.ReferenceOnly" [map]="map" [layerControl]="layerControl" [sortOrder]="10"></regional-subbasins-layer>
-                                <stormwater-network-layer [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="20"></stormwater-network-layer>
-                                <jurisdictions-layer [mode]="OverlayMode.ReferenceOnly" [map]="map" [layerControl]="layerControl" [sortOrder]="30"></jurisdictions-layer>
-                                <wqmps-layer [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="40"></wqmps-layer>
-                                <delineations-layer [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="50"></delineations-layer>
-                                <inventoried-bmps-layer [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="60"></inventoried-bmps-layer>
+                        @if (mapView(); as view) {
+                            @let layersOn = mapLayersOn();
+                            <neptune-maplibre-map #bmpMap height="400px" [bounds]="view.bounds ?? countyBounds" [boundsPadding]="mapBoundsPadding">
+                                <map-layer-panel mapTopRight [map]="bmpMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+                            </neptune-maplibre-map>
+
+                            <!-- The layers draw on the map above; none renders anything here. A higher sortOrder is drawn on top. -->
+                            <map-layer
+                                #regionalSubbasinsLayer
+                                [map]="bmpMap.map()"
+                                [layerKey]="MapLayerKey.RegionalSubbasins"
+                                styleVariant="regionalSubbasin"
+                                [visible]="layersOn.regionalSubbasins"
+                                [sortOrder]="10"></map-layer>
+                            <map-raster-layer
+                                [map]="bmpMap.map()"
+                                [tiles]="stormwaterNetworkTiles"
+                                [tileSize]="stormwaterNetworkTileSize"
+                                [visible]="layersOn.stormwaterNetwork"
+                                [sortOrder]="20"></map-raster-layer>
+                            <map-layer
+                                #jurisdictionsLayer
+                                [map]="bmpMap.map()"
+                                [layerKey]="MapLayerKey.Jurisdictions"
+                                styleVariant="jurisdictionOrange"
+                                [visible]="layersOn.jurisdictions"
+                                [sortOrder]="30"></map-layer>
+                            <map-layer
+                                #wqmpsLayer
+                                [map]="bmpMap.map()"
+                                [layerKey]="MapLayerKey.WaterQualityManagementPlans"
+                                styleVariant="wqmp"
+                                [visible]="layersOn.wqmps"
+                                [sortOrder]="40"></map-layer>
+                            <map-layer
+                                #delineationsLayer
+                                [map]="bmpMap.map()"
+                                [layerKey]="MapLayerKey.Delineations"
+                                styleVariant="delineationVerified"
+                                [visible]="layersOn.delineations"
+                                [sortOrder]="50"></map-layer>
+                            <map-geojson-layer
+                                [map]="bmpMap.map()"
+                                [data]="view.delineationArea"
+                                [styleLayers]="delineationAreaStyleLayers"
+                                [visible]="layersOn.delineationArea"
+                                [sortOrder]="55"></map-geojson-layer>
+                            <map-inventoried-bmps-layer #inventoriedBMPsLayer [map]="bmpMap.map()" [visible]="layersOn.inventoriedBMPs" [sortOrder]="60"></map-inventoried-bmps-layer>
+                            @if (treatmentBMP.Latitude && treatmentBMP.Longitude) {
+                                <map-marker
+                                    [map]="bmpMap.map()"
+                                    [longitude]="treatmentBMP.Longitude"
+                                    [latitude]="treatmentBMP.Latitude"
+                                    color="violet"
+                                    [label]="treatmentBMP.TreatmentBMPName || 'BMP Location'"></map-marker>
                             }
-                        </neptune-map>
+                        }
                     }
 
                     @if (upstreamestBMPErrors$ | async; as upstreamestBMPErrors) {

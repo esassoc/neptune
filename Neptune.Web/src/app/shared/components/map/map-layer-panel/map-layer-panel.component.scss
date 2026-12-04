@@ -1,0 +1,111 @@
+@use "/src/scss/abstracts" as *;
+
+:host {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    // The panel never grows past the map: the list scrolls instead.
+    min-height: 0;
+    max-width: 18rem;
+}
+
+.panel-toggle {
+    display: flex;
+    align-items: center;
+    gap: $spacing-200;
+    padding: $spacing-100 $spacing-200;
+    border: 2px solid rgba(0, 0, 0, 0.2);
+    border-radius: $border-radius-200;
+    background: $white;
+    color: $gray-900;
+    font-size: $type-size-200;
+    font-weight: 600;
+    line-height: 1.4;
+    cursor: pointer;
+
+    &:hover {
+        background: $gray-100;
+    }
+}
+
+.panel-count {
+    font-weight: 400;
+    color: $gray-700;
+}
+
+.panel-list {
+    list-style: none;
+    margin: $spacing-100 0 0;
+    padding: $spacing-200;
+    border: 2px solid rgba(0, 0, 0, 0.2);
+    border-radius: $border-radius-200;
+    background: $white;
+    font-size: $type-size-200;
+    overflow-y: auto;
+    min-height: 0;
+}
+
+.panel-item + .panel-item {
+    margin-top: $spacing-100;
+}
+
+.panel-item__toggle {
+    display: flex;
+    align-items: center;
+    gap: $spacing-200;
+    margin: 0;
+    cursor: pointer;
+
+    input {
+        flex-shrink: 0;
+    }
+}
+
+.panel-item__title {
+    flex: 1 1 auto;
+}
+
+.panel-item__note {
+    margin: 0 0 0 1.5rem;
+    color: $gray-700;
+
+    &--error {
+        color: $danger;
+    }
+}
+
+.legend {
+    list-style: none;
+    margin: $spacing-050 0 0 1.5rem;
+    padding: 0;
+
+    li {
+        display: flex;
+        align-items: center;
+        gap: $spacing-200;
+        padding: $spacing-050 0;
+    }
+}
+
+.legend-swatch {
+    flex-shrink: 0;
+    width: 1.25rem;
+    height: 0.875rem;
+    border: 2px solid transparent;
+    // Keep the translucent fill from showing through the border, so the border is the true outline colour.
+    background-clip: padding-box;
+    box-sizing: border-box;
+
+    // A layer drawn as an outline only: show a line, not an empty box.
+    &--line {
+        height: 0;
+        border-width: 2px 0 0;
+    }
+}
+
+.legend-image {
+    display: block;
+    max-width: 100%;
+    height: 50px;
+    margin: $spacing-050 0 0 1.5rem;
+}
