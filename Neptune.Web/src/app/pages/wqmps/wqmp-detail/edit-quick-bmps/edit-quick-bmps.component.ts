@@ -103,6 +103,17 @@ export class EditQuickBMPsComponent implements OnInit {
         return Math.round((100 - total) * 100) / 100;
     }
 
+    // The form-field's Number input runs through ngx-mask, which hands back strings: a cleared
+    // field is "" (not null) and a typed 7 is "7". Convert so a cleared percent is sent as null
+    // and the captured/retained comparison is numeric.
+    private numberOrNull(value: unknown): number | null {
+        if (value === null || value === undefined || value === "") {
+            return null;
+        }
+        const n = Number(value);
+        return isNaN(n) ? null : n;
+    }
+
     private validate(): boolean {
         this.validationErrors = [];
         const rows = this.quickBMPRows.controls;
@@ -117,8 +128,8 @@ export class EditQuickBMPsComponent implements OnInit {
 
         // Percent captured >= percent retained
         for (const row of rows) {
-            const captured = row.get("PercentCaptured").value;
-            const retained = row.get("PercentRetained").value;
+            const captured = this.numberOrNull(row.get("PercentCaptured").value);
+            const retained = this.numberOrNull(row.get("PercentRetained").value);
             if (captured != null && retained != null && retained > captured) {
                 this.validationErrors.push("Percent Captured needs to be greater than or equal to Percent Retained.");
                 break;
@@ -156,9 +167,9 @@ export class EditQuickBMPsComponent implements OnInit {
                 TreatmentBMPTypeID: row.get("TreatmentBMPTypeID").value,
                 QuickBMPNote: row.get("QuickBMPNote").value || null,
                 NumberOfIndividualBMPs: row.get("NumberOfIndividualBMPs").value,
-                PercentOfSiteTreated: row.get("PercentOfSiteTreated").value ?? null,
-                PercentCaptured: row.get("PercentCaptured").value ?? null,
-                PercentRetained: row.get("PercentRetained").value ?? null,
+                PercentOfSiteTreated: this.numberOrNull(row.get("PercentOfSiteTreated").value),
+                PercentCaptured: this.numberOrNull(row.get("PercentCaptured").value),
+                PercentRetained: this.numberOrNull(row.get("PercentRetained").value),
                 DryWeatherFlowOverrideID: row.get("DryWeatherFlowOverrideID").value ?? null,
             });
         });
