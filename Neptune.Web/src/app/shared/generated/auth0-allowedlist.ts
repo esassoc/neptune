@@ -21,7 +21,7 @@ function stripBase(apiBaseUrl: string, uri: string): string | null {
 
 const ANON_EXACT: ExactMap = {
   'DELETE': [],
-  'GET': ["/","/custom-attribute-types","/field-definitions","/jurisdictions/bounding-box","/jurisdictions/user-viewable","/land-use-blocks","/observation-types","/support-requests/site-key","/training-videos","/trash-generating-units/last-update-date","/treatment-bmp-type-custom-attribute-types","/treatment-bmp-types","/treatment-bmp-types/cards","/treatment-bmps","/treatment-bmps/verified/feature-collection","/water-quality-management-plans/grid","/water-quality-management-plans/quick-bmps/grid"],
+  'GET': ["/","/custom-attribute-types","/field-definitions","/jurisdictions/bounding-box","/jurisdictions/user-viewable","/land-use-blocks","/map-layers","/observation-types","/support-requests/site-key","/training-videos","/trash-generating-units/last-update-date","/treatment-bmp-type-custom-attribute-types","/treatment-bmp-types","/treatment-bmp-types/cards","/treatment-bmps","/treatment-bmps/verified/feature-collection","/water-quality-management-plans/grid","/water-quality-management-plans/quick-bmps/grid"],
   'POST': ["/support-requests"],
   'PUT': [],
 };
@@ -43,6 +43,11 @@ const ANON_REGEX: RegexMap = {
     new RegExp("^/field-definitions/[^/]+$"),
     new RegExp("^/file-resources/[^/]+$"),
     new RegExp("^/jurisdictions/[^/]+/bounding-box$"),
+    new RegExp("^/map-layers/[^/]+/at$"),
+    new RegExp("^/map-layers/[^/]+/features$"),
+    new RegExp("^/map-layers/[^/]+/in$"),
+    new RegExp("^/map-layers/[^/]+/pmtiles$"),
+    new RegExp("^/map-layers/[^/]+/tiles/[^/]+/[^/]+/[^/]+\\.pbf$"),
     new RegExp("^/observation-types/[^/]+$"),
     new RegExp("^/onland-visual-trash-assessment-areas/jurisdictions/[^/]+$"),
     new RegExp("^/purpose/[^/]+$"),
@@ -78,7 +83,7 @@ const ANON_REGEX: RegexMap = {
     new RegExp("^/water-quality-management-plans/[^/]+/verifications$"),
   ],
   'POST': [
-
+    new RegExp("^/map-layers/[^/]+/features$"),
   ],
   'PUT': [
 
@@ -196,6 +201,7 @@ const SECURED_REGEX: RegexMap = {
     new RegExp("^/field-visits/[^/]+/return-to-edit$"),
     new RegExp("^/field-visits/[^/]+/verify$"),
     new RegExp("^/impersonation/[^/]+$"),
+    new RegExp("^/map-layers/[^/]+/enqueue-pmtiles-build$"),
     new RegExp("^/onland-visual-trash-assessment-areas/[^/]+/move-assessments$"),
     new RegExp("^/onland-visual-trash-assessment-areas/[^/]+/parcel-geometries$"),
     new RegExp("^/onland-visual-trash-assessments/[^/]+/observations$"),

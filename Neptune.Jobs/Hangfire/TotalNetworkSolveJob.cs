@@ -25,6 +25,8 @@ public class TotalNetworkSolveJob(
         // GeoServer Delineations WMS layer (SQL error 24144); the nightly full run is the
         // natural place to re-heal the whole table.
         await DbContext.Database.ExecuteSqlRawAsync("EXEC dbo.pDelineationMakeValid");
+        // NPT-1165: repaired shapes change the delineation map tiles.
+        await MapLayerVersionBumps.BumpAsync(DbContext, MapLayerVersionBumps.Delineations);
 
         // clear out all dirty nodes since the whole network is being run.
         await DbContext.DirtyModelNodes.ExecuteDeleteAsync();

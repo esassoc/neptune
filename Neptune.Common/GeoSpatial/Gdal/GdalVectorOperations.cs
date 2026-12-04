@@ -129,6 +129,83 @@ public static class GdalVectorOperations
         return File.ReadAllText(geoJsonTempFile.FileInfo.FullName);
     }
 
+    private const string PmtilesDriverName = "PMTiles";
+
+    /// <summary>
+    /// Builds a PMTiles file (a single-file archive of vector tiles) from a GeoJSON or newline-delimited
+    /// GeoJSON file in longitude/latitude. Only the named attributes are written into the tiles.
+    /// </summary>
+    /// <param name="geoJsonPath">Source file. A <c>.geojsonl</c> file is read one feature per line.</param>
+    /// <param name="pmtilesOutputPath">File to create. An existing file is replaced.</param>
+    /// <param name="layerName">Name of the layer inside the tiles.</param>
+    /// <param name="attributes">Properties to keep. Names must be plain identifiers.</param>
+    /// <param name="minZoom">Lowest zoom level to build tiles for.</param>
+    /// <param name="maxZoom">Highest zoom level to build tiles for.</param>
+    public static void GeoJsonToPmtiles(string geoJsonPath, string pmtilesOutputPath, string layerName,
+        IReadOnlyList<string> attributes, int minZoom, int maxZoom)
+    {
+        GdalSetup.EnsureInitialised();
+
+        Check.Require(IsPlainIdentifier(layerName), $"Layer name \"{layerName}\" must be a plain identifier.");
+        Check.Require(attributes.Count > 0 && attributes.All(IsPlainIdentifier), $"Attribute names must be plain identifiers: {string.Join(", ", attributes)}");
+        Check.Require(minZoom >= 0 && maxZoom <= 22 && minZoom <= maxZoom, $"Zoom range {minZoom}-{maxZoom} is not valid.");
+
+        if (File.Exists(pmtilesOutputPath))
+        {
+            File.Delete(pmtilesOutputPath);
+        }
+
+        try
+        {
+            using var source = OpenVectorReadOnly(geoJsonPath);
+            string sourceLayerName;
+            using (var sourceLayer = source.GetLayer(0))
+            {
+                sourceLayerName = sourceLayer.GetName();
+            }
+
+            var options = new[]
+            {
+                "-f", PmtilesDriverName,
+                "-nln", layerName,
+                // OGR SQL, not the SQLite dialect: the latter drops the geometry and writes an empty archive.
+                "-dialect", "OGRSQL",
+                "-sql", $"SELECT {string.Join(", ", attributes.Select(x => $"\"{x}\""))} FROM \"{sourceLayerName.Replace("\"", "")}\"",
+                // One shape the tile writer can't encode shouldn't cost the whole build.
+                "-skipfailures",
+                "-t_srs", GetMapProjection(4326),
+                "-dsco", $"MINZOOM={minZoom}",
+                "-dsco", $"MAXZOOM={maxZoom}",
+            };
+
+            using var translateOptions = new GDALVectorTranslateOptions(options);
+            var output = OSGeo.GDAL.Gdal.wrapper_GDALVectorTranslateDestName(pmtilesOutputPath, source, translateOptions, null, null)
+                         ?? throw new GdalOperationException($"GDAL produced no PMTiles output. {LastError()}");
+
+            // The archive is written when the dataset closes, so the result of the close is the result of
+            // the build. Close it explicitly and keep the finalizer away from it: closing and then
+            // disposing frees the native dataset twice, which takes the process down.
+            var closeResult = output.Close(null, null);
+            GC.SuppressFinalize(output);
+            if (closeResult != CPLErr.CE_None)
+            {
+                throw new GdalOperationException($"GDAL could not finish writing \"{pmtilesOutputPath}\". {LastError()}");
+            }
+        }
+        catch (Exception ex) when (ex is not GdalOperationException)
+        {
+            throw new GdalOperationException($"Building PMTiles failed: {ex.Message}", ex);
+        }
+
+        if (!File.Exists(pmtilesOutputPath) || new FileInfo(pmtilesOutputPath).Length == 0)
+        {
+            throw new GdalOperationException($"GDAL reported success but \"{pmtilesOutputPath}\" is missing or empty. {LastError()}");
+        }
+    }
+
+    private static bool IsPlainIdentifier(string value) =>
+        !string.IsNullOrEmpty(value) && (char.IsLetter(value[0]) || value[0] == '_') && value.All(c => char.IsLetterOrDigit(c) || c == '_');
+
     public static string GetMapProjection(int coordinateSystemID) => $"EPSG:{coordinateSystemID}";
 
     public static string SanitizeStringForGdb(string str)

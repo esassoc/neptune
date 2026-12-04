@@ -17,6 +17,8 @@ api/land-use-block.service.ts
 api/load-generating-unit.service.ts
 api/maintenance-record.service.ts
 api/manager-dashboard.service.ts
+api/map-layer-admin.service.ts
+api/map-layers.service.ts
 api/model-basin.service.ts
 api/nearby-asset.service.ts
 api/nereid.service.ts
@@ -124,6 +126,10 @@ model/maintenance-record-observation-dto.ts
 model/maintenance-record-observation-upsert-dto.ts
 model/maintenance-record-observation-value-dto.ts
 model/maintenance-record-upsert-dto.ts
+model/map-layer-feature-ids-dto.ts
+model/map-layer-key.ts
+model/map-layer-manifest-dto.ts
+model/map-layer-manifest-item-dto.ts
 model/models.ts
 model/nearby-asset-dto.ts
 model/nearby-assets-result-dto.ts
@@ -197,12 +203,14 @@ model/quick-bmp-dto.ts
 model/quick-bmp-grid-dto.ts
 model/quick-bmp-merge-skip-dto.ts
 model/quick-bmp-upsert-dto.ts
+model/refresh-pattern.ts
 model/regional-subbasin-dto.ts
 model/regional-subbasin-revision-request-close-dto.ts
 model/regional-subbasin-revision-request-dto.ts
 model/regional-subbasin-revision-request-upsert-dto.ts
 model/reporting-year-simple-dto.ts
 model/search-record-dto.ts
+model/serving-mode.ts
 model/sizing-basis-type-dto.ts
 model/source-control-bmp-dto.ts
 model/source-control-bmp-upsert-dto.ts

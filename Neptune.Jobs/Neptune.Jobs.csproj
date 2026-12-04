@@ -13,5 +13,6 @@
   <ItemGroup>
     <ProjectReference Include="..\Neptune.Common\Neptune.Common.csproj" />
     <ProjectReference Include="..\Neptune.EFModels\Neptune.EFModels.csproj" />
+    <ProjectReference Include="..\Neptune.MapLayers\Neptune.MapLayers.csproj" />
   </ItemGroup>
 </Project>
