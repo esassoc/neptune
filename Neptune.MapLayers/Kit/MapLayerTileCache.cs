@@ -65,6 +65,14 @@ public sealed class MapLayerTileCache : IDisposable
         {
             // Yield first, so the entry is in the dictionary before a build that finishes at once removes it.
             await Task.Yield();
+
+            // A request can miss the cache while another's build is finishing, and get here just after that
+            // build has kept its tile and left. Looking once more saves building the tile a second time.
+            if (TryGet(key, out var builtMeanwhile))
+            {
+                return builtMeanwhile;
+            }
+
             var tile = await build();
             Set(key, tile, lifetime);
             return tile;

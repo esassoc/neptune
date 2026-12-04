@@ -628,6 +628,7 @@ public class MapLayerEndpointTests
     [DataRow("grant execute to [MapLayerReadOnlyCheckTest]", DisplayName = "May run every stored procedure, as a role of the application's own might allow")]
     [DataRow("grant execute on dbo.pDelineationMakeValid to [MapLayerReadOnlyCheckTest]", DisplayName = "May run one stored procedure")]
     [DataRow("grant insert on dbo.MapLayerVersion to [MapLayerReadOnlyCheckTest]", DisplayName = "May insert into one table")]
+    [DataRow("grant update ([Version]) on dbo.MapLayerVersion to [MapLayerReadOnlyCheckTest]", DisplayName = "May update one column of one table")]
     [DataRow("create role [MapLayerReadOnlyCheckRole]; grant update to [MapLayerReadOnlyCheckRole]; alter role [MapLayerReadOnlyCheckRole] add member [MapLayerReadOnlyCheckTest]",
         DisplayName = "May update any table, through a role that is not one of the fixed ones")]
     public async Task ReadOnlyCheck_CatchesAPrincipalThatCanChangeThings_HoweverItCameByThat(string grant)

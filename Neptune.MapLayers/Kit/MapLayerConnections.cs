@@ -19,8 +19,8 @@ public static class MapLayerConnections
     /// <summary>
     /// Returns 1 when the signed-in principal can change anything, then its name. It looks at what the
     /// principal can do, however it came by it: a fixed role, a role of the application's own (one that
-    /// may run every stored procedure, say), or a permission granted straight to it, on the database or
-    /// on any one object.
+    /// may run every stored procedure, say), or a permission granted straight to it, on the database, on
+    /// any one object, or on a single column.
     /// </summary>
     public const string CanWriteSql = """
         select case when is_rolemember('db_owner') = 1 or is_rolemember('db_datawriter') = 1 or is_rolemember('db_ddladmin') = 1
@@ -31,15 +31,13 @@ public static class MapLayerConnections
                          or has_perms_by_name(db_name(), 'DATABASE', 'EXECUTE') = 1
                          or has_perms_by_name(db_name(), 'DATABASE', 'ALTER') = 1
                          or exists (
+                             -- Every permission the principal holds on each object it can see, down to
+                             -- single columns: a grant to update one column is still a way to change data.
                              select 1
                              from sys.objects o
-                             cross apply (select quotename(schema_name(o.schema_id)) + '.' + quotename(o.name) as ObjectName) n
+                             cross apply sys.fn_my_permissions(quotename(schema_name(o.schema_id)) + '.' + quotename(o.name), 'OBJECT') p
                              where o.is_ms_shipped = 0
-                               and (has_perms_by_name(n.ObjectName, 'OBJECT', 'INSERT') = 1
-                                    or has_perms_by_name(n.ObjectName, 'OBJECT', 'UPDATE') = 1
-                                    or has_perms_by_name(n.ObjectName, 'OBJECT', 'DELETE') = 1
-                                    or has_perms_by_name(n.ObjectName, 'OBJECT', 'EXECUTE') = 1
-                                    or has_perms_by_name(n.ObjectName, 'OBJECT', 'ALTER') = 1))
+                               and p.permission_name in ('INSERT', 'UPDATE', 'DELETE', 'EXECUTE', 'ALTER', 'CONTROL', 'TAKE OWNERSHIP'))
                     then 1 else 0 end,
                user_name()
         """;

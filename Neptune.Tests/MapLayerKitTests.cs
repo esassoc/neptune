@@ -243,8 +243,9 @@ public class MapLayerKitTests
     [DataRow(5L, 7L, 5L, DisplayName = "The file in use is kept, even when it isn't numbered just below the new one")]
     [DataRow(6L, 7L, 6L, DisplayName = "The usual case: the previous version's file")]
     [DataRow(null, 7L, 7L, DisplayName = "No file before this one")]
-    [DataRow(7L, 7L, 7L, DisplayName = "The same version built again")]
-    public void KeepFromVersion_IsTheFileTheMapWasUsing(long? previousFileVersion, long builtVersion, long expected)
+    [DataRow(7L, 7L, null, DisplayName = "The same version built again: the file kept before it is still in use, so nothing is deleted")]
+    [DataRow(9L, 7L, null, DisplayName = "A build older than the one recorded deletes nothing")]
+    public void KeepFromVersion_IsTheFileTheMapWasUsing(long? previousFileVersion, long builtVersion, long? expected)
     {
         Assert.AreEqual(expected, MapLayerFiles.KeepFromVersion(previousFileVersion, builtVersion));
     }
