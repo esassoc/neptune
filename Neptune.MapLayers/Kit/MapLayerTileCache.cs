@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Caching.Memory;
@@ -32,6 +33,47 @@ public sealed class MapLayerTileCache : IDisposable
     public void Set(string key, CachedTile tile, TimeSpan lifetime)
     {
         _cache?.Set(key, tile, new MemoryCacheEntryOptions { Size = EntrySize(key, tile), AbsoluteExpirationRelativeToNow = lifetime });
+    }
+
+    // Tiles being built right now, by key, so requests that arrive together share one build.
+    private readonly ConcurrentDictionary<string, Lazy<Task<CachedTile>>> _building = new();
+
+    /// <summary>
+    /// The tile under a key: from memory when it is there, and otherwise built, kept and returned. Callers
+    /// asking for the same missing tile at the same time wait for one build instead of each making their
+    /// own. The second value is true when the tile came from memory.
+    /// </summary>
+    /// <param name="key">The tile's cache key.</param>
+    /// <param name="lifetime">How long a built tile is kept.</param>
+    /// <param name="build">Builds the tile. It is shared, so it must not depend on one caller's request being alive.</param>
+    /// <param name="cancellationToken">Stops this caller waiting. The build carries on for the others.</param>
+    public async Task<(CachedTile Tile, bool FromMemory)> GetOrBuildAsync(string key, TimeSpan lifetime, Func<Task<CachedTile>> build,
+        CancellationToken cancellationToken)
+    {
+        if (TryGet(key, out var cached))
+        {
+            return (cached, true);
+        }
+
+        var shared = _building.GetOrAdd(key, _ => new Lazy<Task<CachedTile>>(() => BuildAndKeepAsync(key, lifetime, build)));
+        return (await shared.Value.WaitAsync(cancellationToken), false);
+    }
+
+    private async Task<CachedTile> BuildAndKeepAsync(string key, TimeSpan lifetime, Func<Task<CachedTile>> build)
+    {
+        try
+        {
+            // Yield first, so the entry is in the dictionary before a build that finishes at once removes it.
+            await Task.Yield();
+            var tile = await build();
+            Set(key, tile, lifetime);
+            return tile;
+        }
+        finally
+        {
+            // A failed build is not kept either: the next request tries again.
+            _building.TryRemove(key, out _);
+        }
     }
 
     /// <summary>

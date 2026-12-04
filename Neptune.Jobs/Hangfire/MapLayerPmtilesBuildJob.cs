@@ -104,7 +104,15 @@ public class MapLayerPmtilesBuildJob(
         }
         finally
         {
-            await fileStore.DeleteStagingAsync(stagingName, cancellationToken);
+            // Tidying up must not replace the build's own error with its own (a missing container fails both).
+            try
+            {
+                await fileStore.DeleteStagingAsync(stagingName, cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                logger.LogWarning(exception, "MapLayerPmtilesBuild: could not remove the staged file {StagingName}", stagingName);
+            }
         }
     }
 }

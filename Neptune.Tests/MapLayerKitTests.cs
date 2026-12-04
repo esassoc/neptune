@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Primitives;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -182,6 +183,58 @@ public class MapLayerKitTests
         Assert.IsTrue(MapLayerTileCache.FilterKey(oneList).Length <= MapLayerTileCache.MaxFilterKeyLength);
         Assert.AreEqual(MapLayerTileCache.FilterKey(oneList), MapLayerTileCache.FilterKey(oneList));
         Assert.AreNotEqual(MapLayerTileCache.FilterKey(oneList), MapLayerTileCache.FilterKey(anotherList));
+    }
+
+    [TestMethod]
+    public async Task TileCache_RequestsForTheSameMissingTileShareOneBuild()
+    {
+        var cache = new MapLayerTileCache(Microsoft.Extensions.Options.Options.Create(new MapLayerOptions()));
+        var builds = 0;
+        var release = new System.Threading.Tasks.TaskCompletionSource();
+        async System.Threading.Tasks.Task<CachedTile> Build()
+        {
+            System.Threading.Interlocked.Increment(ref builds);
+            await release.Task;
+            return new CachedTile([1, 2, 3], false);
+        }
+
+        var waiting = Enumerable.Range(0, 5)
+            .Select(_ => cache.GetOrBuildAsync("Delineations|4|14/1/1|", TimeSpan.FromMinutes(1), Build, System.Threading.CancellationToken.None))
+            .ToList();
+        // One of the five gives up; the build carries on for the rest.
+        using var gaveUp = new System.Threading.CancellationTokenSource();
+        var impatient = cache.GetOrBuildAsync("Delineations|4|14/1/1|", TimeSpan.FromMinutes(1), Build, gaveUp.Token);
+        await gaveUp.CancelAsync();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => impatient);
+
+        release.SetResult();
+        var results = await System.Threading.Tasks.Task.WhenAll(waiting);
+
+        Assert.AreEqual(1, builds, "Five requests for one tile are one database read, not five.");
+        Assert.IsTrue(results.All(x => !x.FromMemory && x.Tile.Bytes.Length == 3));
+        var later = await cache.GetOrBuildAsync("Delineations|4|14/1/1|", TimeSpan.FromMinutes(1), Build, System.Threading.CancellationToken.None);
+        Assert.IsTrue(later.FromMemory);
+        Assert.AreEqual(1, builds);
+    }
+
+    [TestMethod]
+    public async Task TileCache_AFailedBuildIsNotKept()
+    {
+        var cache = new MapLayerTileCache(Microsoft.Extensions.Options.Options.Create(new MapLayerOptions()));
+        var attempts = 0;
+        System.Threading.Tasks.Task<CachedTile> Build()
+        {
+            attempts++;
+            return attempts == 1
+                ? System.Threading.Tasks.Task.FromException<CachedTile>(new InvalidOperationException("The database was away."))
+                : System.Threading.Tasks.Task.FromResult(new CachedTile([9], false));
+        }
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => cache.GetOrBuildAsync("k", TimeSpan.FromMinutes(1), Build, System.Threading.CancellationToken.None));
+        var second = await cache.GetOrBuildAsync("k", TimeSpan.FromMinutes(1), Build, System.Threading.CancellationToken.None);
+
+        Assert.AreEqual(2, attempts, "The next request tries again.");
+        Assert.AreEqual(1, second.Tile.Bytes.Length);
     }
 
     // ---- built files ----
