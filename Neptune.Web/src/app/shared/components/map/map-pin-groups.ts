@@ -13,6 +13,27 @@ export function withPinIndex(data: GeoJSON.FeatureCollection): GeoJSON.FeatureCo
     };
 }
 
+/** A cluster as the map reports it: how many points it holds, and where it is. */
+export interface ClusterSighting {
+    pointCount: number;
+    coordinates: readonly [number, number];
+}
+
+/**
+ * Whether two sightings are of the same cluster: the same number of points in the same place. A cluster's
+ * id alone does not say so, because the map reuses ids when it is given a new list of points.
+ *
+ * The place is compared within `toleranceDegrees`, not exactly: the map reports a cluster's position
+ * rounded to the tile it was read from, so one cluster can come back a hair apart from itself.
+ */
+export function isSameCluster(a: ClusterSighting, b: ClusterSighting, toleranceDegrees: number): boolean {
+    return (
+        a.pointCount === b.pointCount &&
+        Math.abs(a.coordinates[0] - b.coordinates[0]) <= toleranceDegrees &&
+        Math.abs(a.coordinates[1] - b.coordinates[1]) <= toleranceDegrees
+    );
+}
+
 /** The points that share one position, drawn as one pin. */
 export interface PinGroup {
     /** Stable for as long as the same points are in the group, so a pin on the map can be kept between updates. */

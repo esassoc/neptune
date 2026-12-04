@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { groupPinsByPosition, PIN_INDEX_PROPERTY, withPinIndex } from "src/app/shared/components/map/map-pin-groups";
+import { groupPinsByPosition, isSameCluster, PIN_INDEX_PROPERTY, withPinIndex } from "src/app/shared/components/map/map-pin-groups";
 
 function point(name: string, longitude: number, latitude: number): GeoJSON.Feature {
     return { type: "Feature", geometry: { type: "Point", coordinates: [longitude, latitude] }, properties: { Name: name } };
@@ -32,6 +32,16 @@ describe("map pin groups", () => {
 
         expect(groups.length).toBe(1);
         expect(groups[0].features.length).toBe(1);
+    });
+
+    it("knows a cluster by its count and place, not by an id the map reuses for a new list of points", () => {
+        const shown = { pointCount: 12, coordinates: [-117.8, 33.6] as const };
+        const tolerance = 0.00001;
+
+        expect(isSameCluster(shown, { pointCount: 12, coordinates: [-117.800004, 33.600003] }, tolerance)).toBe(true);
+        expect(isSameCluster(shown, { pointCount: 9, coordinates: [-117.8, 33.6] }, tolerance)).toBe(false);
+        expect(isSameCluster(shown, { pointCount: 12, coordinates: [-117.7, 33.6] }, tolerance)).toBe(false);
+        expect(isSameCluster(shown, { pointCount: 12, coordinates: [-117.8, 33.7] }, tolerance)).toBe(false);
     });
 
     it("keys a group by the points in it, so a pin is kept only while it shows the same points", () => {

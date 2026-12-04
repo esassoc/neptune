@@ -1,8 +1,8 @@
 import { ChangeDetectionStrategy, Component, effect, input, signal, untracked } from "@angular/core";
 import { GeoJSONSource, Map as MapLibreMap, MapSourceDataEvent, Marker, Popup } from "maplibre-gl";
 import { findLayerToInsertBelow, forgetStyleLayers, isMapUsable, rememberStyleLayers } from "src/app/shared/components/map/map-layer-order";
-import { createMapPinElement, MAP_PIN_HEIGHT, MapPinColor } from "src/app/shared/components/map/map-marker/map-marker.component";
-import { groupPinsByPosition, PIN_INDEX_PROPERTY, PinGroup, withPinIndex } from "src/app/shared/components/map/map-pin-groups";
+import { createMapPinElement, MAP_PIN_HEIGHT, MapPinColor, togglePopupFromKeyboard } from "src/app/shared/components/map/map-marker/map-marker.component";
+import { ClusterSighting, groupPinsByPosition, isSameCluster, PIN_INDEX_PROPERTY, PinGroup, withPinIndex } from "src/app/shared/components/map/map-pin-groups";
 import { popupForPins } from "src/app/shared/components/map/map-pin-popup";
 
 const EMPTY_FEATURE_COLLECTION: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
@@ -58,7 +58,7 @@ export class MapPointClusterLayerComponent {
     private readonly layerIDs: readonly string[] = [this.sourceLayerID];
     private readonly isAttached = signal(false);
     private attachedMap: MapLibreMap | null = null;
-    private clusterMarkers = new Map<number, Marker>();
+    private clusterMarkers = new Map<number, { marker: Marker; sighting: ClusterSighting }>();
     private pinMarkers = new Map<string, Marker>();
     private updateQueued = false;
 
@@ -76,8 +76,9 @@ export class MapPointClusterLayerComponent {
             const data = this.data();
             if (this.isAttached()) {
                 untracked(() => {
-                    // The pins on the map belong to the old list.
+                    // The pins and clusters on the map belong to the old list.
                     this.clearPinMarkers();
+                    this.clearClusterMarkers();
                     this.source()?.setData(data ? withPinIndex(data) : EMPTY_FEATURE_COLLECTION);
                 });
             }
@@ -222,9 +223,20 @@ export class MapPointClusterLayerComponent {
             }
         }
 
-        for (const [clusterID, marker] of this.clusterMarkers) {
-            if (!current.has(clusterID)) {
-                marker.remove();
+        // A marker is kept only while its cluster is the same one: the same id, in the same place, holding
+        // the same number of points. The map numbers clusters afresh for each list of points, so after the
+        // data changes an id can come back meaning a different cluster. "The same place" allows two screen
+        // pixels, because a cluster's position comes back rounded to the tile it was read from.
+        const sighting = (feature: GeoJSON.Feature<GeoJSON.Point>): ClusterSighting => ({
+            pointCount: Number(feature.properties?.["point_count"] ?? 0),
+            coordinates: [feature.geometry.coordinates[0], feature.geometry.coordinates[1]],
+        });
+        const twoPixelsInDegrees = (360 / (512 * 2 ** map.getZoom())) * 2;
+
+        for (const [clusterID, shown] of this.clusterMarkers) {
+            const feature = current.get(clusterID);
+            if (!feature || !isSameCluster(shown.sighting, sighting(feature), twoPixelsInDegrees)) {
+                shown.marker.remove();
                 this.clusterMarkers.delete(clusterID);
             }
         }
@@ -232,10 +244,10 @@ export class MapPointClusterLayerComponent {
             if (this.clusterMarkers.has(clusterID)) {
                 continue;
             }
-            const [longitude, latitude] = feature.geometry.coordinates;
-            const count = Number(feature.properties?.["point_count"] ?? 0);
-            const marker = new Marker({ element: this.createClusterElement(clusterID, count, [longitude, latitude]) }).setLngLat([longitude, latitude]).addTo(map);
-            this.clusterMarkers.set(clusterID, marker);
+            const seen = sighting(feature);
+            const center: [number, number] = [seen.coordinates[0], seen.coordinates[1]];
+            const marker = new Marker({ element: this.createClusterElement(clusterID, seen.pointCount, center) }).setLngLat(center).addTo(map);
+            this.clusterMarkers.set(clusterID, { marker, sighting: seen });
         }
     }
 
@@ -268,9 +280,9 @@ export class MapPointClusterLayerComponent {
 
     /**
      * One pin for the points at one position. With `popupContent` it acts as a button: the map's own
-     * marker handling makes it focusable and opens its popup on a click, and Enter or Space open it when
-     * the pin has the keyboard focus. It is not a `<button>` element, because a button turns a key into a
-     * click as well, and the popup would open and close at once.
+     * marker handling makes it focusable and opens its popup on a click, and `togglePopupFromKeyboard`
+     * opens it on Enter or Space when the pin has the keyboard focus. It is not a `<button>` element,
+     * because a button also turns a key into a click, which would open the popup and close it again.
      */
     private createPinMarker(group: PinGroup): Marker {
         const buildContent = this.popupContent();
@@ -303,15 +315,7 @@ export class MapPointClusterLayerComponent {
             }
         });
         const marker = new Marker({ element: button, anchor: "bottom" }).setLngLat(group.coordinates).setPopup(popup);
-        // Enter and Space open and close the popup. They are handled here, on the key going down, and
-        // stopped there: that keeps Space from scrolling the page, and keeps the map's own handler (which
-        // listens for the key press that would follow) from toggling the popup a second time.
-        button.addEventListener("keydown", (event) => {
-            if (event.key === "Enter" || event.key === " ") {
-                event.preventDefault();
-                marker.togglePopup();
-            }
-        });
+        togglePopupFromKeyboard(marker);
         return marker;
     }
 
@@ -355,8 +359,8 @@ export class MapPointClusterLayerComponent {
     }
 
     private clearClusterMarkers(): void {
-        for (const marker of this.clusterMarkers.values()) {
-            marker.remove();
+        for (const shown of this.clusterMarkers.values()) {
+            shown.marker.remove();
         }
         this.clusterMarkers.clear();
     }
