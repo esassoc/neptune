@@ -12,8 +12,9 @@ using Neptune.MapLayers.Layers;
 namespace Neptune.API.Services;
 
 /// <summary>
-/// Keeps built PMTiles files in the private <c>map-tiles</c> blob container. The container is created by
-/// Terraform, not here.
+/// Keeps built PMTiles files in the private <c>map-tiles</c> blob container. The container is not created
+/// here or by Terraform: it is made by hand in each environment's storage account before the first build.
+/// Until it exists a build fails, and the layers are served as tiles read from the database.
 /// </summary>
 public sealed class BlobMapLayerFileStore(string connectionString) : IMapLayerFileStore
 {

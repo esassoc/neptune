@@ -1,5 +1,6 @@
 using NetTopologySuite.Features;
 using NetTopologySuite.Geometries;
+using NetTopologySuite.Geometries.Utilities;
 using NetTopologySuite.IO.VectorTiles;
 using NetTopologySuite.IO.VectorTiles.Mapbox;
 using NetTopologySuite.Operation.Overlay;
@@ -87,6 +88,7 @@ public static class VectorTileEncoder
                 continue;
             }
 
+            geometry = SingleKind(geometry);
             if (geometry is Point point)
             {
                 if (!clipEnvelope.Contains(point.Coordinate))
@@ -126,6 +128,9 @@ public static class VectorTileEncoder
                 {
                     continue;
                 }
+
+                // Clipping a shape that only touches the tile's edge can leave a polygon with a stray line.
+                geometry = SingleKind(geometry);
             }
 
             layer.Features.Add(new Feature(geometry, feature.Attributes));
@@ -141,6 +146,34 @@ public static class VectorTileEncoder
         using var stream = new MemoryStream();
         tile.Write(stream, minLinealExtent: 1, minPolygonalExtent: 2, extent: Extent, idAttributeName: FeatureIDAttribute);
         return stream.ToArray();
+    }
+
+    /// <summary>
+    /// A tile feature is points, lines or polygons, never a mix, and the tile writer writes nothing for a
+    /// mixed collection. A repaired shape can be one (SQL Server's MakeValid turns a polygon with a spike
+    /// into a polygon plus a line), so a mixed collection is reduced to its parts of the highest dimension:
+    /// the polygons if it has any, else the lines, else the points.
+    /// </summary>
+    public static Geometry SingleKind(Geometry geometry)
+    {
+        if (geometry.GetType() != typeof(GeometryCollection))
+        {
+            return geometry;
+        }
+
+        var polygons = PolygonExtracter.GetPolygons(geometry);
+        if (polygons.Count > 0)
+        {
+            return geometry.Factory.CreateMultiPolygon(polygons.Cast<Polygon>().ToArray());
+        }
+
+        var lines = LineStringExtracter.GetLines(geometry);
+        if (lines.Count > 0)
+        {
+            return geometry.Factory.CreateMultiLineString(lines.Cast<LineString>().ToArray());
+        }
+
+        return geometry.Factory.CreateMultiPoint(PointExtracter.GetPoints(geometry).Cast<Point>().ToArray());
     }
 
     private static double TileYToLatitude(double y, double tilesPerSide)

@@ -66,7 +66,10 @@ public class MapLayersController(
         return Ok(manifest);
     }
 
-    /// <summary>One vector tile of a layer. Empty tiles, and tiles below the layer's minimum zoom, return 204.</summary>
+    /// <summary>
+    /// One vector tile of a layer. Empty tiles, and tiles below the layer's minimum zoom, return 204.
+    /// A tile above the layer's maximum zoom is a 400: the map magnifies the maximum zoom's tiles instead.
+    /// </summary>
     // Declared for the API description only. [Produces] would also force that content type onto the 400
     // responses, which then fail content negotiation and go out as 406.
     [HttpGet("{layerKey}/tiles/{z:int}/{x:int}/{y:int}.pbf")]
@@ -92,6 +95,13 @@ public class MapLayersController(
             return BadRequest(error);
         }
 
+        // A map never asks above a layer's highest zoom: it magnifies the tiles it has from there. Building
+        // one would be a database read and a cache entry for a tile nobody draws.
+        if (z > layer.MaxZoom)
+        {
+            return BadRequest($"{layer.Key} has tiles up to zoom {layer.MaxZoom.ToString(CultureInfo.InvariantCulture)}. Beyond that, magnify those.");
+        }
+
         var current = await versions.GetAsync(layer.Key, cancellationToken);
         Response.Headers.CacheControl = TileCacheControl(layer, current.Version);
         if (z < layer.MinZoom)
@@ -99,24 +109,22 @@ public class MapLayersController(
             return NoContent();
         }
 
-        // The data version is part of the key, so a tile is built once per version however many people ask.
-        var cacheKey = $"{layer.Key}|{current.Version.ToString(CultureInfo.InvariantCulture)}|{z}/{x}/{y}|{FilterQuery()}";
-        if (tileCache.TryGet(cacheKey, out var tile))
+        // The data version is part of the key, so a tile is built once per version however many people ask,
+        // including people who ask for it at the same moment: they wait for the one build.
+        var cacheKey = $"{layer.Key}|{current.Version.ToString(CultureInfo.InvariantCulture)}|{z}/{x}/{y}|{MapLayerTileCache.FilterKey(FilterQuery())}";
+        var lifetime = layer.Refresh == RefreshPattern.Live ? TimeSpan.FromSeconds(options.Value.LiveTileCacheSeconds) : TimeSpan.FromDays(1);
+        var (tile, fromMemory) = await tileCache.GetOrBuildAsync(cacheKey, lifetime, async () =>
         {
-            Response.Headers[CacheHeader] = "hit";
-        }
-        else
-        {
-            var result = await reader.ReadTileAsync(layer, z, x, y, filters, cancellationToken);
+            // Not this request's cancellation token: other requests may be waiting on the same build, and
+            // the tile is worth keeping even if the first to ask has gone. The command timeout bounds it.
+            var result = await reader.ReadTileAsync(layer, z, x, y, filters, CancellationToken.None);
 
             // Tiles at the layer's highest zoom keep full detail, because the map magnifies them from there on.
             var tolerance = z < layer.MaxZoom ? options.Value.LowerZoomSimplifyToleranceInTileUnits : 0.5;
             var mergePoints = layer.UsesOverviewAt(z) ? options.Value.OverviewPointMergeInTileUnits : 0;
-            tile = new CachedTile(VectorTileEncoder.Encode(z, x, y, layer.SourceLayerName, result.Features, tolerance, mergePoints), result.Truncated);
-            var lifetime = layer.Refresh == RefreshPattern.Live ? TimeSpan.FromSeconds(options.Value.LiveTileCacheSeconds) : TimeSpan.FromDays(1);
-            tileCache.Set(cacheKey, tile, lifetime);
-            Response.Headers[CacheHeader] = "miss";
-        }
+            return new CachedTile(VectorTileEncoder.Encode(z, x, y, layer.SourceLayerName, result.Features, tolerance, mergePoints), result.Truncated);
+        }, cancellationToken);
+        Response.Headers[CacheHeader] = fromMemory ? "hit" : "miss";
 
         if (tile.Truncated)
         {

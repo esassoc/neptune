@@ -625,6 +625,52 @@ public class MapLayerEndpointTests
     }
 
     [TestMethod]
+    [DataRow("grant execute to [MapLayerReadOnlyCheckTest]", DisplayName = "May run every stored procedure, as a role of the application's own might allow")]
+    [DataRow("grant execute on dbo.pDelineationMakeValid to [MapLayerReadOnlyCheckTest]", DisplayName = "May run one stored procedure")]
+    [DataRow("grant insert on dbo.MapLayerVersion to [MapLayerReadOnlyCheckTest]", DisplayName = "May insert into one table")]
+    [DataRow("grant update ([Version]) on dbo.MapLayerVersion to [MapLayerReadOnlyCheckTest]", DisplayName = "May update one column of one table")]
+    [DataRow("create role [MapLayerReadOnlyCheckRole]; grant update to [MapLayerReadOnlyCheckRole]; alter role [MapLayerReadOnlyCheckRole] add member [MapLayerReadOnlyCheckTest]",
+        DisplayName = "May update any table, through a role that is not one of the fixed ones")]
+    public async Task ReadOnlyCheck_CatchesAPrincipalThatCanChangeThings_HoweverItCameByThat(string grant)
+    {
+        await using var connection = new SqlConnection(TestDatabase.ConnectionString);
+        await connection.OpenAsync();
+        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
+        try
+        {
+            async Task ExecuteAsync(string sql)
+            {
+                await using var command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = sql;
+                await command.ExecuteNonQueryAsync();
+            }
+
+            if (await ScalarAsync(connection, transaction, "select count(*) from sys.database_principals where name = 'MapLayerReader' and type = 'R'") == 0)
+            {
+                Assert.Inconclusive("This database has no MapLayerReader role yet (deploy Neptune.Database).");
+            }
+
+            // A reader that has also been given something more. None of these is a fixed database role.
+            await ExecuteAsync("create user [MapLayerReadOnlyCheckTest] without login; alter role [MapLayerReader] add member [MapLayerReadOnlyCheckTest];");
+            await ExecuteAsync(grant);
+            await ExecuteAsync("execute as user = 'MapLayerReadOnlyCheckTest';");
+            try
+            {
+                Assert.AreEqual(1, await ScalarAsync(connection, transaction, MapLayerConnections.CanWriteSql));
+            }
+            finally
+            {
+                await ExecuteAsync("revert;");
+            }
+        }
+        finally
+        {
+            await transaction.RollbackAsync();
+        }
+    }
+
+    [TestMethod]
     public async Task AConnectionThatCanWriteIsRefusedWhenAReadOnlyOneIsRequired()
     {
         // The tests' own connection can write, which makes it the wrong one for a public map endpoint.

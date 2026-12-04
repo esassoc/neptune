@@ -173,7 +173,8 @@ public class MapLayerMeasurementTests
         Console.WriteLine($"{key}: densest zoom-12 tile is centred on {longitude:F4}, {latitude:F4} with {count:N0} features.");
         Console.WriteLine("| Zoom | Features | Raw | Gzip | Brotli | Median time (5 warm runs) |");
         Console.WriteLine("|---|---|---|---|---|---|");
-        for (var z = fromZoom; z <= toZoom; z++)
+        // There are no tiles above a layer's maximum zoom to measure: the map magnifies that zoom's tiles.
+        for (var z = fromZoom; z <= Math.Min(toZoom, layer.MaxZoom); z++)
         {
             var (x, y) = TileAt(longitude, latitude, z);
             var times = new List<double>();

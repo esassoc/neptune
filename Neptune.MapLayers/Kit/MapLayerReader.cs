@@ -98,6 +98,8 @@ public sealed class MapLayerReader(IOptions<MapLayerOptions> options, ILogger<Ma
             var feature = ToFeature(layer, columns, reader, wkbReader, forTile: false);
             if (feature != null)
             {
+                // The file is tiles too, so a mixed collection is reduced the way the tile encoder does it.
+                feature.Geometry = VectorTileEncoder.SingleKind(feature.Geometry);
                 yield return feature;
             }
         }

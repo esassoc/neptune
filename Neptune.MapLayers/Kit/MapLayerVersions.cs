@@ -20,8 +20,14 @@ public readonly record struct MapLayerVersion(long Version, long? PmtilesVersion
 public sealed class MapLayerVersions(IOptions<MapLayerOptions> options, TimeProvider timeProvider)
 {
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
-    private Dictionary<MapLayerKey, MapLayerVersion> _cache = [];
-    private DateTimeOffset _cacheExpires = DateTimeOffset.MinValue;
+    private readonly Lock _stateLock = new();
+    private volatile Dictionary<MapLayerKey, MapLayerVersion> _cache = [];
+
+    // When the cached versions stop being used, in UTC ticks. Zero means "read again".
+    private long _cacheExpiresTicks;
+
+    // Counts calls to Invalidate, so a read that was already under way when one arrived isn't kept.
+    private long _invalidations;
 
     public async Task<MapLayerVersion> GetAsync(MapLayerKey key, CancellationToken cancellationToken)
     {
@@ -32,7 +38,7 @@ public sealed class MapLayerVersions(IOptions<MapLayerOptions> options, TimeProv
     /// <summary>All layers' versions, cached briefly. A layer with no row yet is at version 0.</summary>
     public async Task<IReadOnlyDictionary<MapLayerKey, MapLayerVersion>> GetAllAsync(CancellationToken cancellationToken)
     {
-        if (timeProvider.GetUtcNow() < _cacheExpires)
+        if (IsFresh())
         {
             return _cache;
         }
@@ -40,11 +46,12 @@ public sealed class MapLayerVersions(IOptions<MapLayerOptions> options, TimeProv
         await _refreshLock.WaitAsync(cancellationToken);
         try
         {
-            if (timeProvider.GetUtcNow() < _cacheExpires)
+            if (IsFresh())
             {
                 return _cache;
             }
 
+            var invalidationsBefore = Interlocked.Read(ref _invalidations);
             var versions = new Dictionary<MapLayerKey, MapLayerVersion>();
             await using var connection = await MapLayerConnections.OpenAsync(options.Value, cancellationToken);
             await using var command = connection.CreateCommand();
@@ -59,9 +66,17 @@ public sealed class MapLayerVersions(IOptions<MapLayerOptions> options, TimeProv
                 }
             }
 
-            _cache = versions;
-            _cacheExpires = timeProvider.GetUtcNow().AddSeconds(options.Value.VersionCacheSeconds);
-            return _cache;
+            lock (_stateLock)
+            {
+                // An Invalidate that arrived while this read was under way may be for a change the read
+                // was too early to see. Its result answers this caller and is not kept.
+                _cache = versions;
+                Interlocked.Exchange(ref _cacheExpiresTicks, Interlocked.Read(ref _invalidations) == invalidationsBefore
+                    ? timeProvider.GetUtcNow().AddSeconds(options.Value.VersionCacheSeconds).UtcTicks
+                    : 0);
+            }
+
+            return versions;
         }
         finally
         {
@@ -70,7 +85,16 @@ public sealed class MapLayerVersions(IOptions<MapLayerOptions> options, TimeProv
     }
 
     /// <summary>Forgets the cached versions, so the next read sees a bump made in this process straight away.</summary>
-    public void Invalidate() => _cacheExpires = DateTimeOffset.MinValue;
+    public void Invalidate()
+    {
+        lock (_stateLock)
+        {
+            Interlocked.Increment(ref _invalidations);
+            Interlocked.Exchange(ref _cacheExpiresTicks, 0);
+        }
+    }
+
+    private bool IsFresh() => timeProvider.GetUtcNow().UtcTicks < Interlocked.Read(ref _cacheExpiresTicks);
 
     /// <summary>
     /// Marks a layer's data as changed and returns its new version. Call it from whatever writes the data
@@ -110,6 +134,15 @@ public sealed class MapLayerVersions(IOptions<MapLayerOptions> options, TimeProv
     {
         const string sql = "select isnull((select [Version] from dbo.MapLayerVersion where MapLayerKey = @key), 0)";
         return await ExecuteScalarAsync(connection, transaction, sql, cancellationToken, ("@key", key.ToString()));
+    }
+
+    /// <summary>The version the layer's PMTiles file was built for, read straight from the database, or null when none is recorded.</summary>
+    public static async Task<long?> ReadPmtilesVersionAsync(DbConnection connection, MapLayerKey key, DbTransaction? transaction = null,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = "select isnull((select PmtilesVersion from dbo.MapLayerVersion where MapLayerKey = @key), 0)";
+        var version = await ExecuteScalarAsync(connection, transaction, sql, cancellationToken, ("@key", key.ToString()));
+        return version > 0 ? version : null;
     }
 
     private static async Task<long> ExecuteScalarAsync(DbConnection connection, DbTransaction? transaction, string sql,

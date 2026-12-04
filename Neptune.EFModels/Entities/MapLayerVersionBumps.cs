@@ -20,8 +20,14 @@ public static class MapLayerVersionBumps
     /// <summary>The WaterQualityManagementPlans layer's key. Must equal the name of its MapLayerKey value.</summary>
     public const string WaterQualityManagementPlans = "WaterQualityManagementPlans";
 
-    /// <summary>Raised after a bump, with the layer's key, so a host can drop its cached versions.</summary>
+    /// <summary>
+    /// Raised once a bump can be seen by other connections, with the layer's key, so a host can drop its
+    /// cached versions. A bump made inside a transaction is announced when the transaction commits.
+    /// </summary>
     public static event Action<string>? Bumped;
+
+    // Bumps made inside a transaction that hasn't ended yet, by the context that made them.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DbContext, List<string>> AnnouncedAtCommit = new();
 
     // Does nothing on a database that doesn't have the table yet, so a save never fails because of the map.
     private const string BumpSql = """
@@ -35,22 +41,80 @@ public static class MapLayerVersionBumps
     public static async Task BumpAsync(NeptuneDbContext dbContext, string mapLayerKey, CancellationToken cancellationToken = default)
     {
         await dbContext.Database.ExecuteSqlRawAsync(BumpSql, [mapLayerKey], cancellationToken);
-        Bumped?.Invoke(mapLayerKey);
+        Announce(dbContext, mapLayerKey);
     }
 
     public static void Bump(NeptuneDbContext dbContext, string mapLayerKey)
     {
         dbContext.Database.ExecuteSqlRaw(BumpSql, mapLayerKey);
+        Announce(dbContext, mapLayerKey);
+    }
+
+    /// <summary>
+    /// Called by <see cref="MapLayerChangeInterceptor"/> when a context's transaction ends: announces the
+    /// bumps made in it if it committed, and forgets them if it rolled back.
+    /// </summary>
+    public static void TransactionEnded(DbContext? dbContext, bool committed)
+    {
+        if (dbContext == null || !AnnouncedAtCommit.TryGetValue(dbContext, out var keys))
+        {
+            return;
+        }
+
+        AnnouncedAtCommit.Remove(dbContext);
+        if (!committed)
+        {
+            return;
+        }
+
+        foreach (var key in keys.Distinct())
+        {
+            Bumped?.Invoke(key);
+        }
+    }
+
+    private static void Announce(DbContext dbContext, string mapLayerKey)
+    {
+        // Inside a transaction nobody else can see the new version yet. A host told now would read the old
+        // one again and keep it, so the announcement waits for the commit. A context without the
+        // interceptor never hears of the commit; the host's own short cache then covers it.
+        if (dbContext.Database.CurrentTransaction != null)
+        {
+            AnnouncedAtCommit.GetOrCreateValue(dbContext).Add(mapLayerKey);
+            return;
+        }
+
         Bumped?.Invoke(mapLayerKey);
     }
 }
 
 /// <summary>
 /// Raises a map layer's version whenever a save changes a row the layer is drawn from. Registered on the
-/// database context, so it applies to every tracked save without each caller having to remember.
+/// database context, so it applies to every tracked save without each caller having to remember. It also
+/// watches the context's transactions, so a bump made inside one is announced when it commits.
 /// </summary>
-public sealed class MapLayerChangeInterceptor : SaveChangesInterceptor
+public sealed class MapLayerChangeInterceptor : SaveChangesInterceptor, IDbTransactionInterceptor
 {
+    public void TransactionCommitted(System.Data.Common.DbTransaction transaction, TransactionEndEventData eventData) =>
+        MapLayerVersionBumps.TransactionEnded(eventData.Context, committed: true);
+
+    public Task TransactionCommittedAsync(System.Data.Common.DbTransaction transaction, TransactionEndEventData eventData,
+        CancellationToken cancellationToken = default)
+    {
+        MapLayerVersionBumps.TransactionEnded(eventData.Context, committed: true);
+        return Task.CompletedTask;
+    }
+
+    public void TransactionRolledBack(System.Data.Common.DbTransaction transaction, TransactionEndEventData eventData) =>
+        MapLayerVersionBumps.TransactionEnded(eventData.Context, committed: false);
+
+    public Task TransactionRolledBackAsync(System.Data.Common.DbTransaction transaction, TransactionEndEventData eventData,
+        CancellationToken cancellationToken = default)
+    {
+        MapLayerVersionBumps.TransactionEnded(eventData.Context, committed: false);
+        return Task.CompletedTask;
+    }
+
     // Columns of TreatmentBMP that the Delineations layer's view reads or filters on.
     private static readonly string[] TreatmentBMPColumnsInDelineationLayer =
         [nameof(TreatmentBMP.StormwaterJurisdictionID), nameof(TreatmentBMP.TreatmentBMPTypeID), nameof(TreatmentBMP.ProjectID)];

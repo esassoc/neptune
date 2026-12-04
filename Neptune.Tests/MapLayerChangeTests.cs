@@ -123,7 +123,7 @@ public class MapLayerChangeTests
                 await dbContext.SaveChangesAsync();
 
                 Assert.AreEqual(before + 1, await VersionAsync(dbContext));
-                Assert.AreEqual(1, announced, "The host is told, so it can drop its cached version.");
+                Assert.AreEqual(0, announced, "Nobody else can see the new version before the commit, so the host isn't told yet.");
 
                 // A save that changes nothing the layer reads leaves the version alone.
                 var treatmentBMP = await dbContext.TreatmentBMPs.FirstAsync();
@@ -143,5 +143,120 @@ public class MapLayerChangeTests
         }
 
         Assert.AreEqual(before, await VersionAsync(dbContext), "The version went back with the rolled-back save.");
+    }
+
+    // A key no layer has, so the rows these tests commit touch nothing the map reads. Removed afterwards.
+    private const string ThrowawayKey = "MapLayerChangeTestsThrowaway";
+
+    private static Task RemoveThrowawayRowAsync(NeptuneDbContext dbContext) =>
+        dbContext.Database.ExecuteSqlRawAsync("delete from dbo.MapLayerVersion where MapLayerKey = {0}", ThrowawayKey);
+
+    [TestMethod]
+    public async Task ABumpInsideATransactionIsAnnouncedWhenItCommitsAndNotBefore()
+    {
+        await using var dbContext = Context(withInterceptor: true);
+        var announced = 0;
+        void OnBumped(string key) => announced += key == ThrowawayKey ? 1 : 0;
+        MapLayerVersionBumps.Bumped += OnBumped;
+        try
+        {
+            await using (var transaction = await dbContext.Database.BeginTransactionAsync())
+            {
+                await MapLayerVersionBumps.BumpAsync(dbContext, ThrowawayKey);
+                await MapLayerVersionBumps.BumpAsync(dbContext, ThrowawayKey);
+                Assert.AreEqual(0, announced, "A host told now would read the old version again and keep it.");
+
+                await transaction.CommitAsync();
+            }
+
+            Assert.AreEqual(1, announced, "Told once at the commit, however many bumps the transaction made.");
+
+            await using (var transaction = await dbContext.Database.BeginTransactionAsync())
+            {
+                await MapLayerVersionBumps.BumpAsync(dbContext, ThrowawayKey);
+                await transaction.RollbackAsync();
+            }
+
+            Assert.AreEqual(1, announced, "A bump that was rolled back never happened.");
+
+            await MapLayerVersionBumps.BumpAsync(dbContext, ThrowawayKey);
+            Assert.AreEqual(2, announced, "Outside a transaction the bump is visible at once, and so is announced at once.");
+        }
+        finally
+        {
+            MapLayerVersionBumps.Bumped -= OnBumped;
+            await RemoveThrowawayRowAsync(dbContext);
+        }
+    }
+
+    [TestMethod]
+    public async Task DeletingABmpOrChangingItsTypeRaisesTheDelineationsVersion()
+    {
+        // Both write round the change tracker (ExecuteDelete, a stored procedure), so each says so itself.
+        await using var dbContext = Context(withInterceptor: true);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync();
+        try
+        {
+            var treatmentBMP = await dbContext.TreatmentBMPs
+                .Where(x => x.ProjectID == null && x.Delineation != null)
+                .OrderBy(x => x.TreatmentBMPID)
+                .FirstOrDefaultAsync();
+            if (treatmentBMP == null)
+            {
+                Assert.Inconclusive("This database has no treatment BMP with a delineation.");
+            }
+
+            var before = await VersionAsync(dbContext);
+            await TreatmentBMPs.UpdateTypeAsync(dbContext, treatmentBMP!.TreatmentBMPID,
+                new Neptune.Models.DataTransferObjects.TreatmentBMPTypeUpdateDto { TreatmentBMPTypeID = treatmentBMP.TreatmentBMPTypeID }, null);
+            Assert.AreEqual(before + 1, await VersionAsync(dbContext), "The tiles carry whether the BMP's type is modeled.");
+
+            await treatmentBMP.DeleteFull(dbContext);
+            Assert.IsTrue(await VersionAsync(dbContext) >= before + 2, "The BMP's delineation went with it.");
+        }
+        finally
+        {
+            await transaction.RollbackAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task AWqmpBoundarySqlServerCallsInvalidDoesNotFailASpatialReadOfTheLayer()
+    {
+        await using var dbContext = Context(withInterceptor: false);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync();
+        try
+        {
+            var boundary = await dbContext.WaterQualityManagementPlanBoundaries.AsNoTracking()
+                .Where(x => x.Geometry4326 != null)
+                .OrderBy(x => x.WaterQualityManagementPlanID)
+                .FirstOrDefaultAsync();
+            if (boundary == null)
+            {
+                Assert.Inconclusive("This database has no WQMP boundaries.");
+            }
+
+            // A bow tie: readable, and invalid as far as SQL Server is concerned.
+            await dbContext.Database.ExecuteSqlRawAsync(
+                "update dbo.WaterQualityManagementPlanBoundary set Geometry4326 = geometry::STGeomFromText('POLYGON((-117.9 33.6, -117.8 33.7, -117.8 33.6, -117.9 33.7, -117.9 33.6))', 4326) where WaterQualityManagementPlanID = {0}",
+                boundary!.WaterQualityManagementPlanID);
+
+            // The spatial test the tile read makes, over an area that takes in the bad shape. Without the
+            // view's guard this throws error 24144 and the whole read fails.
+            var withShape = await dbContext.Database.SqlQueryRaw<int>("""
+                select count(*) as Value from dbo.vGeoServerWaterQualityManagementPlan
+                where WaterQualityManagementPlanGeometry.STIntersects(geometry::STGeomFromText('POLYGON((-118 33.5, -117.7 33.5, -117.7 33.8, -118 33.8, -118 33.5))', 4326)) = 1
+                """).SingleAsync();
+            Assert.IsTrue(withShape >= 0);
+
+            var stillListed = await dbContext.Database.SqlQueryRaw<int>(
+                "select count(*) as Value from dbo.vGeoServerWaterQualityManagementPlan where WaterQualityManagementPlanID = {0} and WaterQualityManagementPlanGeometry is null",
+                boundary.WaterQualityManagementPlanID).SingleAsync();
+            Assert.AreEqual(1, stillListed, "The plan stays in the view, without a shape, until its boundary is repaired.");
+        }
+        finally
+        {
+            await transaction.RollbackAsync();
+        }
     }
 }

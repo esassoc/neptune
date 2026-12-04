@@ -102,6 +102,8 @@ public class MapLayerHttpTests
         Assert.AreEqual(HttpStatusCode.NotFound, (await _client.GetAsync("map-layers/Person/tiles/14/2829/6548.pbf")).StatusCode);
         Assert.AreEqual(HttpStatusCode.NotFound, (await _client.GetAsync("map-layers/Delineations/tiles/14/2829/abc.pbf")).StatusCode, "A non-numeric tile address matches no route.");
         Assert.AreEqual(HttpStatusCode.NoContent, (await _client.GetAsync("map-layers/Delineations/tiles/5/5/12.pbf")).StatusCode, "Below the layer's minimum zoom.");
+        Assert.AreEqual(HttpStatusCode.BadRequest, (await _client.GetAsync("map-layers/Delineations/tiles/17/22636/52388.pbf")).StatusCode,
+            "Above the layer's maximum zoom: the map magnifies the maximum zoom's tiles, so nothing is built there.");
     }
 
     [TestMethod]

@@ -87,11 +87,15 @@ public class MapLayerPmtilesBuildJob(
             }
 
             await built.Content.DisposeAsync();
+            var previousFileVersion = await MapLayerVersions.ReadPmtilesVersionAsync(connection, key, cancellationToken: cancellationToken);
             await MapLayerVersions.RecordPmtilesBuiltAsync(connection, key, version, cancellationToken: cancellationToken);
             versions.Invalidate();
 
-            // Keep the previous file for anyone still reading it; drop anything older.
-            await fileStore.DeleteOlderThanAsync(key, version - 1, cancellationToken);
+            // Keep the file the map was using until now; drop anything older. A rebuild drops nothing.
+            if (MapLayerFiles.KeepFromVersion(previousFileVersion, version) is { } keepFromVersion)
+            {
+                await fileStore.DeleteOlderThanAsync(key, keepFromVersion, cancellationToken);
+            }
 
             logger.LogInformation("MapLayerPmtilesBuildCompleted: {MapLayerKey} version {Version}, {FeatureCount} features, {Megabytes:F1} MB, {Seconds:F0} s",
                 key, version, featureCount, result.SizeInBytes / 1024d / 1024d, (DateTime.UtcNow - started).TotalSeconds);
@@ -103,7 +107,15 @@ public class MapLayerPmtilesBuildJob(
         }
         finally
         {
-            await fileStore.DeleteStagingAsync(stagingName, cancellationToken);
+            // Tidying up must not replace the build's own error with its own (a missing container fails both).
+            try
+            {
+                await fileStore.DeleteStagingAsync(stagingName, cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                logger.LogWarning(exception, "MapLayerPmtilesBuild: could not remove the staged file {StagingName}", stagingName);
+            }
         }
     }
 }

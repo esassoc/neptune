@@ -129,5 +129,32 @@ namespace Neptune.Tests
             CollectionAssert.AreEqual(new[] { "TEST-0001", "TEST-0002" }, parcelNumbers);
             Assert.AreEqual(0, await ParcelGeometries.CountMissing4326Async(_dbContext));
         }
+
+        [TestMethod]
+        public async Task StagedShapesSqlServerCallsInvalid_AreRepairedBeforeTheSwap()
+        {
+            // NPT-1165: a bow tie is readable, and passes for a polygon until SQL Server is asked a spatial
+            // question about it. Then it throws error 24144 and fails the whole read, which for the parcel
+            // map layer is every tile near that parcel.
+            await StageAsync(NewStaging("TEST-0001", 0, with4326: true), NewStaging("TEST-0002", 1000, with4326: true));
+            await _dbContext.Database.ExecuteSqlRawAsync(
+                "update dbo.ParcelStaging set Geometry4326 = geometry::STGeomFromText('POLYGON((-117.9 33.6, -117.8 33.7, -117.8 33.6, -117.9 33.7, -117.9 33.6))', 4326) where ParcelNumber = 'TEST-0002'");
+
+            var repaired = await _dbContext.Database.ExecuteSqlRawAsync("EXEC dbo.pParcelStagingMakeValid");
+
+            Assert.AreEqual(1, repaired, "The sync reports how many shapes SQL Server had to repair.");
+            var stillInvalid = await _dbContext.Database
+                .SqlQueryRaw<int>("select count(*) as Value from dbo.ParcelStaging where [Geometry].STIsValid() = 0 or Geometry4326.STIsValid() = 0")
+                .SingleAsync();
+            Assert.AreEqual(0, stillInvalid);
+
+            // And once live, the spatial test a map tile read makes over that area answers instead of throwing.
+            await Parcels.SwapFromStagingAsync(_dbContext, 2);
+            var found = await _dbContext.Database.SqlQueryRaw<int>("""
+                select count(*) as Value from dbo.vGeoServerParcel
+                where ParcelGeometry.STIntersects(geometry::STGeomFromText('POLYGON((-118 33.5, -117.7 33.5, -117.7 33.8, -118 33.8, -118 33.5))', 4326)) = 1
+                """).SingleAsync();
+            Assert.IsTrue(found >= 1, "The repaired parcel is still there to be drawn.");
+        }
     }
 }
