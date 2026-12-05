@@ -44,6 +44,20 @@ public partial class OnlandVisualTrashAssessmentArea
     [Column(TypeName = "geometry")]
     public Geometry? TransectLine4326 { get; set; }
 
+    public double? MapShapeArea { get; set; }
+
+    public double? MapShapeMinX { get; set; }
+
+    public double? MapShapeMinY { get; set; }
+
+    public double? MapShapeMaxX { get; set; }
+
+    public double? MapShapeMaxY { get; set; }
+
+    public double? MapShapeCornerX { get; set; }
+
+    public double? MapShapeCornerY { get; set; }
+
     [InverseProperty("OnlandVisualTrashAssessmentArea")]
     public virtual ICollection<OnlandVisualTrashAssessment> OnlandVisualTrashAssessments { get; set; } = new List<OnlandVisualTrashAssessment>();
 

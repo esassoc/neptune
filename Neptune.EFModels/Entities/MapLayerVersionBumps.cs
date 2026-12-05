@@ -21,6 +21,19 @@ public static class MapLayerVersionBumps
     public const string WaterQualityManagementPlans = "WaterQualityManagementPlans";
 
     /// <summary>
+    /// The LoadGeneratingUnits layer's key. Must equal the name of its MapLayerKey value. The units are
+    /// written by the overlay service, in another process, so nothing here sees those saves: the refresh
+    /// job that asks for them raises the version when the overlay returns.
+    /// </summary>
+    public const string LoadGeneratingUnits = "LoadGeneratingUnits";
+
+    /// <summary>The LandUseBlocks layer's key. Must equal the name of its MapLayerKey value.</summary>
+    public const string LandUseBlocks = "LandUseBlocks";
+
+    /// <summary>The OnlandVisualTrashAssessmentAreas layer's key. Must equal the name of its MapLayerKey value.</summary>
+    public const string OnlandVisualTrashAssessmentAreas = "OnlandVisualTrashAssessmentAreas";
+
+    /// <summary>
     /// Raised once a bump can be seen by other connections, with the layer's key, so a host can drop its
     /// cached versions. A bump made inside a transaction is announced when the transaction commits.
     /// </summary>
@@ -123,6 +136,22 @@ public sealed class MapLayerChangeInterceptor : SaveChangesInterceptor, IDbTrans
     private static readonly string[] WaterQualityManagementPlanColumnsInLayer =
         [nameof(WaterQualityManagementPlan.StormwaterJurisdictionID), nameof(WaterQualityManagementPlan.TrashCaptureStatusTypeID)];
 
+    // Columns of LandUseBlock that the LandUseBlocks layer draws from or filters on.
+    private static readonly string[] LandUseBlockColumnsInLayer =
+        [nameof(LandUseBlock.PriorityLandUseTypeID), nameof(LandUseBlock.StormwaterJurisdictionID), nameof(LandUseBlock.LandUseBlockGeometry4326)];
+
+    // Columns of OnlandVisualTrashAssessmentArea that its layer draws from or filters on.
+    private static readonly string[] OvtaAreaColumnsInLayer =
+        [nameof(OnlandVisualTrashAssessmentArea.StormwaterJurisdictionID), nameof(OnlandVisualTrashAssessmentArea.OnlandVisualTrashAssessmentAreaGeometry4326)];
+
+    // An area's score on the map is that of its most recently completed assessment, so these columns of
+    // OnlandVisualTrashAssessment decide it: which area, whether it is complete, when, and the score.
+    private static readonly string[] OvtaColumnsInAreaLayer =
+    [
+        nameof(OnlandVisualTrashAssessment.OnlandVisualTrashAssessmentAreaID), nameof(OnlandVisualTrashAssessment.OnlandVisualTrashAssessmentStatusID),
+        nameof(OnlandVisualTrashAssessment.OnlandVisualTrashAssessmentScoreID), nameof(OnlandVisualTrashAssessment.CompletedDate),
+    ];
+
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<DbContext, HashSet<string>> _pending = new();
 
     public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
@@ -201,6 +230,18 @@ public sealed class MapLayerChangeInterceptor : SaveChangesInterceptor, IDbTrans
                 case WaterQualityManagementPlan when entry.State != EntityState.Modified
                                                      || WaterQualityManagementPlanColumnsInLayer.Any(x => entry.Property(x).IsModified):
                     keys.Add(MapLayerVersionBumps.WaterQualityManagementPlans);
+                    break;
+                case LandUseBlock when entry.State != EntityState.Modified
+                                       || LandUseBlockColumnsInLayer.Any(x => entry.Property(x).IsModified):
+                    keys.Add(MapLayerVersionBumps.LandUseBlocks);
+                    break;
+                case OnlandVisualTrashAssessmentArea when entry.State != EntityState.Modified
+                                                          || OvtaAreaColumnsInLayer.Any(x => entry.Property(x).IsModified):
+                    keys.Add(MapLayerVersionBumps.OnlandVisualTrashAssessmentAreas);
+                    break;
+                case OnlandVisualTrashAssessment when entry.State != EntityState.Modified
+                                                      || OvtaColumnsInAreaLayer.Any(x => entry.Property(x).IsModified):
+                    keys.Add(MapLayerVersionBumps.OnlandVisualTrashAssessmentAreas);
                     break;
             }
         }

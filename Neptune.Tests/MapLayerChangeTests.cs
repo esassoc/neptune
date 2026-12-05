@@ -39,6 +39,52 @@ public class MapLayerChangeTests
         // Neptune.EFModels can't reference the map-layer library, so it names the layer by string.
         Assert.AreEqual(nameof(MapLayerKey.Delineations), MapLayerVersionBumps.Delineations);
         Assert.AreEqual(nameof(MapLayerKey.WaterQualityManagementPlans), MapLayerVersionBumps.WaterQualityManagementPlans);
+        Assert.AreEqual(nameof(MapLayerKey.LoadGeneratingUnits), MapLayerVersionBumps.LoadGeneratingUnits);
+        Assert.AreEqual(nameof(MapLayerKey.LandUseBlocks), MapLayerVersionBumps.LandUseBlocks);
+        Assert.AreEqual(nameof(MapLayerKey.OnlandVisualTrashAssessmentAreas), MapLayerVersionBumps.OnlandVisualTrashAssessmentAreas);
+    }
+
+    [TestMethod]
+    public async Task ChangingALandUseBlockCountsOnlyWhenItTouchesWhatTheLayerReads()
+    {
+        await using var dbContext = Context(withInterceptor: false);
+        var block = await dbContext.LandUseBlocks.FirstOrDefaultAsync();
+        if (block == null)
+        {
+            Assert.Inconclusive("This database has no land use blocks.");
+        }
+
+        block!.LandUseDescription += " (edited)";
+        Assert.AreEqual(0, MapLayerChangeInterceptor.LayersChangedBy(dbContext).Count, "The description isn't in the map tiles.");
+
+        block.PriorityLandUseTypeID = (block.PriorityLandUseTypeID ?? 0) + 1;
+        CollectionAssert.Contains(MapLayerChangeInterceptor.LayersChangedBy(dbContext).ToList(), MapLayerVersionBumps.LandUseBlocks,
+            "A block is coloured by its priority land use type.");
+    }
+
+    [TestMethod]
+    public async Task ChangingAnOvtaAreaOrAnAssessmentCountsOnlyWhenItTouchesWhatTheAreaLayerReads()
+    {
+        await using var dbContext = Context(withInterceptor: false);
+        var area = await dbContext.OnlandVisualTrashAssessmentAreas.FirstOrDefaultAsync();
+        var assessment = await dbContext.OnlandVisualTrashAssessments.FirstOrDefaultAsync();
+        if (area == null || assessment == null)
+        {
+            Assert.Inconclusive("This database has no OVTA areas with assessments.");
+        }
+
+        area!.AssessmentAreaDescription += " (edited)";
+        assessment!.Notes += " (edited)";
+        Assert.AreEqual(0, MapLayerChangeInterceptor.LayersChangedBy(dbContext).Count, "Neither the description nor an assessment's notes are in the map tiles.");
+
+        assessment.OnlandVisualTrashAssessmentScoreID = (assessment.OnlandVisualTrashAssessmentScoreID ?? 0) + 1;
+        CollectionAssert.Contains(MapLayerChangeInterceptor.LayersChangedBy(dbContext).ToList(), MapLayerVersionBumps.OnlandVisualTrashAssessmentAreas,
+            "An area's score on the map is its latest completed assessment's.");
+
+        await using var other = Context(withInterceptor: false);
+        var moved = await other.OnlandVisualTrashAssessmentAreas.FirstAsync();
+        moved.StormwaterJurisdictionID += 1;
+        CollectionAssert.Contains(MapLayerChangeInterceptor.LayersChangedBy(other).ToList(), MapLayerVersionBumps.OnlandVisualTrashAssessmentAreas);
     }
 
     [TestMethod]

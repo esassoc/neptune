@@ -22,6 +22,8 @@ public partial class OnlandVisualTrashAssessmentArea
             .Where(x => x.OnlandVisualTrashAssessmentAreaID == OnlandVisualTrashAssessmentAreaID).ExecuteDeleteAsync();
         await dbContext.OnlandVisualTrashAssessmentAreas
             .Where(x => x.OnlandVisualTrashAssessmentAreaID == OnlandVisualTrashAssessmentAreaID).ExecuteDeleteAsync();
+        // ExecuteDelete bypasses the change tracker, so the map isn't told by MapLayerChangeInterceptor.
+        await MapLayerVersionBumps.BumpAsync(dbContext, MapLayerVersionBumps.OnlandVisualTrashAssessmentAreas);
     }
 
     public string GetGeometry4326GeoJson()

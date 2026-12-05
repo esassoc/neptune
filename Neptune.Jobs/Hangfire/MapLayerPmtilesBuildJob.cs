@@ -23,7 +23,13 @@ public class MapLayerPmtilesBuildJob(
     IMapLayerFileStore fileStore,
     GDALAPIService gdalApiService)
 {
-    public async Task RunJob(MapLayerKey key)
+    /// <param name="key">The layer to build.</param>
+    /// <param name="onlyIfStale">
+    /// Do nothing when the file for the layer's current version is already there. Builds queued by a
+    /// change to the data pass true, so several changes in a row cost one build and not one each. A build
+    /// asked for by hand passes false and always builds, which is what a changed layer definition needs.
+    /// </param>
+    public async Task RunJob(MapLayerKey key, bool onlyIfStale = false)
     {
         var layer = registry.Get(key);
         if (layer.Serving != ServingMode.Pmtiles)
@@ -41,6 +47,17 @@ public class MapLayerPmtilesBuildJob(
         if (version == 0)
         {
             version = await MapLayerVersions.BumpAsync(connection, key, cancellationToken: cancellationToken);
+        }
+
+        if (onlyIfStale && await MapLayerVersions.ReadPmtilesVersionAsync(connection, key, cancellationToken: cancellationToken) == version)
+        {
+            var existing = await fileStore.OpenReadAsync(key, version, cancellationToken);
+            if (existing != null)
+            {
+                await existing.Content.DisposeAsync();
+                logger.LogInformation("MapLayerPmtilesBuild: {MapLayerKey} version {Version} is already built; nothing to do.", key, version);
+                return;
+            }
         }
 
         var stagingName = MapLayerStaging.Name(layer, version);

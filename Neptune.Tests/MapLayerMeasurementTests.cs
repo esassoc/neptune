@@ -23,6 +23,10 @@ namespace Neptune.Tests;
 /// output. They run only when asked for, because the PMTiles build takes minutes and writes a large file.
 ///
 ///   NEPTUNE_MAP_MEASURE=1                 run the tile timings
+///   DOTNET_TieredCompilation=0            time them as a long-running server would run them. A test
+///                                         process is new, and for its first few tiles the runtime runs the
+///                                         encoder unoptimised: a tile of heavy outlines measured 215 ms
+///                                         that way and 110 ms once warm. Compare warm numbers with GeoServer.
 ///   NEPTUNE_MAP_TILE_FOLDER=C:\some\dir   also build the Parcels PMTiles file into that folder and record
 ///                                         it in dbo.MapLayerVersion, so a local API serves it
 /// </summary>
@@ -258,6 +262,79 @@ public class MapLayerMeasurementTests
         }
     }
 
+    /// <summary>
+    /// Where a zoomed-out load generating unit tile spends its time, and what sending more of the small
+    /// units as dots, or simplifying harder, does to it. Read through the stored shape columns.
+    /// </summary>
+    [TestMethod]
+    public async Task Measure_LoadGeneratingUnitLowZoomBreakdown()
+    {
+        RequireOptIn();
+        var baseLayer = Registry.Get(MapLayerKey.LoadGeneratingUnits);
+        var (longitude, latitude, _) = await DensestSpotAsync(baseLayer);
+        var options = Options.Create(new MapLayerOptions { ConnectionString = TestDatabase.ConnectionString, CommandTimeoutSeconds = 120 });
+        var reader = new MapLayerReader(options, NullLogger<MapLayerReader>.Instance);
+
+        {
+            // The same zoom-10 tile, part by part and then as the whole request, eight times each. Run without
+            // DOTNET_TieredCompilation=0, the first four or so of each are about twice as slow as the rest:
+            // that is the runtime warming up, not the tile.
+            var (x10, y10) = TileAt(longitude, latitude, 10);
+            var parts = new List<string>();
+            var whole = new List<string>();
+            for (var run = 0; run < 8; run++)
+            {
+                var stopwatch = Stopwatch.StartNew();
+                var result = await reader.ReadTileAsync(baseLayer, 10, x10, y10, [], CancellationToken.None);
+                var readMs = stopwatch.Elapsed.TotalMilliseconds;
+                stopwatch.Restart();
+                VectorTileEncoder.Encode(10, x10, y10, baseLayer.SourceLayerName, result.Features, 2, 16);
+                parts.Add($"{readMs:F0}+{stopwatch.Elapsed.TotalMilliseconds:F0}");
+
+                var controller = Controller(Path.Combine(Path.GetTempPath(), "neptune-map-measure-empty"));
+                stopwatch.Restart();
+                await controller.GetTile(baseLayer.Key.ToString(), 10, x10, y10, CancellationToken.None);
+                whole.Add($"{stopwatch.Elapsed.TotalMilliseconds:F0}");
+            }
+
+            Console.WriteLine($"Zoom 10, read+encode ms: {string.Join(", ", parts)}");
+            Console.WriteLine($"Zoom 10, whole request ms: {string.Join(", ", whole)}");
+        }
+
+        Console.WriteLine("| Zoom | Small shapes as dots under (px) | Simplify (units) | Features | Read | Encode | Raw | Brotli |");
+        Console.WriteLine("|---|---|---|---|---|---|---|---|");
+        foreach (var z in new[] { 8, 9, 10, 11 })
+        {
+            var (x, y) = TileAt(longitude, latitude, z);
+            foreach (var (minPixels, tolerance) in new (double, double)[] { (4, 2), (4, 4), (6, 2), (8, 2), (8, 4), (12, 2) })
+            {
+                var layer = baseLayer with { Overview = baseLayer.Overview! with { MinFeatureSizePixels = minPixels } };
+                var readTimes = new List<double>();
+                var encodeTimes = new List<double>();
+                byte[] bytes = [];
+                for (var run = 0; run < 4; run++)
+                {
+                    var stopwatch = Stopwatch.StartNew();
+                    var result = await reader.ReadTileAsync(layer, z, x, y, [], CancellationToken.None);
+                    var readMs = stopwatch.Elapsed.TotalMilliseconds;
+                    stopwatch.Restart();
+                    bytes = VectorTileEncoder.Encode(z, x, y, layer.SourceLayerName, result.Features, tolerance, 16);
+                    var encodeMs = stopwatch.Elapsed.TotalMilliseconds;
+                    if (run > 0)
+                    {
+                        readTimes.Add(readMs);
+                        encodeTimes.Add(encodeMs);
+                    }
+                }
+
+                readTimes.Sort();
+                encodeTimes.Sort();
+                var brotli = bytes.Length == 0 ? 0 : Compressed(bytes, s => new BrotliStream(s, CompressionLevel.Optimal, leaveOpen: true));
+                Console.WriteLine($"| {z} | {minPixels:0} | {tolerance:0.#} | {CountFeatures(bytes):N0} | {readTimes[1]:F0} ms | {encodeTimes[1]:F0} ms | {bytes.Length / 1024d:F0} KB | {brotli / 1024d:F0} KB |");
+            }
+        }
+    }
+
     [TestMethod]
     public async Task Measure_DelineationTiles()
     {
@@ -272,6 +349,15 @@ public class MapLayerMeasurementTests
         await MeasureTilesAsync(MapLayerKey.RegionalSubbasins, 11, 15);
         await MeasureTilesAsync(MapLayerKey.Jurisdictions, 6, 13);
         await MeasureTilesAsync(MapLayerKey.WaterQualityManagementPlans, 7, 14);
+    }
+
+    [TestMethod]
+    public async Task Measure_LoadGeneratingUnitLandUseBlockAndOvtaAreaTiles()
+    {
+        RequireOptIn();
+        await MeasureTilesAsync(MapLayerKey.LoadGeneratingUnits, 7, 16);
+        await MeasureTilesAsync(MapLayerKey.LandUseBlocks, 7, 16);
+        await MeasureTilesAsync(MapLayerKey.OnlandVisualTrashAssessmentAreas, 7, 16);
     }
 
     [TestMethod]
@@ -344,5 +430,56 @@ public class MapLayerMeasurementTests
         Console.WriteLine($"| PMTiles file | {builtMegabytes:F0} MB |");
         Console.WriteLine($"| Peak memory of the building process | {Process.GetCurrentProcess().PeakWorkingSet64 / 1024d / 1024d:F0} MB |");
         Console.WriteLine($"Built file: {builtPath}");
+    }
+
+    /// <summary>
+    /// Builds a PMTiles file for any layer into a temporary folder, without recording it, to see what a
+    /// layer would cost and hold if it were served from a file: NEPTUNE_MAP_TRIAL_LAYER names the layer,
+    /// and NEPTUNE_MAP_TRIAL_MIN_ZOOM optionally starts the file at a higher zoom than the layer's.
+    /// </summary>
+    [TestMethod]
+    [Timeout(4 * 60 * 60 * 1000)]
+    public async Task Measure_ATrialPmtilesBuild()
+    {
+        RequireOptIn();
+        if (!Enum.TryParse<MapLayerKey>(Environment.GetEnvironmentVariable("NEPTUNE_MAP_TRIAL_LAYER"), out var key))
+        {
+            Assert.Inconclusive("Set NEPTUNE_MAP_TRIAL_LAYER to the layer to build.");
+        }
+
+        var layer = Registry.Get(key);
+        var minZoom = int.TryParse(Environment.GetEnvironmentVariable("NEPTUNE_MAP_TRIAL_MIN_ZOOM"), out var asked) ? asked : layer.MinZoom;
+        var options = Options.Create(new MapLayerOptions { ConnectionString = TestDatabase.ConnectionString });
+        var reader = new MapLayerReader(options, NullLogger<MapLayerReader>.Instance);
+        var folder = Path.Combine(Path.GetTempPath(), "neptune-map-trial-build");
+        Directory.CreateDirectory(folder);
+        var stagingPath = Path.Combine(folder, $"{key}{MapLayerStaging.FileExtension}");
+        var builtPath = Path.Combine(folder, $"{key}-z{minZoom}.pmtiles");
+
+        var stopwatch = Stopwatch.StartNew();
+        int featureCount;
+        await using (var output = File.Create(stagingPath))
+        {
+            featureCount = await MapLayerStaging.WriteAsync(reader.StreamAllAsync(layer, CancellationToken.None), layer.IDColumn, output, CancellationToken.None);
+        }
+
+        var stagingSeconds = stopwatch.Elapsed.TotalSeconds;
+        stopwatch.Restart();
+        GdalVectorOperations.GeoJsonToPmtiles(stagingPath, builtPath, layer.SourceLayerName, layer.TileAttributes, minZoom, layer.MaxZoom);
+        var buildSeconds = stopwatch.Elapsed.TotalSeconds;
+        File.Delete(stagingPath);
+
+        Console.WriteLine($"{key} trial PMTiles, zoom {minZoom}-{layer.MaxZoom}: {featureCount:N0} features staged in {stagingSeconds:F0} s, " +
+                          $"built in {buildSeconds:F0} s, {new FileInfo(builtPath).Length / 1024d / 1024d:F1} MB");
+        Console.WriteLine("| Zoom | Features in the file at that zoom |");
+        Console.WriteLine("|---|---|");
+        for (var z = minZoom; z <= layer.MaxZoom; z++)
+        {
+            using var dataset = OSGeo.GDAL.Gdal.OpenEx(builtPath, (uint)(OSGeo.GDAL.GdalConst.OF_VECTOR | OSGeo.GDAL.GdalConst.OF_READONLY), null, [$"ZOOM_LEVEL={z}"], null);
+            using var fileLayer = dataset.GetLayer(0);
+            Console.WriteLine($"| {z} | {fileLayer.GetFeatureCount(1):N0} |");
+        }
+
+        File.Delete(builtPath);
     }
 }

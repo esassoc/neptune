@@ -27,4 +27,18 @@ public partial class vGeoServerLoadGeneratingUnit
 
     [Column(TypeName = "datetime")]
     public DateTime? DateHRURequested { get; set; }
+
+    public double? MapShapeArea { get; set; }
+
+    public double? MapShapeMinX { get; set; }
+
+    public double? MapShapeMinY { get; set; }
+
+    public double? MapShapeMaxX { get; set; }
+
+    public double? MapShapeMaxY { get; set; }
+
+    public double? MapShapeCornerX { get; set; }
+
+    public double? MapShapeCornerY { get; set; }
 }
