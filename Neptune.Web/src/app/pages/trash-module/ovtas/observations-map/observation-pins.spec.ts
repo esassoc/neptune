@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { OBSERVATION_ID_PROPERTY, observationPinLabel, observationPins } from "src/app/pages/trash-module/ovtas/observations-map/observation-pins";
+import { isLocatedObservation, OBSERVATION_ID_PROPERTY, observationPinLabel, observationPins } from "src/app/pages/trash-module/ovtas/observations-map/observation-pins";
 import { OnlandVisualTrashAssessmentObservationWithPhotoDto } from "src/app/shared/generated/model/onland-visual-trash-assessment-observation-with-photo-dto";
 
 function observation(id: number, latitude?: number, longitude?: number, note?: string): OnlandVisualTrashAssessmentObservationWithPhotoDto {
@@ -16,10 +16,13 @@ describe("observation pins", () => {
         expect(pins.features[0].properties).toEqual({ [OBSERVATION_ID_PROPERTY]: 7 });
     });
 
-    it("leaves out an observation recorded with no position, which would otherwise sit at 0, 0", () => {
-        const pins = observationPins([observation(1), observation(2, 33.6, undefined), observation(3, 33.7, -117.7)]);
+    it("leaves out an observation recorded with no position, which the API stores at 0, 0", () => {
+        const observations = [observation(1), observation(2, 33.6, undefined), observation(4, 0, 0), observation(3, 33.7, -117.7)];
+        const pins = observationPins(observations);
 
         expect(pins.features.map((feature) => feature.properties?.[OBSERVATION_ID_PROPERTY])).toEqual([3]);
+        // The same test decides where the map opens, so 0, 0 can't stretch the view either.
+        expect(observations.map(isLocatedObservation)).toEqual([false, false, false, true]);
         expect(observationPins(null).features).toEqual([]);
     });
 

@@ -64,6 +64,9 @@ export class MapLayerFeaturesComponent {
                 return;
             }
             this.isLoading.set(true);
+            // The shapes on the map belong to the ids before these. Left in place they would be fitted to
+            // as if they were the new ones, and stay if the new ones have no shape or fail to load.
+            this.features.set(null);
             const request = this.manifestService.getFeatures(layerKey, [...ids]).subscribe({
                 next: (features) => {
                     this.isLoading.set(false);

@@ -3,9 +3,12 @@ import { OnlandVisualTrashAssessmentObservationWithPhotoDto } from "src/app/shar
 /** The property of a pin that holds its observation's id. */
 export const OBSERVATION_ID_PROPERTY = "OnlandVisualTrashAssessmentObservationID";
 
-/** Whether the observation was recorded with a position. */
+/**
+ * Whether the observation was recorded with a position. One recorded without is stored at latitude 0,
+ * longitude 0, which is no place an assessment happens, so that pair counts as no position too.
+ */
 export function isLocatedObservation(observation: OnlandVisualTrashAssessmentObservationWithPhotoDto): boolean {
-    return Number.isFinite(observation.Latitude) && Number.isFinite(observation.Longitude);
+    return Number.isFinite(observation.Latitude) && Number.isFinite(observation.Longitude) && !(observation.Latitude === 0 && observation.Longitude === 0);
 }
 
 /** The observations that have a position, as points for the map, each carrying its id. */

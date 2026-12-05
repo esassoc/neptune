@@ -70,8 +70,9 @@ export class MapLocationSearchComponent {
         this.query.set(value);
         const text = value.trim();
         this.error.set(null);
+        // What is listed answers the text as it was; Enter must not go to a result of the previous search.
+        this.results.set(null);
         if (text.length < SHORTEST_SEARCH) {
-            this.results.set(null);
             this.isSearching.set(false);
         } else {
             this.isSearching.set(true);

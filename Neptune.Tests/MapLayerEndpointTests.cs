@@ -214,12 +214,16 @@ public class MapLayerEndpointTests
     }
 
     [TestMethod]
-    [DataRow("LandUseBlocks")]
-    [DataRow("WaterQualityManagementPlans")]
-    public async Task Tile_ZoomedOutDotsCarryTheJurisdictionOnLayersAPageFiltersByIt(string layerKey)
+    [DataRow("LandUseBlocks", "StormwaterJurisdictionID", true)]
+    [DataRow("WaterQualityManagementPlans", "StormwaterJurisdictionID", true)]
+    [DataRow("Delineations", "IsAnalyzedInModelingModule", true)]
+    // A unit outside every regional subbasin has none to carry.
+    [DataRow("LoadGeneratingUnits", "RegionalSubbasinID", false)]
+    public async Task Tile_ZoomedOutDotsCarryWhatPagesFilterTheLayerBy(string layerKey, string attribute, bool onEveryDot)
     {
-        // The Land Use Block and WQMP lists keep only the caller's jurisdictions by filtering the layer in
-        // the browser. A dot without the jurisdiction would be filtered out with everyone else's.
+        // Pages keep part of a layer by filtering it in the browser: the caller's jurisdictions on the
+        // Land Use Block and WQMP lists, the modeled delineations on the modeling maps, one subbasin's
+        // units on its own page. A dot without the attribute would be filtered out with the rest.
         var known = Known();
         const int z = 10;
         var (x, y) = TileAt(known.Longitude, known.Latitude, z);
@@ -238,9 +242,14 @@ public class MapLayerEndpointTests
             Assert.Inconclusive($"Need a zoomed-out {layerKey} tile with shapes small enough to be sent as dots.");
         }
 
-        foreach (var dot in dots)
+        var carrying = dots.Count(dot => dot.Attributes.Exists(attribute));
+        if (onEveryDot)
         {
-            Assert.IsTrue(dot.Attributes.Exists("StormwaterJurisdictionID"), "A dot says which jurisdiction it is in.");
+            Assert.AreEqual(dots.Count, carrying, $"Every {layerKey} dot carries {attribute}.");
+        }
+        else
+        {
+            Assert.IsTrue(carrying > 0, $"{layerKey} dots carry {attribute} where the shape has one.");
         }
     }
 
@@ -262,8 +271,8 @@ public class MapLayerEndpointTests
 
         foreach (var dot in dots)
         {
-            CollectionAssert.IsSubsetOf(dot.Attributes.GetNames(), new[] { "DelineationType", "DelineationStatus" },
-                "A dot carries only what colours it: no id, so dots on the same spot can be sent once.");
+            CollectionAssert.IsSubsetOf(dot.Attributes.GetNames(), new[] { "DelineationType", "DelineationStatus", "IsAnalyzedInModelingModule" },
+                "A dot carries only what colours it and what pages filter it by: no id, so dots on the same spot can be sent once.");
         }
 
         foreach (var outline in outlines)

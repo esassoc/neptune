@@ -60,7 +60,11 @@ public static class NeptuneMapLayers
             // Measured 2026-12-03 in the densest area. Sending every outline, a county-level tile (zoom 9)
             // was 145 KB and 270 ms; with outlines under 4 pixels sent as dots it is 16 KB and about 100 ms.
             // From zoom 13 nearly every delineation is big enough to draw, and tiles are 20-30 ms without it.
-            Overview: new MapLayerOverview(MinFeatureSizePixels: 4, PointAttributes: ["DelineationType", "DelineationStatus"], UpToZoom: 12)),
+            //
+            // The dots carry the modeling flag as well as what colours them: the modeling maps keep only
+            // the delineations the model analyzes, filtering on it in the browser. They do not carry the
+            // BMP's id, which would make every dot its own and stop dots on one spot being sent once.
+            Overview: new MapLayerOverview(MinFeatureSizePixels: 4, PointAttributes: ["DelineationType", "DelineationStatus", "IsAnalyzedInModelingModule"], UpToZoom: 12)),
 
         new MapLayer(
             Key: MapLayerKey.RegionalSubbasins,
@@ -147,7 +151,10 @@ public static class NeptuneMapLayers
             // pixels as dots and simplifying to half a pixel brings that tile to about 60 ms and halves it
             // in size. Units share their edges, so simplifying each on its own can open or overlap a seam
             // between two of them by up to that half pixel.
-            Overview: new MapLayerOverview(MinFeatureSizePixels: 8, PointAttributes: [], UpToZoom: 12, StoredShape: MapLayerStoredShape.MapShapeColumns,
+            //
+            // The dots carry the unit's regional subbasin: the subbasin's own page keeps only its units,
+            // filtering on it in the browser.
+            Overview: new MapLayerOverview(MinFeatureSizePixels: 8, PointAttributes: ["RegionalSubbasinID"], UpToZoom: 12, StoredShape: MapLayerStoredShape.MapShapeColumns,
                 SimplifyToleranceInTileUnits: 4)),
 
         new MapLayer(

@@ -34,7 +34,7 @@ export class LoadGeneratingUnitsComponent {
 
     // The map is drawn with MapLibre from layers the API serves (NPT-1165).
     public readonly selectedStyleLayers = highlightStyleLayers();
-    /** This is a modeling page: the delineations it offers are the ones the model analyzes. */
+    /** This is a modeling page: the delineations it offers are the ones the model analyzes, verified and provisional alike. */
     public readonly modeledDelineationsFilter = MODELED_DELINEATIONS_FILTER;
     /** The units are on when the page opens; the reference layers are there to switch on. */
     public readonly mapLayersOn = signal({ loadGeneratingUnits: true, regionalSubbasins: false, jurisdictions: false, wqmps: false, delineations: false });
@@ -50,7 +50,7 @@ export class LoadGeneratingUnitsComponent {
             panelItemForMapLayer("regionalSubbasins", MapLayerKey.RegionalSubbasins, "regionalSubbasin", on.regionalSubbasins, this.regionalSubbasinsLayer()),
             panelItemForMapLayer("jurisdictions", MapLayerKey.Jurisdictions, "jurisdictionOrange", on.jurisdictions, this.jurisdictionsLayer()),
             panelItemForMapLayer("wqmps", MapLayerKey.WaterQualityManagementPlans, "wqmp", on.wqmps, this.wqmpsLayer()),
-            panelItemForMapLayer("delineations", MapLayerKey.Delineations, "delineationVerified", on.delineations, this.delineationsLayer()),
+            panelItemForMapLayer("delineations", MapLayerKey.Delineations, "delineation", on.delineations, this.delineationsLayer()),
         ];
     });
 

@@ -185,7 +185,12 @@ export class MapPointClusterLayerComponent {
     private paintPin(shown: ShownPin): void {
         const isSelected = pinGroupHoldsID(shown.group, this.idProperty(), this.selectedID());
         setMapPinColor(shown.image, isSelected ? this.selectedPinColor() : this.pinColor());
-        shown.marker.getElement().style.zIndex = isSelected ? "1" : "";
+        const element = shown.marker.getElement();
+        element.style.zIndex = isSelected ? "1" : "";
+        // The colour says which pin is the selected record's; this says it to a screen reader.
+        if (this.idProperty() && element.getAttribute("role") === "button") {
+            element.setAttribute("aria-pressed", String(isSelected));
+        }
     }
 
     /** Put the record's point in the middle of the map, close enough that it has a pin of its own. */
@@ -428,13 +433,11 @@ export class MapPointClusterLayerComponent {
      */
     private createPin(group: PinGroup): ShownPin {
         const buildContent = this.popupContent();
+        const isSelectable = !!this.idProperty();
         const label = this.describe(group);
-        const image = createMapPinElement(this.pinColor(), buildContent ? "" : label);
-        if (!buildContent) {
-            if (this.idProperty()) {
-                image.style.cursor = "pointer";
-            }
-            image.addEventListener("click", () => this.pick(group));
+        const image = createMapPinElement(this.pinColor(), buildContent || isSelectable ? "" : label);
+        if (!buildContent && !isSelectable) {
+            // Only a picture: nothing happens when it is clicked.
             return { marker: new Marker({ element: image, anchor: "bottom" }).setLngLat(group.coordinates), group, image };
         }
 
@@ -450,6 +453,19 @@ export class MapPointClusterLayerComponent {
                 this.pick(group);
             }
         });
+
+        if (!buildContent) {
+            // A pin that picks its record and shows no popup. The map only makes a marker focusable when
+            // it has a popup, so this one is given its place in the tab order here, and Space is kept
+            // from scrolling the page.
+            button.tabIndex = 0;
+            button.addEventListener("keydown", (event) => {
+                if (event.key === " ") {
+                    event.preventDefault();
+                }
+            });
+            return { marker: new Marker({ element: button, anchor: "bottom" }).setLngLat(group.coordinates), group, image };
+        }
 
         const popup = new Popup({ offset: [0, -MAP_PIN_HEIGHT + 6] }).setDOMContent(popupForPins(group.features, buildContent));
         // Opening the popup moves the focus into it; Escape closes it from there.
