@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, input, output, signal } from "@angular/core";
 import type { Map as MapLibreMap } from "maplibre-gl";
+import { hatchPatternCss } from "src/app/shared/components/map/map-hatch-pattern";
 import { isMapUsable } from "src/app/shared/components/map/map-layer-order";
 import { getMapLayerStyle, MapLayerLegendRow } from "src/app/shared/components/map/map-layer-styles";
 import { MapLayerComponent } from "src/app/shared/components/map/map-layer/map-layer.component";
@@ -93,6 +94,11 @@ export class MapLayerPanelComponent {
 
     public onToggle(item: MapLayerPanelItem, event: Event): void {
         this.visibleChange.emit({ key: item.key, visible: (event.target as HTMLInputElement).checked });
+    }
+
+    /** The swatch background for a hatched layer, or null for any other. */
+    public hatchSwatch(color: string | undefined): string | null {
+        return color ? hatchPatternCss(color) : null;
     }
 
     public needsZoomIn(item: MapLayerPanelItem): boolean {

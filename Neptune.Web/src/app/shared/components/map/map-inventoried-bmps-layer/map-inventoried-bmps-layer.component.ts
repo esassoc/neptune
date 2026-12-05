@@ -1,18 +1,12 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject, input, signal, untracked } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import type { Map as MapLibreMap } from "maplibre-gl";
+import { asFeatureCollection } from "src/app/shared/components/map/map-feature-collection";
 import { MapPointClusterLayerComponent } from "src/app/shared/components/map/map-point-cluster-layer/map-point-cluster-layer.component";
+import { treatmentBMPPinLabel, treatmentBMPPopupContent } from "src/app/shared/components/map/map-treatment-bmp-popup";
 import { TreatmentBMPService } from "src/app/shared/generated/api/treatment-bmp.service";
 
 export const INVENTORIED_BMPS_LAYER_TITLE = "Inventoried BMP Locations";
-
-/** The API sends a list of features; the map wants a GeoJSON FeatureCollection. */
-function asFeatureCollection(response: unknown): GeoJSON.FeatureCollection {
-    if (Array.isArray(response)) {
-        return { type: "FeatureCollection", features: response as GeoJSON.Feature[] };
-    }
-    return response as GeoJSON.FeatureCollection;
-}
 
 /**
  * Every inventory-verified Treatment BMP the user can see, as clustered pins. A pin's popup names the BMP,
@@ -67,29 +61,8 @@ export class MapInventoriedBmpsLayerComponent {
             });
     }
 
-    /** What a screen reader calls a pin: the BMP's name. */
-    public readonly pinLabel = (properties: Record<string, unknown>): string => `BMP ${String(properties["TreatmentBMPName"] ?? "")}`.trim();
+    public readonly pinLabel = treatmentBMPPinLabel;
 
-    /** Built as DOM nodes: a BMP's name and type are typed by users, so they are never parsed as HTML. */
-    public readonly popupContent = (properties: Record<string, unknown>): HTMLElement => {
-        const content = document.createElement("div");
-
-        const nameLine = document.createElement("div");
-        const nameLabel = document.createElement("b");
-        nameLabel.textContent = "Name: ";
-        const link = document.createElement("a");
-        link.href = `/treatment-bmps/${encodeURIComponent(String(properties["TreatmentBMPID"] ?? ""))}`;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-        link.textContent = String(properties["TreatmentBMPName"] ?? "");
-        nameLine.append(nameLabel, link);
-
-        const typeLine = document.createElement("div");
-        const typeLabel = document.createElement("b");
-        typeLabel.textContent = "Type: ";
-        typeLine.append(typeLabel, String(properties["TreatmentBMPTypeName"] ?? ""));
-
-        content.append(nameLine, typeLine);
-        return content;
-    };
+    /** The map shows BMPs from all over, so a BMP's page opens in a new tab and the map stays where it is. */
+    public readonly popupContent = (properties: Record<string, unknown>): HTMLElement => treatmentBMPPopupContent(properties);
 }

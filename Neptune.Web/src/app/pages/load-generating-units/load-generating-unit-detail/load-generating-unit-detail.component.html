@@ -72,18 +72,29 @@
             <div class="card">
                 <div class="card-header"><span class="card-title">Map</span></div>
                 <div class="card-body">
-                    <neptune-map [mapHeight]="'400px'" [showLegend]="false" [boundingBox]="boundingBox" (onMapLoad)="handleMapReady($event)">
-                        @if (mapIsReady) {
-                            <regional-subbasins-layer [mode]="OverlayMode.ReferenceOnly" [map]="map" [layerControl]="layerControl" [sortOrder]="10"></regional-subbasins-layer>
-                            <load-generating-units-layer
-                                [mode]="OverlayMode.Single"
-                                [map]="map"
-                                [layerControl]="layerControl"
-                                [sortOrder]="30"
-                                [selectedID]="loadGeneratingUnit.LoadGeneratingUnitID">
-                            </load-generating-units-layer>
-                        }
-                    </neptune-map>
+                    @let layersOn = mapLayersOn();
+                    <neptune-maplibre-map #unitMap height="400px">
+                        <map-layer-panel mapTopRight [map]="unitMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+                    </neptune-maplibre-map>
+
+                    <!-- The layers draw on the map above; none renders anything here. A higher sortOrder is drawn on top. -->
+                    <map-layer
+                        #regionalSubbasinsLayer
+                        [map]="unitMap.map()"
+                        [layerKey]="MapLayerKey.RegionalSubbasins"
+                        styleVariant="regionalSubbasin"
+                        [visible]="layersOn.regionalSubbasins"
+                        [sortOrder]="10"></map-layer>
+                    <!-- The map opens on the county and moves to the unit when its shape arrives. -->
+                    <map-layer-features
+                        #unitLayer
+                        [map]="unitMap.map()"
+                        [layerKey]="MapLayerKey.LoadGeneratingUnits"
+                        [ids]="[loadGeneratingUnit.LoadGeneratingUnitID]"
+                        [styleLayers]="unitStyleLayers"
+                        [visible]="layersOn.unit"
+                        [fitBounds]="true"
+                        [sortOrder]="30"></map-layer-features>
                 </div>
             </div>
         </div>

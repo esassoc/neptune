@@ -1,176 +1,187 @@
-import { Component, EventEmitter, Input, OnDestroy, OnInit, Output, TemplateRef } from "@angular/core";
-import { CommonModule } from "@angular/common";
-import { FormControl, FormsModule, ReactiveFormsModule } from "@angular/forms";
+import { Component, computed, DestroyRef, effect, EventEmitter, inject, Input, OnInit, Output, signal, TemplateRef, viewChild } from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { NgTemplateOutlet } from "@angular/common";
+import { FormControl, ReactiveFormsModule } from "@angular/forms";
+import { Map as MapLibreMap, MapMouseEvent, Marker } from "maplibre-gl";
+import { merge } from "rxjs";
 import { FormFieldComponent, FormFieldType } from "src/app/shared/components/forms/form-field/form-field.component";
-import { NeptuneMapComponent, NeptuneMapInitEvent } from "src/app/shared/components/leaflet/neptune-map/neptune-map.component";
 import { IconComponent } from "src/app/shared/components/icon/icon.component";
-import * as L from "leaflet";
-import { merge, Subscription } from "rxjs";
+import { PickedPoint, readPickedPoint, roundCoordinate } from "src/app/shared/components/lat-lon-picker/lat-lon-picker-point";
+import { boundsOfBoundingBox, boundsOfPoints, MapBounds } from "src/app/shared/components/map/map-bounds";
+import { isMapUsable } from "src/app/shared/components/map/map-layer-order";
+import { createMapPinElement } from "src/app/shared/components/map/map-marker/map-marker.component";
+import { NeptuneMaplibreMapComponent, ORANGE_COUNTY_BOUNDS } from "src/app/shared/components/map/neptune-maplibre-map/neptune-maplibre-map.component";
 import { BoundingBoxDto } from "src/app/shared/generated/model/bounding-box-dto";
+import { GeolocationFailure, GeolocationService } from "src/app/shared/services/geolocation.service";
 
+/** Set on the map while a click places the point; scss/components/_maplibre.scss turns the pointer into a crosshair. */
+const PLACING_POINT_CLASS = "map-placing-point";
+
+/** How far around a point already chosen the map opens, in degrees: a few streets each way. */
+const CHOSEN_POINT_VIEW_MARGIN_DEGREES = 0.01;
+/** The zoom the map goes to for the user's own position, unless it is already closer. */
+const CURRENT_LOCATION_ZOOM = 14;
+
+const LOCATION_FAILURE_MESSAGES: Record<GeolocationFailure, string> = {
+    unsupported: "This browser can't give your location. Click the map or type the coordinates instead.",
+    denied: "Location access is blocked for this site. Allow it in the browser's site settings, or click the map instead.",
+    unavailable: "Your location couldn't be found. Try again, or click the map instead.",
+    timeout: "Finding your location took too long. Try again, or click the map instead.",
+};
+
+/**
+ * A latitude and a longitude field beside a MapLibre map: click the map, use the device's position, or
+ * type the numbers, and a pin shows the point the two fields hold.
+ *
+ * A caller adds its own layers beside this component, giving each the map from `map()`. Content marked
+ * `mapTopRight` goes over the map's top right corner (a layer panel).
+ */
 @Component({
     selector: "lat-lon-picker",
     standalone: true,
-    imports: [CommonModule, FormsModule, ReactiveFormsModule, FormFieldComponent, NeptuneMapComponent, IconComponent],
+    imports: [NgTemplateOutlet, ReactiveFormsModule, FormFieldComponent, NeptuneMaplibreMapComponent, IconComponent],
     templateUrl: "./lat-lon-picker.component.html",
     styleUrls: ["./lat-lon-picker.component.scss"],
 })
-export class LatLonPickerComponent implements OnInit, OnDestroy {
+export class LatLonPickerComponent implements OnInit {
+    private readonly geolocationService = inject(GeolocationService);
+    private readonly destroyRef = inject(DestroyRef);
+
     public FormFieldType = FormFieldType;
     @Input() latControl: FormControl;
     @Input() lonControl: FormControl;
     /** Optional template to render custom instructions or help UI. If not provided, projected content with attribute [lat-lon-instructions] will be rendered. */
     @Input() instructionsTemplate?: TemplateRef<any>;
-    /** Optional initial extent for the map. Read once when the map initializes. */
+    /** Optional initial extent for the map. Read once, when the picker is created. */
     @Input() boundingBox?: BoundingBoxDto;
     @Input() mapHeight: string = "400px";
 
     // emits when user selects a location (either from map or geolocation)
     @Output() locationSelected = new EventEmitter<{ lat: number; lon: number }>();
-    // emits once the underlying map is ready, so callers can add their own layers (projected as content)
-    @Output() mapLoad = new EventEmitter<NeptuneMapInitEvent>();
 
-    private map: L.Map | null = null;
-    private clickHandler: any;
-    private marker: L.Marker | null = null;
-    private controlValueSubscription: Subscription | null = null;
+    private readonly mapHost = viewChild(NeptuneMaplibreMapComponent);
+    /** The loaded map, for the caller's layer components. Null until its style has loaded. */
+    public readonly map = computed(() => this.mapHost()?.map() ?? null);
 
-    ngOnInit(): void {}
+    /** Where the map opens: on the point the fields already hold, else the caller's box, else the county. */
+    public initialBounds: MapBounds = ORANGE_COUNTY_BOUNDS;
+    /** The point the two fields hold, which is where the pin is. Null while they hold none. */
+    public readonly point = signal<PickedPoint | null>(null);
+    /** Why "Use Current Location" did nothing. */
+    public readonly locationMessage = signal<string | null>(null);
+    public readonly isLocating = signal(false);
 
-    onMapLoad(event: NeptuneMapInitEvent) {
-        this.map = event.map as L.Map;
-
-        // attach click handler
-        this.clickHandler = (e: any) => {
-            const lat = e.latlng?.lat ?? e.latitude ?? null;
-            const lon = e.latlng?.lng ?? e.longitude ?? null;
-            if (lat != null && lon != null) {
-                this.setLatLon(lat, lon);
+    constructor() {
+        // A click on the map places the point.
+        effect((onCleanup) => {
+            const map = this.map();
+            if (!map || !isMapUsable(map)) {
+                return;
             }
-        };
+            map.on("click", this.onMapClick);
+            map.getCanvasContainer().classList.add(PLACING_POINT_CLASS);
+            onCleanup(() => {
+                if (isMapUsable(map)) {
+                    map.off("click", this.onMapClick);
+                    map.getCanvasContainer().classList.remove(PLACING_POINT_CLASS);
+                }
+            });
+        });
 
-        if (this.map) {
-            this.map.on("click", this.clickHandler);
-
-            // if controls already have values, show marker
-            const latVal = this.latControl?.value;
-            const lonVal = this.lonControl?.value;
-            if (latVal != null && lonVal != null) {
-                this.updateMarker(latVal, lonVal);
-                try {
-                    this.map.setView([latVal, lonVal], 15);
-                } catch {}
+        // The pin follows the fields, however they were filled.
+        effect((onCleanup) => {
+            const map = this.map();
+            const point = this.point();
+            if (!map || !point || !isMapUsable(map)) {
+                return;
             }
-
-            // keep the marker in sync when coordinates are typed directly
-            if (this.latControl && this.lonControl) {
-                this.controlValueSubscription = merge(this.latControl.valueChanges, this.lonControl.valueChanges).subscribe(() => this.syncMarkerToControls());
-            }
-        }
-
-        this.mapLoad.emit(event);
+            const marker = new Marker({ element: createMapPinElement("blue", "Selected location"), anchor: "bottom" }).setLngLat([point.longitude, point.latitude]).addTo(map);
+            // The pin takes no clicks, so a click on or beside it still moves the point.
+            marker.getElement().style.pointerEvents = "none";
+            onCleanup(() => marker.remove());
+        });
     }
 
-    private syncMarkerToControls() {
-        const lat = this.latControl?.value;
-        const lon = this.lonControl?.value;
-        const isValidLat = lat != null && lat !== "" && Number.isFinite(+lat) && +lat >= -90 && +lat <= 90;
-        const isValidLon = lon != null && lon !== "" && Number.isFinite(+lon) && +lon >= -180 && +lon <= 180;
-        if (isValidLat && isValidLon) {
-            this.updateMarker(+lat, +lon);
-        } else {
-            this.removeMarker();
+    ngOnInit(): void {
+        const chosen = this.readControls();
+        this.point.set(chosen);
+        this.initialBounds = (chosen ? boundsOfPoints([chosen], CHOSEN_POINT_VIEW_MARGIN_DEGREES) : boundsOfBoundingBox(this.boundingBox)) ?? ORANGE_COUNTY_BOUNDS;
+
+        // Keep the pin in step when coordinates are typed directly, or the form is reset.
+        if (this.latControl && this.lonControl) {
+            merge(this.latControl.valueChanges, this.lonControl.valueChanges)
+                .pipe(takeUntilDestroyed(this.destroyRef))
+                .subscribe(() => this.point.set(this.readControls()));
         }
     }
 
-    useCurrentLocation() {
-        if (!navigator || !navigator.geolocation) {
+    private readControls(): PickedPoint | null {
+        return readPickedPoint(this.latControl?.value, this.lonControl?.value);
+    }
+
+    private readonly onMapClick = (event: MapMouseEvent): void => {
+        // While "View Drainage Areas" is on, a click starts a trace and must not move the point as well.
+        if (this.mapHost()?.isTracingDrainageArea()) {
             return;
         }
+        // A click on a pin or in a popup (a reference BMP, say) is for that pin, not a new position.
+        const target = event.originalEvent?.target as Element | null;
+        if (target && !target.classList?.contains("maplibregl-canvas")) {
+            return;
+        }
+        this.setLatLon(event.lngLat.lat, event.lngLat.lng);
+    };
 
-        navigator.geolocation.getCurrentPosition(
-            (pos) => {
-                const lat = pos.coords.latitude;
-                const lon = pos.coords.longitude;
-                this.setLatLon(lat, lon);
-
-                // center map if available
-                if (this.map) {
-                    this.map.setView([lat, lon], 15);
-                }
-            },
-            (err) => {
-                console.warn("Geolocation error", err);
-            },
-            { enableHighAccuracy: true }
-        );
+    public useCurrentLocation(): void {
+        this.locationMessage.set(null);
+        this.isLocating.set(true);
+        this.geolocationService
+            .getCurrentPosition()
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe({
+                next: (position) => {
+                    this.isLocating.set(false);
+                    this.setLatLon(position.latitude, position.longitude);
+                    const map = this.map();
+                    if (map && isMapUsable(map)) {
+                        this.goTo(map, position.latitude, position.longitude);
+                    }
+                },
+                error: (failure: GeolocationFailure) => {
+                    this.isLocating.set(false);
+                    this.locationMessage.set(LOCATION_FAILURE_MESSAGES[failure] ?? LOCATION_FAILURE_MESSAGES.unavailable);
+                },
+            });
     }
 
-    private setLatLon(lat: number, lon: number) {
-        //Round to 5 decimal places
-        lat = Math.round(lat * 100000) / 100000;
-        lon = Math.round(lon * 100000) / 100000;
+    private goTo(map: MapLibreMap, latitude: number, longitude: number): void {
+        map.jumpTo({ center: [longitude, latitude], zoom: Math.max(map.getZoom(), CURRENT_LOCATION_ZOOM) });
+    }
+
+    private setLatLon(lat: number, lon: number): void {
+        lat = roundCoordinate(lat);
+        lon = roundCoordinate(lon);
+        this.locationMessage.set(null);
 
         if (this.latControl) {
             this.latControl.setValue(lat);
-            try {
-                this.latControl.markAsDirty();
-                this.latControl.markAsTouched();
-            } catch {}
+            this.latControl.markAsDirty();
+            this.latControl.markAsTouched();
         }
         if (this.lonControl) {
             this.lonControl.setValue(lon);
-            try {
-                this.lonControl.markAsDirty();
-                this.lonControl.markAsTouched();
-            } catch {}
+            this.lonControl.markAsDirty();
+            this.lonControl.markAsTouched();
         }
+        // The fields' own change events have already moved the pin; this covers a picker given no controls.
+        this.point.set({ latitude: lat, longitude: lon });
         this.locationSelected.emit({ lat, lon });
-
-        // update marker on the map
-        this.updateMarker(lat, lon);
     }
 
-    private updateMarker(lat: number, lon: number) {
-        if (!this.map) return;
-        if (this.marker) {
-            this.marker.setLatLng([lat, lon]);
-        } else {
-            this.marker = L.marker([lat, lon], {
-                icon: L.icon({
-                    iconUrl: "assets/main/map-icons/marker-icon-blue.png",
-                    iconSize: [28, 40],
-                    iconAnchor: [14, 40],
-                    shadowUrl: "",
-                }),
-            });
-            this.marker.addTo(this.map);
-        }
-    }
-
-    public clearLocation() {
+    public clearLocation(): void {
+        this.locationMessage.set(null);
         if (this.latControl) this.latControl.reset();
         if (this.lonControl) this.lonControl.reset();
-
-        this.removeMarker();
-    }
-
-    private removeMarker() {
-        if (this.marker && this.map) {
-            try {
-                this.map.removeLayer(this.marker);
-            } catch {}
-            this.marker = null;
-        }
-    }
-
-    ngOnDestroy(): void {
-        this.controlValueSubscription?.unsubscribe();
-
-        if (this.map && this.clickHandler) {
-            this.map.off("click", this.clickHandler);
-        }
-
-        this.removeMarker();
+        this.point.set(null);
     }
 }

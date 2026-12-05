@@ -37,26 +37,51 @@
         </div>
     </div>
 
-    <hybrid-map-grid
-        [rowData]="filteredTreatmentBmps$ | async"
-        [columnDefs]="columnDefs"
-        downloadFileName="treatment-bmps"
-        entityIDField="TreatmentBMPID"
-        (onMapLoad)="handleMapReady($event)"
-        [selectedValue]="selectedTreatmentBMPID"
-        [selectionFromMap]="selectionFromMap"
-        (selectedValueChange)="onSelectedTreatmentBMPChangedFromGrid($event)"
-        [showGdbDownloadOption]="(currentPersonCanEdit$ | async) ?? false"
-        [isDownloadingGdb]="isDownloadingGdb()"
-        (gdbDownloadRequested)="downloadGdb()"
-        [boundingBox]="boundingBox$ | async">
-        <ng-container mapLayers>
-            @if (map) {
-                <regional-subbasins-layer [mode]="OverlayMode.ReferenceOnly" [map]="map" [layerControl]="layerControl" [sortOrder]="10"></regional-subbasins-layer>
-                <stormwater-network-layer [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="20"></stormwater-network-layer>
-                <jurisdictions-layer [mode]="OverlayMode.ReferenceOnly" [map]="map" [layerControl]="layerControl" [sortOrder]="30"></jurisdictions-layer>
-                <zoom-to-my-location-control [map]="map"></zoom-to-my-location-control>
-            }
-        </ng-container>
-    </hybrid-map-grid>
+    @if (mapBounds$ | async; as mapBounds) {
+        @let layersOn = mapLayersOn();
+        <map-grid
+            #grid
+            [rowData]="filteredTreatmentBmps$ | async"
+            [columnDefs]="columnDefs"
+            downloadFileName="treatment-bmps"
+            entityIDField="TreatmentBMPID"
+            [bounds]="mapBounds"
+            [showGdbDownloadOption]="(currentPersonCanEdit$ | async) ?? false"
+            [isDownloadingGdb]="isDownloadingGdb()"
+            (gdbDownloadRequested)="downloadGdb()">
+            <map-layer-panel mapTopRight [map]="grid.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+        </map-grid>
+
+        <!-- The layers draw on the grid's map; none renders anything here. A higher sortOrder is drawn on top. -->
+        <map-layer
+            #regionalSubbasinsLayer
+            [map]="grid.map()"
+            [layerKey]="MapLayerKey.RegionalSubbasins"
+            styleVariant="regionalSubbasin"
+            [visible]="layersOn.regionalSubbasins"
+            [sortOrder]="10"></map-layer>
+        <map-raster-layer [map]="grid.map()" [tiles]="stormwaterNetworkTiles" [tileSize]="stormwaterNetworkTileSize" [visible]="layersOn.stormwaterNetwork" [sortOrder]="20"></map-raster-layer>
+        <map-layer
+            #jurisdictionsLayer
+            [map]="grid.map()"
+            [layerKey]="MapLayerKey.Jurisdictions"
+            styleVariant="jurisdictionOrange"
+            [visible]="layersOn.jurisdictions"
+            [sortOrder]="30"></map-layer>
+        <!-- A BMP picked in the grid is gone to and its popup opened; one picked on the map is already in view. -->
+        <map-point-cluster-layer
+            [map]="grid.map()"
+            [data]="treatmentBMPPins$ | async"
+            pinColor="orange"
+            pluralNoun="BMPs"
+            [pinLabel]="pinLabel"
+            [popupContent]="popupContent"
+            idProperty="TreatmentBMPID"
+            [selectedID]="grid.selectedID()"
+            [goToSelected]="grid.selectedInGrid()"
+            [visible]="layersOn.treatmentBMPs"
+            [sortOrder]="40"
+            (pinClick)="grid.selectFromMap($event.id)"></map-point-cluster-layer>
+        <map-my-location [map]="grid.map()"></map-my-location>
+    }
 </div>

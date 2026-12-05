@@ -1,5 +1,4 @@
-import { Component, DestroyRef, inject, signal } from "@angular/core";
-import { escapeHtml } from "src/app/shared/helpers/html-escape";
+import { Component, computed, signal, viewChild } from "@angular/core";
 import { HttpClient } from "@angular/common/http";
 import { Router, RouterModule } from "@angular/router";
 import { DialogService } from "@ngneat/dialog";
@@ -11,11 +10,20 @@ import { Alert } from "src/app/shared/models/alert";
 import { AlertContext } from "src/app/shared/models/enums/alert-context.enum";
 import { PageHeaderComponent } from "src/app/shared/components/page-header/page-header.component";
 import { AlertDisplayComponent } from "src/app/shared/components/alert-display/alert-display.component";
-import { HybridMapGridComponent } from "src/app/shared/components/hybrid-map-grid/hybrid-map-grid.component";
-import "leaflet.markercluster";
-import * as L from "leaflet";
+import { boundsOfBoundingBox, MapBounds } from "src/app/shared/components/map/map-bounds";
+import { MapGridComponent } from "src/app/shared/components/map/map-grid/map-grid.component";
+import { MapLayerComponent } from "src/app/shared/components/map/map-layer/map-layer.component";
+import { MapLayerPanelChange, MapLayerPanelComponent, MapLayerPanelItem, panelItemForMapLayer } from "src/app/shared/components/map/map-layer-panel/map-layer-panel.component";
+import { MapMyLocationComponent } from "src/app/shared/components/map/map-my-location/map-my-location.component";
+import { MapPointClusterLayerComponent } from "src/app/shared/components/map/map-point-cluster-layer/map-point-cluster-layer.component";
+import { MapRasterLayerComponent } from "src/app/shared/components/map/map-raster-layer/map-raster-layer.component";
+import { OC_STORMWATER_NETWORK_LEGEND_IMAGE, OC_STORMWATER_NETWORK_TILE_SIZE, OC_STORMWATER_NETWORK_TILES } from "src/app/shared/components/map/map-raster-sources";
+import { treatmentBMPPinLabel, treatmentBMPPopupContent } from "src/app/shared/components/map/map-treatment-bmp-popup";
+import { ORANGE_COUNTY_BOUNDS } from "src/app/shared/components/map/neptune-maplibre-map/neptune-maplibre-map.component";
+import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
+import { treatmentBMPPins } from "src/app/pages/treatment-bmps/treatment-bmp-pins";
 import { ColDef } from "ag-grid-community";
-import { BehaviorSubject, combineLatest, map, Observable, shareReplay, tap } from "rxjs";
+import { BehaviorSubject, catchError, combineLatest, map, Observable, of, shareReplay, tap } from "rxjs";
 import { TreatmentBMPService } from "src/app/shared/generated/api/treatment-bmp.service";
 import { FieldVisitService } from "src/app/shared/generated/api/field-visit.service";
 import { UtilityFunctionsService } from "src/app/services/utility-functions.service";
@@ -24,7 +32,6 @@ import { AsyncPipe } from "@angular/common";
 import { FormsModule } from "@angular/forms";
 import { NgSelectModule } from "@ng-select/ng-select";
 import { LoadingDirective } from "src/app/shared/directives/loading.directive";
-import { BoundingBoxDto } from "src/app/shared/generated/model/bounding-box-dto";
 import { StormwaterJurisdictionService } from "src/app/shared/generated/api/stormwater-jurisdiction.service";
 import { NeptunePageTypeEnum } from "src/app/shared/generated/enum/neptune-page-type-enum";
 import { TreatmentBMPGridDto } from "src/app/shared/generated/model/treatment-bmp-grid-dto";
@@ -32,12 +39,6 @@ import {
     BeginFieldVisitModalComponent,
     BeginFieldVisitModalContext,
 } from "./treatment-bmp-detail/begin-field-visit-modal/begin-field-visit-modal.component";
-import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import { RegionalSubbasinsLayerComponent } from "src/app/shared/components/leaflet/layers/regional-subbasins-layer/regional-subbasins-layer.component";
-import { StormwaterNetworkLayerComponent } from "src/app/shared/components/leaflet/layers/stormwater-network-layer/stormwater-network-layer.component";
-import { JurisdictionsLayerComponent } from "src/app/shared/components/leaflet/layers/jurisdictions-layer/jurisdictions-layer.component";
-import { ZoomToMyLocationControlComponent } from "src/app/shared/components/leaflet/features/zoom-to-my-location-control/zoom-to-my-location-control.component";
-import { OverlayMode } from "src/app/shared/components/leaflet/layers/generic-wms-wfs-layer/overlay-mode.enum";
 
 interface FilterOption {
     ID: number;
@@ -50,42 +51,61 @@ interface FilterOption {
     imports: [
         PageHeaderComponent,
         AlertDisplayComponent,
-        HybridMapGridComponent,
+        MapGridComponent,
+        MapLayerComponent,
+        MapLayerPanelComponent,
+        MapMyLocationComponent,
+        MapPointClusterLayerComponent,
+        MapRasterLayerComponent,
         AsyncPipe,
         LoadingDirective,
         RouterModule,
         FormsModule,
         NgSelectModule,
-        RegionalSubbasinsLayerComponent,
-        StormwaterNetworkLayerComponent,
-        JurisdictionsLayerComponent,
-        ZoomToMyLocationControlComponent,
     ],
     templateUrl: "./treatment-bmps.component.html",
     styleUrl: "./treatment-bmps.component.scss",
 })
 export class TreatmentBmpsComponent {
-    private readonly destroyRef = inject(DestroyRef);
-
-    public map: any;
-    public layerControl: any;
-    private markerClusterLayer: any;
-    private markerMap: Map<number, any> = new Map();
-    private clusterLayerSubscribed = false;
+    public readonly MapLayerKey = MapLayerKey;
     public treatmentBmps$: Observable<TreatmentBMPGridDto[]>;
     public filteredTreatmentBmps$: Observable<TreatmentBMPGridDto[]>;
     public columnDefs: ColDef[];
     public isLoading = true;
-    public selectedTreatmentBMPID: number;
-    public selectionFromMap: boolean;
-    public boundingBox$: Observable<BoundingBoxDto>;
     public customRichTextTypeID = NeptunePageTypeEnum.TreatmentBMP;
+
+    // The map is drawn with MapLibre from layers the API serves (NPT-1165).
+    /** Where the map opens: the jurisdictions the user can see. */
+    public mapBounds$: Observable<MapBounds>;
+    /** The BMPs the filter bar leaves, as pins. The grid lists the same BMPs. */
+    public treatmentBMPPins$: Observable<GeoJSON.FeatureCollection>;
+    public readonly pinLabel = treatmentBMPPinLabel;
+    /** A BMP's page opens in this tab, as its name in the grid does. */
+    public readonly popupContent = (properties: Record<string, unknown>): HTMLElement => treatmentBMPPopupContent(properties, false);
+    public readonly stormwaterNetworkTiles = OC_STORMWATER_NETWORK_TILES;
+    public readonly stormwaterNetworkTileSize = OC_STORMWATER_NETWORK_TILE_SIZE;
+    /** The BMPs are on when the page opens; the reference layers are there to switch on. */
+    public readonly mapLayersOn = signal({ treatmentBMPs: true, regionalSubbasins: false, stormwaterNetwork: false, jurisdictions: false });
+    private readonly regionalSubbasinsLayer = viewChild<MapLayerComponent>("regionalSubbasinsLayer");
+    private readonly jurisdictionsLayer = viewChild<MapLayerComponent>("jurisdictionsLayer");
+    public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => {
+        const on = this.mapLayersOn();
+        return [
+            { key: "treatmentBMPs", title: "Treatment BMPs", visible: on.treatmentBMPs },
+            panelItemForMapLayer("regionalSubbasins", MapLayerKey.RegionalSubbasins, "regionalSubbasin", on.regionalSubbasins, this.regionalSubbasinsLayer()),
+            { key: "stormwaterNetwork", title: "Stormwater Network", visible: on.stormwaterNetwork, legendImageUrl: OC_STORMWATER_NETWORK_LEGEND_IMAGE },
+            panelItemForMapLayer("jurisdictions", MapLayerKey.Jurisdictions, "jurisdictionOrange", on.jurisdictions, this.jurisdictionsLayer()),
+        ];
+    });
+
+    public setMapLayerOn(change: MapLayerPanelChange): void {
+        this.mapLayersOn.update((on) => ({ ...on, [change.key]: change.visible }));
+    }
+
     // Gates the "+ Create New Treatment BMP" button — hidden from anonymous/unassigned (NPT-1094). Driven off
     // getCurrentUser() + async pipe so it reflects the resolved user even if Auth0 / people/me finishes after
     // first render (zoneless: a once-computed boolean could leave the button hidden for an editor until reload).
     public currentPersonCanEdit$: Observable<boolean>;
-
-    public OverlayMode = OverlayMode;
 
     // Find-a-BMP filter bar: empty selection = show all. Drives both the grid rowData and the map markers.
     public selectedTypeIDs: number[] = [];
@@ -237,7 +257,13 @@ export class TreatmentBmpsComponent {
             map((bmps) => this.distinctOptions(bmps, (b) => b.StormwaterJurisdictionID, (b) => b.StormwaterJurisdictionName))
         );
 
-        this.boundingBox$ = this.stormwaterJurisdictionService.getBoundingBoxStormwaterJurisdiction();
+        this.treatmentBMPPins$ = this.filteredTreatmentBmps$.pipe(map((bmps) => treatmentBMPPins(bmps)));
+
+        // The grid waits for this, so a failed read opens the map on the county and does not leave the page empty.
+        this.mapBounds$ = this.stormwaterJurisdictionService.getBoundingBoxStormwaterJurisdiction().pipe(
+            map((boundingBox) => boundsOfBoundingBox(boundingBox) ?? ORANGE_COUNTY_BOUNDS),
+            catchError(() => of(ORANGE_COUNTY_BOUNDS))
+        );
     }
 
     private distinctOptions(bmps: TreatmentBMPGridDto[], idSelector: (b: TreatmentBMPGridDto) => number, nameSelector: (b: TreatmentBMPGridDto) => string): FilterOption[] {
@@ -258,83 +284,6 @@ export class TreatmentBmpsComponent {
             typeIDs: [...(this.selectedTypeIDs ?? [])],
             jurisdictionIDs: [...(this.selectedJurisdictionIDs ?? [])],
         });
-    }
-
-    handleMapReady(event: any) {
-        this.map = event.map;
-        this.layerControl = event.layerControl;
-        this.addOrUpdateClusterLayer();
-    }
-
-    private addOrUpdateClusterLayer() {
-        if (!this.map || !this.filteredTreatmentBmps$ || this.clusterLayerSubscribed) return;
-        this.clusterLayerSubscribed = true;
-        this.filteredTreatmentBmps$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((bmps) => {
-            if (this.markerClusterLayer) {
-                this.map.removeLayer(this.markerClusterLayer);
-                this.layerControl.removeLayer(this.markerClusterLayer);
-            }
-            this.markerMap.clear();
-            this.markerClusterLayer = L.markerClusterGroup({
-                iconCreateFunction: function (cluster) {
-                    var childCount = cluster.getChildCount();
-                    return L.divIcon({
-                        html: "<div><span>" + childCount + "</span></div>",
-                        className: "treatment-bmp-cluster",
-                        iconSize: L.point(40, 40),
-                    });
-                },
-            });
-            bmps.forEach((bmp) => {
-                if (bmp.Latitude && bmp.Longitude) {
-                    const marker = L.marker([bmp.Latitude, bmp.Longitude], {
-                        icon: this.getMarkerIcon(bmp.TreatmentBMPID === this.selectedTreatmentBMPID),
-                    });
-                    // Leaflet popups are raw HTML; the BMP name and type are user-entered text.
-                    marker.bindPopup(`<b>Name:</b> ${escapeHtml(bmp.TreatmentBMPName ?? "")}<br><b>Type:</b> ${escapeHtml(bmp.TreatmentBMPTypeName ?? "")}`);
-                    marker.on("click", () => {
-                        this.selectionFromMap = true;
-                        this.selectedTreatmentBMPID = bmp.TreatmentBMPID;
-                        this.highlightAndZoomToMarker(bmp.TreatmentBMPID);
-                    });
-                    this.markerMap.set(bmp.TreatmentBMPID, marker);
-                    this.markerClusterLayer.addLayer(marker);
-                }
-            });
-            this.layerControl.addOverlay(this.markerClusterLayer, "Treatment BMPs");
-            this.map.addLayer(this.markerClusterLayer);
-        });
-    }
-
-    private getMarkerIcon(isSelected: boolean) {
-        return L.icon({
-            iconUrl: isSelected ? "assets/main/map-icons/marker-icon-blue.png" : "assets/main/map-icons/marker-icon-orange.png",
-            iconSize: [25, 41],
-            iconAnchor: [12, 41],
-            popupAnchor: [1, -34],
-            shadowUrl: "assets/main/map-icons/marker-shadow.png",
-            shadowSize: [41, 41],
-        });
-    }
-
-    private highlightAndZoomToMarker(treatmentBMPID: number) {
-        this.markerMap.forEach((marker, id) => {
-            marker.setIcon(this.getMarkerIcon(id === treatmentBMPID));
-        });
-        const marker = this.markerMap.get(treatmentBMPID);
-        if (marker) {
-            marker.openPopup();
-            // Zoom to max zoom level to ensure marker is not clustered
-            const maxZoom = this.map.getMaxZoom ? this.map.getMaxZoom() : 18;
-            this.map.setView(marker.getLatLng(), maxZoom, { animate: true });
-            // Optionally, spiderfy the cluster if needed
-            if (this.markerClusterLayer && this.markerClusterLayer.spiderfy) {
-                const cluster = this.markerClusterLayer.getVisibleParent(marker);
-                if (cluster && cluster.spiderfy) {
-                    cluster.spiderfy();
-                }
-            }
-        }
     }
 
     private openBeginFieldVisitModal(treatmentBMPID: number): void {
@@ -372,17 +321,5 @@ export class TreatmentBmpsComponent {
                 });
             }
         });
-    }
-
-    onSelectedTreatmentBMPChangedFromGrid(selectedTreatmentBMPID: number) {
-        if (this.selectedTreatmentBMPID === selectedTreatmentBMPID) return;
-        this.selectedTreatmentBMPID = selectedTreatmentBMPID;
-        this.selectionFromMap = false;
-        // Update all marker icons to reflect the new selection
-        this.markerMap.forEach((marker, id) => {
-            marker.setIcon(this.getMarkerIcon(id === selectedTreatmentBMPID));
-        });
-        this.highlightAndZoomToMarker(selectedTreatmentBMPID);
-        return this.selectedTreatmentBMPID;
     }
 }

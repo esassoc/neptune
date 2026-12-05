@@ -16,8 +16,9 @@
                     @if (item.legend?.length === 1) {
                         <span
                             class="legend-swatch"
-                            [class.legend-swatch--line]="!item.legend[0].fill"
+                            [class.legend-swatch--line]="!item.legend[0].fill && !item.legend[0].hatch"
                             [style.background-color]="item.legend[0].fill ?? 'transparent'"
+                            [style.background-image]="hatchSwatch(item.legend[0].hatch)"
                             [style.border-color]="item.legend[0].stroke ?? 'transparent'"></span>
                     }
                 </label>
@@ -35,8 +36,9 @@
                                 <li>
                                     <span
                                         class="legend-swatch"
-                                        [class.legend-swatch--line]="!row.fill"
+                                        [class.legend-swatch--line]="!row.fill && !row.hatch"
                                         [style.background-color]="row.fill ?? 'transparent'"
+                                        [style.background-image]="hatchSwatch(row.hatch)"
                                         [style.border-color]="row.stroke ?? 'transparent'"></span>
                                     {{ row.label }}
                                 </li>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { groupPinsByPosition, isSameCluster, PIN_INDEX_PROPERTY, withPinIndex } from "src/app/shared/components/map/map-pin-groups";
+import { findPinByID, groupPinsByPosition, isSameCluster, PIN_INDEX_PROPERTY, pinGroupHoldsID, pinGroupID, withPinIndex } from "src/app/shared/components/map/map-pin-groups";
 
 function point(name: string, longitude: number, latitude: number): GeoJSON.Feature {
     return { type: "Feature", geometry: { type: "Point", coordinates: [longitude, latitude] }, properties: { Name: name } };
@@ -49,5 +49,43 @@ describe("map pin groups", () => {
 
         expect(groupPinsByPosition(DATA, [0, 2])[0].key).toBe(both);
         expect(groupPinsByPosition(DATA, [0])[0].key).not.toBe(both);
+    });
+
+    it("finds a record's point by its id, whether the id is a number or text", () => {
+        const data: GeoJSON.FeatureCollection = {
+            type: "FeatureCollection",
+            features: [
+                { type: "Feature", geometry: { type: "Point", coordinates: [-117.8, 33.6] }, properties: { ID: 7 } },
+                { type: "Feature", geometry: { type: "Point", coordinates: [-117.7, 33.7] }, properties: { ID: 12 } },
+            ],
+        };
+
+        expect(findPinByID(data, "ID", 12)?.geometry.coordinates).toEqual([-117.7, 33.7]);
+        expect(findPinByID(data, "ID", "7")?.geometry.coordinates).toEqual([-117.8, 33.6]);
+        expect(findPinByID(data, "ID", 99)).toBeNull();
+        expect(findPinByID(data, "ID", null)).toBeNull();
+        expect(findPinByID(data, null, 12)).toBeNull();
+        expect(findPinByID(null, "ID", 12)).toBeNull();
+    });
+
+    it("says which pin holds a record, and which record a click on a pin picks", () => {
+        const data: GeoJSON.FeatureCollection = {
+            type: "FeatureCollection",
+            features: [
+                { type: "Feature", geometry: { type: "Point", coordinates: [-117.8, 33.6] }, properties: { Name: "no id" } },
+                { type: "Feature", geometry: { type: "Point", coordinates: [-117.8, 33.6] }, properties: { ID: 7 } },
+                { type: "Feature", geometry: { type: "Point", coordinates: [-117.8, 33.6] }, properties: { ID: 12 } },
+            ],
+        };
+        const group = groupPinsByPosition(data, [0, 1, 2])[0];
+
+        expect(pinGroupHoldsID(group, "ID", 12)).toBe(true);
+        expect(pinGroupHoldsID(group, "ID", "7")).toBe(true);
+        expect(pinGroupHoldsID(group, "ID", 99)).toBe(false);
+        expect(pinGroupHoldsID(group, "ID", null)).toBe(false);
+        // The first point with an id, not the first point.
+        expect(pinGroupID(group, "ID")).toBe(7);
+        expect(pinGroupID(group, null)).toBeNull();
+        expect(pinGroupID(group, "Missing")).toBeNull();
     });
 });

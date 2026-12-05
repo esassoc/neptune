@@ -35,20 +35,14 @@
 
     .right-col {
         min-height: 400px;
+        // A grid item is as wide as its content unless told otherwise, and a map has no width of its own.
+        min-width: 0;
+    }
 
-        // Cancel the 2rem bottom margin _maps.scss puts on every .map-wrapper,
-        // which is meant for standalone maps and creates dead space here where
-        // the map shares a grid row with the left column's buttons.
-        ::ng-deep .map-wrapper {
-            margin-bottom: 0;
-        }
-
-        // The map's own crosshair comes from neptune-map's cursorStyle input (an inline style);
-        // this extends it over vector overlays (e.g. a WQMP boundary). Marker icons keep their
-        // pointer so reference markers still read as clickable.
-        ::ng-deep .leaflet-container path.leaflet-interactive {
-            cursor: crosshair;
-        }
+    .location-message {
+        margin: 0;
+        color: $gray-700;
+        font-size: $type-size-200;
     }
 
     @media (max-width: 900px) {

@@ -2,25 +2,30 @@
 <app-alert-display></app-alert-display>
 <custom-rich-text [customRichTextTypeID]="customRichTextTypeID"></custom-rich-text>
 <div class="page-body">
-    @if (boundingBox$ | async; as boundingBox) {
-        <hybrid-map-grid
-            [rowData]="parcels$ | async"
-            [columnDefs]="columnDefs"
-            downloadFileName="parcels"
-            entityIDField="ParcelID"
-            (onMapLoad)="handleMapReady($event, boundingBox)"
-            [selectedValue]="selectedParcelID"
-            [selectionFromMap]="true"
-            (selectedValueChange)="onSelectedParcelIDChanged($event)"
-            [boundingBox]="boundingBox">
-            <parcels-layer
-                [map]="map"
-                [layerControl]="layerControl"
-                [mode]="OverlayMode.ReferenceWithInteractivity"
-                [selectedID]="selectedParcelID"
-                [fitBoundsOnSelect]="zoomOnNextSelection"
-                (selected)="onSelectedParcelIDChanged($event, true)">
-            </parcels-layer>
-        </hybrid-map-grid>
+    @if (mapBounds$ | async; as mapBounds) {
+        @let layersOn = mapLayersOn();
+        <map-grid #grid [rowData]="parcels$ | async" [columnDefs]="columnDefs" downloadFileName="parcels" entityIDField="ParcelID" [bounds]="mapBounds">
+            <map-layer-panel mapTopRight [map]="grid.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+            <map-zoom-hint mapOverlay [map]="grid.map()" [minZoom]="parcelsMinZoom()" message="Zoom in to see parcels" [active]="layersOn.parcels"></map-zoom-hint>
+        </map-grid>
+
+        <!-- The layers draw on the grid's map; none renders anything here. A higher sortOrder is drawn on top. -->
+        <map-layer
+            #parcelsLayer
+            [map]="grid.map()"
+            [layerKey]="MapLayerKey.Parcels"
+            styleVariant="parcel"
+            [interactive]="true"
+            [visible]="layersOn.parcels"
+            [sortOrder]="10"
+            (featureClick)="grid.selectFromMap($event.id)"></map-layer>
+        <!-- A parcel picked in the grid is zoomed to; one picked on the map is already in view. -->
+        <map-layer-features
+            [map]="grid.map()"
+            [layerKey]="MapLayerKey.Parcels"
+            [ids]="grid.selectedIDs()"
+            [styleLayers]="selectedStyleLayers"
+            [fitBounds]="grid.selectedInGrid()"
+            [sortOrder]="20"></map-layer-features>
     }
 </div>

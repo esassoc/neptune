@@ -1,4 +1,7 @@
 @if (webglAvailable()) {
+    @if (showLocationSearch()) {
+        <map-location-search class="map-search" [map]="map()"></map-location-search>
+    }
     <div #frame class="map-frame" [style.height]="height()">
         <div #container class="map-canvas"></div>
         <div class="map-top-right">
@@ -16,6 +19,9 @@
             </div>
             <!-- A page's own controls (the layer panel, say) stack under the basemap picker. -->
             <ng-content select="[mapTopRight]"></ng-content>
+            @if (showDrainageAreaTrace()) {
+                <map-drainage-area-trace [map]="map()"></map-drainage-area-trace>
+            }
         </div>
         <ng-content></ng-content>
     </div>

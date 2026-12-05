@@ -12,11 +12,16 @@ export function mapPinUrl(color: MapPinColor, doubleSize = false): string {
     return `assets/main/map-icons/marker-icon-${doubleSize ? "2x-" : ""}${color}.png`;
 }
 
+/** Point a pin's `<img>` at the artwork for a colour: how a pin already on the map changes colour. */
+export function setMapPinColor(image: HTMLImageElement, color: MapPinColor): void {
+    image.src = mapPinUrl(color);
+    image.srcset = `${mapPinUrl(color)} 1x, ${mapPinUrl(color, true)} 2x`;
+}
+
 /** An `<img>` of a pin, sized so its tip is the bottom centre. */
 export function createMapPinElement(color: MapPinColor, label: string): HTMLImageElement {
     const image = document.createElement("img");
-    image.src = mapPinUrl(color);
-    image.srcset = `${mapPinUrl(color)} 1x, ${mapPinUrl(color, true)} 2x`;
+    setMapPinColor(image, color);
     image.width = MAP_PIN_WIDTH;
     image.height = MAP_PIN_HEIGHT;
     image.alt = label;

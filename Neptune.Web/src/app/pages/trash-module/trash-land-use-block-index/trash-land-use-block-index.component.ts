@@ -1,4 +1,4 @@
-import { Component } from "@angular/core";
+import { Component, computed, signal, viewChild } from "@angular/core";
 import { PageHeaderComponent } from "../../../shared/components/page-header/page-header.component";
 import { AlertDisplayComponent } from "../../../shared/components/alert-display/alert-display.component";
 import { first, forkJoin, map, Observable, of, shareReplay, switchMap, tap } from "rxjs";
@@ -12,16 +12,15 @@ import { LoadingDirective } from "src/app/shared/directives/loading.directive";
 import { IconComponent } from "../../../shared/components/icon/icon.component";
 import { RouterLink } from "@angular/router";
 import { AuthenticationService } from "src/app/services/authentication.service";
-import { NeptuneMapInitEvent } from "src/app/shared/components/leaflet/neptune-map/neptune-map.component";
-import { HybridMapGridComponent } from "src/app/shared/components/hybrid-map-grid/hybrid-map-grid.component";
-import { Map, Control } from "leaflet";
-import { BoundingBoxDto } from "src/app/shared/generated/model/bounding-box-dto";
+import { boundsOfBoundingBox, MapBounds } from "src/app/shared/components/map/map-bounds";
+import { MapGridComponent } from "src/app/shared/components/map/map-grid/map-grid.component";
+import { MapLayerComponent } from "src/app/shared/components/map/map-layer/map-layer.component";
+import { MapLayerFeaturesComponent } from "src/app/shared/components/map/map-layer-features/map-layer-features.component";
+import { MapLayerPanelChange, MapLayerPanelComponent, MapLayerPanelItem, panelItemForMapLayer } from "src/app/shared/components/map/map-layer-panel/map-layer-panel.component";
+import { highlightStyleLayers, keepIDsFilter } from "src/app/shared/components/map/map-layer-styles";
+import { ORANGE_COUNTY_BOUNDS } from "src/app/shared/components/map/neptune-maplibre-map/neptune-maplibre-map.component";
+import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
 import { StormwaterJurisdictionService } from "src/app/shared/generated/api/stormwater-jurisdiction.service";
-import { SelectedLandUseBlockLayerComponent } from "src/app/shared/components/leaflet/layers/selected-land-use-block-layer/selected-land-use-block-layer.component";
-import { LandUseBlockLayerComponent } from "src/app/shared/components/leaflet/layers/land-use-block-layer/land-use-block-layer.component";
-import { DelineationsLayerComponent } from "src/app/shared/components/leaflet/layers/delineations-layer/delineations-layer.component";
-import { JurisdictionsLayerComponent } from "src/app/shared/components/leaflet/layers/jurisdictions-layer/jurisdictions-layer.component";
-import { WqmpsLayerComponent } from "src/app/shared/components/leaflet/layers/wqmps-layer/wqmps-layer.component";
 import { TrashLandUseBlockAttributesEditModalComponent } from "src/app/shared/components/trash-land-use-blocks/modals/trash-land-use-block-attributes-edit-modal/trash-land-use-block-attributes-edit-modal.component";
 import { DialogService } from "@ngneat/dialog";
 import { PriorityLandUseTypeEnum } from "src/app/shared/generated/enum/priority-land-use-type-enum";
@@ -29,7 +28,14 @@ import { PermitTypeEnum } from "src/app/shared/generated/enum/permit-type-enum";
 import { Alert } from "src/app/shared/models/alert";
 import { AlertContext } from "src/app/shared/models/enums/alert-context.enum";
 import { AlertService } from "src/app/shared/services/alert.service";
-import { OverlayMode } from "src/app/shared/components/leaflet/layers/generic-wms-wfs-layer/overlay-mode.enum";
+
+/** NPT-1135: what the map shows, matching the grid's server-side scope. */
+interface LandUseBlockMapScope {
+    /** undefined for Admin/SitkaAdmin (no filter), [] for Unassigned (nothing), else the caller's jurisdictions. */
+    jurisdictionIDs: number[] | undefined;
+    /** Where the map opens: the caller's jurisdictions, or the whole county. */
+    bounds: MapBounds;
+}
 
 @Component({
     selector: "trash-land-use-block-index",
@@ -39,38 +45,59 @@ import { OverlayMode } from "src/app/shared/components/leaflet/layers/generic-wm
         AsyncPipe,
         LoadingDirective,
         IconComponent,
-        HybridMapGridComponent,
-        SelectedLandUseBlockLayerComponent,
-        LandUseBlockLayerComponent,
-        JurisdictionsLayerComponent,
-        WqmpsLayerComponent,
-        DelineationsLayerComponent,
+        MapGridComponent,
+        MapLayerComponent,
+        MapLayerFeaturesComponent,
+        MapLayerPanelComponent,
         RouterLink,
     ],
     templateUrl: "./trash-land-use-block-index.component.html",
     styleUrl: "./trash-land-use-block-index.component.scss",
 })
 export class TrashLandUseBlockIndexComponent {
-    public OverlayMode = OverlayMode;
+    public readonly MapLayerKey = MapLayerKey;
     public landUseBlocks$: Observable<LandUseBlockGridDto[]>;
     public landUseBlockColumnDefs: ColDef[];
     public richTextID = NeptunePageTypeEnum.LandUseBlock;
     public isLoading: boolean = true;
-    public landUseBlockID: number;
-    /** Stable reference for the layer's [selectedLandUseBlockIDs] @Input. Built inline as
-     * `landUseBlockID ? [landUseBlockID] : []` would allocate a new array every change-detection
-     * pass and re-trigger ngOnChanges (and the layer's zoom-to-selection). */
-    public selectedLandUseBlockIDs: number[] = [];
-    public selectionFromMap: boolean;
 
-    public map: Map;
-    public layerControl: Control.Layers;
-    public bounds: any;
-    public mapIsReady: boolean = false;
-    /** NPT-1135: what the map shows, matching the grid's server-side scope. jurisdictionIDs is undefined for
-     * Admin/SitkaAdmin (no filter), [] for Unassigned (nothing), else the caller's jurisdictions. boundingBox is
-     * what the map opens on; null falls back to the default county view. */
-    public mapScope$: Observable<{ jurisdictionIDs: number[] | undefined; boundingBox: BoundingBoxDto | null }>;
+    public mapScope$: Observable<LandUseBlockMapScope>;
+
+    // The map is drawn with MapLibre from layers the API serves (NPT-1165).
+    /** The scope's jurisdictions, for the layer filters and the panel. */
+    private readonly mapJurisdictionIDs = signal<number[] | undefined>(undefined);
+    /** NPT-1135: with no jurisdictions (Unassigned) the map has no blocks or outlines to offer. */
+    public readonly mapShowsBlocks = computed(() => this.mapJurisdictionIDs()?.length !== 0);
+    /**
+     * The block and jurisdiction layers hold every jurisdiction's shapes; this keeps the ones in the grid's
+     * scope. Both layers name the jurisdiction the same way. A block the filter leaves out can't be clicked.
+     */
+    public readonly mapScopeFilter = computed(() => keepIDsFilter("StormwaterJurisdictionID", this.mapJurisdictionIDs()));
+    public readonly selectedStyleLayers = highlightStyleLayers();
+    /** The blocks and the jurisdiction outlines are on when the page opens; the others are there to switch on. */
+    public readonly mapLayersOn = signal({ landUseBlocks: true, jurisdictions: true, wqmps: false, delineations: false });
+    private readonly landUseBlocksLayer = viewChild<MapLayerComponent>("landUseBlocksLayer");
+    private readonly jurisdictionsLayer = viewChild<MapLayerComponent>("jurisdictionsLayer");
+    private readonly wqmpsLayer = viewChild<MapLayerComponent>("wqmpsLayer");
+    private readonly delineationsLayer = viewChild<MapLayerComponent>("delineationsLayer");
+    public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => {
+        const on = this.mapLayersOn();
+        const scoped = this.mapShowsBlocks()
+            ? [
+                  panelItemForMapLayer("landUseBlocks", MapLayerKey.LandUseBlocks, "landUseBlock", on.landUseBlocks, this.landUseBlocksLayer()),
+                  panelItemForMapLayer("jurisdictions", MapLayerKey.Jurisdictions, "jurisdictionOrange", on.jurisdictions, this.jurisdictionsLayer()),
+              ]
+            : [];
+        return [
+            ...scoped,
+            panelItemForMapLayer("wqmps", MapLayerKey.WaterQualityManagementPlans, "wqmp", on.wqmps, this.wqmpsLayer()),
+            panelItemForMapLayer("delineations", MapLayerKey.Delineations, "delineationVerified", on.delineations, this.delineationsLayer()),
+        ];
+    });
+
+    public setMapLayerOn(change: MapLayerPanelChange): void {
+        this.mapLayersOn.update((on) => ({ ...on, [change.key]: change.visible }));
+    }
 
     public priorityLandUseTypes = PriorityLandUseTypeEnum;
     public permitTypes = PermitTypeEnum;
@@ -97,23 +124,24 @@ export class TrashLandUseBlockIndexComponent {
         );
         // NPT-1135: built from the same non-null user, so a replayed null can't lock in an empty scope.
         this.mapScope$ = currentUser$.pipe(
-            switchMap((user) => {
+            switchMap((user): Observable<LandUseBlockMapScope> => {
                 if (this.authenticationService.isUserUnassigned(user)) {
-                    return of({ jurisdictionIDs: [] as number[], boundingBox: null });
+                    return of({ jurisdictionIDs: [], bounds: ORANGE_COUNTY_BOUNDS });
                 }
-                const boundingBox$ = this.stormwaterJurisdictionService.getBoundingBoxStormwaterJurisdiction();
+                const bounds$ = this.stormwaterJurisdictionService.getBoundingBoxStormwaterJurisdiction().pipe(map((boundingBox) => boundsOfBoundingBox(boundingBox) ?? ORANGE_COUNTY_BOUNDS));
                 if (this.authenticationService.isUserAnAdministrator(user)) {
-                    return boundingBox$.pipe(map((boundingBox) => ({ jurisdictionIDs: undefined, boundingBox })));
+                    return bounds$.pipe(map((bounds) => ({ jurisdictionIDs: undefined, bounds })));
                 }
                 // Same list the bounding-box endpoint uses, so the filter and the zoom agree. Not derived from the
                 // grid rows: an assigned jurisdiction with no blocks would drop out of those.
-                return forkJoin([this.stormwaterJurisdictionService.listViewableStormwaterJurisdiction(), boundingBox$]).pipe(
-                    map(([jurisdictions, boundingBox]) => ({
+                return forkJoin([this.stormwaterJurisdictionService.listViewableStormwaterJurisdiction(), bounds$]).pipe(
+                    map(([jurisdictions, bounds]) => ({
                         jurisdictionIDs: jurisdictions.map((x) => x.StormwaterJurisdictionID),
-                        boundingBox,
+                        bounds,
                     }))
                 );
             }),
+            tap((scope) => this.mapJurisdictionIDs.set(scope.jurisdictionIDs)),
             shareReplay(1)
         );
     }
@@ -160,40 +188,6 @@ export class TrashLandUseBlockIndexComponent {
 
     public currentUserHasJurisdictionEditPermission(): boolean {
         return this.authenticationService.doesCurrentUserHaveJurisdictionEditPermission();
-    }
-
-    public handleMapReady(event: NeptuneMapInitEvent, boundingBox: BoundingBoxDto | null) {
-        this.map = event.map;
-        this.layerControl = event.layerControl;
-        this.mapIsReady = true;
-        if (boundingBox && this.map) {
-            this.map.fitBounds([
-                [boundingBox.Bottom, boundingBox.Left],
-                [boundingBox.Top, boundingBox.Right],
-            ]);
-        }
-    }
-
-    public onSelectedLandUseBlockChangedFromGrid(selectedLandUseBlockID) {
-        if (this.landUseBlockID == selectedLandUseBlockID) return;
-
-        this.landUseBlockID = selectedLandUseBlockID;
-        this.selectedLandUseBlockIDs = selectedLandUseBlockID ? [selectedLandUseBlockID] : [];
-        this.selectionFromMap = false;
-        return this.landUseBlockID;
-    }
-
-    public onSelectedLandUseBlockChanged(selectedLandUseBlockID) {
-        if (this.landUseBlockID == selectedLandUseBlockID) return;
-
-        this.landUseBlockID = selectedLandUseBlockID;
-        this.selectedLandUseBlockIDs = selectedLandUseBlockID ? [selectedLandUseBlockID] : [];
-        this.selectionFromMap = true;
-        return this.landUseBlockID;
-    }
-
-    public handleLayerBoundsCalculated(bounds: any) {
-        this.bounds = bounds;
     }
 
     public updateAttributesModal(landUseBlockID: number, rowNode: RowNode) {
