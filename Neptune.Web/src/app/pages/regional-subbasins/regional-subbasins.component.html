@@ -1,27 +1,38 @@
 <page-header title="Regional Subbasins"></page-header>
 <app-alert-display></app-alert-display>
 <div class="page-body">
-    @if (boundingBox$ | async; as boundingBox) {
-    <hybrid-map-grid
-        [rowData]="regionalSubbasins$ | async"
-        [columnDefs]="columnDefs"
-        rowSelection="single"
-        downloadFileName="regional-subbasins"
-        entityIDField="RegionalSubbasinID"
-        (onMapLoad)="handleMapReady($event, boundingBox)"
-        [selectedValue]="selectedRegionalSubbasinID"
-        [selectionFromMap]="true"
-        (selectedValueChange)="onSelectedRegionalSubbasinIDChanged($event)">
-        @if (isSitkaAdmin) {
-            <button headerActions class="btn btn-primary btn-sm" (click)="refreshFromOCSurvey()">Refresh from OC Survey</button>
-        }
-        <regional-subbasins-layer
-            [map]="map"
-            [layerControl]="layerControl"
-            [mode]="OverlayMode.ReferenceWithInteractivity"
-            [selectedID]="selectedRegionalSubbasinID"
-            (selected)="onSelectedRegionalSubbasinIDChanged($event, true)">
-        </regional-subbasins-layer>
-    </hybrid-map-grid>
+    @if (mapBounds$ | async; as mapBounds) {
+        @let layersOn = mapLayersOn();
+        <map-grid #grid [rowData]="regionalSubbasins$ | async" [columnDefs]="columnDefs" downloadFileName="regional-subbasins" entityIDField="RegionalSubbasinID" [bounds]="mapBounds">
+            @if (isSitkaAdmin) {
+                <button headerActions class="btn btn-primary btn-sm" (click)="refreshFromOCSurvey()">Refresh from OC Survey</button>
+            }
+            <map-layer-panel mapTopRight [map]="grid.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+            <map-zoom-hint
+                mapOverlay
+                [map]="grid.map()"
+                [minZoom]="regionalSubbasinsMinZoom"
+                message="Zoom in to see regional subbasins"
+                [active]="layersOn.regionalSubbasins"></map-zoom-hint>
+        </map-grid>
+
+        <!-- The layers draw on the grid's map; none renders anything here. A higher sortOrder is drawn on top. -->
+        <map-layer
+            #regionalSubbasinsLayer
+            [map]="grid.map()"
+            [layerKey]="MapLayerKey.RegionalSubbasins"
+            styleVariant="regionalSubbasin"
+            [interactive]="true"
+            [visible]="layersOn.regionalSubbasins"
+            [sortOrder]="10"
+            (featureClick)="grid.selectFromMap($event.id)"></map-layer>
+        <!-- A subbasin picked in the grid is zoomed to; one picked on the map is already in view. -->
+        <map-layer-features
+            [map]="grid.map()"
+            [layerKey]="MapLayerKey.RegionalSubbasins"
+            [ids]="grid.selectedIDs()"
+            [styleLayers]="selectedStyleLayers"
+            [fitBounds]="grid.selectedInGrid()"
+            [sortOrder]="20"></map-layer-features>
     }
 </div>

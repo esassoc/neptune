@@ -66,3 +66,45 @@ export function groupPinsByPosition(data: GeoJSON.FeatureCollection, indices: It
         features: group.indices.map((index) => data.features[index] as GeoJSON.Feature<GeoJSON.Point>),
     }));
 }
+
+/** A point's id as text, so that 12 and "12" name the same record. Null when it has none. */
+function idOf(feature: GeoJSON.Feature | undefined, idProperty: string): string | null {
+    const value = feature?.properties?.[idProperty];
+    return value === null || value === undefined || value === "" ? null : String(value);
+}
+
+/**
+ * The point whose `idProperty` is `id`: the record picked in a grid, to find its pin. Null when the list has
+ * no such point, or the record has no position.
+ */
+export function findPinByID(data: GeoJSON.FeatureCollection | null, idProperty: string | null, id: number | string | null): GeoJSON.Feature<GeoJSON.Point> | null {
+    if (!data || !idProperty || id === null || id === "") {
+        return null;
+    }
+    const wanted = String(id);
+    const found = data.features.find((feature) => feature.geometry?.type === "Point" && idOf(feature, idProperty) === wanted);
+    return (found as GeoJSON.Feature<GeoJSON.Point> | undefined) ?? null;
+}
+
+/** Whether one of the points sharing a pin is the one with this id. */
+export function pinGroupHoldsID(group: PinGroup, idProperty: string | null, id: number | string | null): boolean {
+    if (!idProperty || id === null || id === "") {
+        return false;
+    }
+    const wanted = String(id);
+    return group.features.some((feature) => idOf(feature, idProperty) === wanted);
+}
+
+/** The id a click on a pin picks: the first of its points that has one. Null when none does. */
+export function pinGroupID(group: PinGroup, idProperty: string | null): number | string | null {
+    if (!idProperty) {
+        return null;
+    }
+    for (const feature of group.features) {
+        const value = feature.properties?.[idProperty];
+        if (idOf(feature, idProperty) !== null) {
+            return value as number | string;
+        }
+    }
+    return null;
+}

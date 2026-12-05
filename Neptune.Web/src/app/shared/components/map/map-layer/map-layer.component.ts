@@ -2,7 +2,8 @@ import { ChangeDetectionStrategy, Component, effect, inject, input, output, sign
 import type { FilterSpecification, LngLat, Map as MapLibreMap, MapMouseEvent, MapSourceDataEvent, PointLike, VectorTileSource } from "maplibre-gl";
 import { MapLayerManifestService } from "src/app/shared/components/map/map-layer-manifest.service";
 import { findLayerToInsertBelow, forgetStyleLayers, isMapUsable, rememberStyleLayers } from "src/app/shared/components/map/map-layer-order";
-import { combineFilters, getMapLayerStyle, MapLayerStyleDefinition, toLayerSpecifications } from "src/app/shared/components/map/map-layer-styles";
+import { combineFilters, getMapLayerStyle, MapLayerStyleDefinition, toLayerSpecifications, withClickTarget } from "src/app/shared/components/map/map-layer-styles";
+import { addStyleImages } from "src/app/shared/components/map/map-style-images";
 import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
 import { MapLayerManifestItemDto } from "src/app/shared/generated/model/map-layer-manifest-item-dto";
 import { RefreshPattern } from "src/app/shared/generated/model/refresh-pattern";
@@ -87,17 +88,18 @@ export class MapLayerComponent {
     private wasHidden = false;
 
     constructor() {
-        // Add the layer when the map arrives; rebuild it if the layer key or the style variant changes.
-        // The cleanup also runs when the component is destroyed.
+        // Add the layer when the map arrives; rebuild it if the layer key or the style variant changes, or
+        // it starts or stops taking clicks. The cleanup also runs when the component is destroyed.
         effect((onCleanup) => {
             const map = this.map();
             const layerKey = this.layerKey();
             const styleVariant = this.styleVariant();
+            const isInteractive = this.interactive();
             if (!map) {
                 return;
             }
             const subscription = this.manifestService.getLayer(layerKey).subscribe({
-                next: (manifestItem) => untracked(() => this.attach(map, layerKey, styleVariant, manifestItem)),
+                next: (manifestItem) => untracked(() => this.attach(map, layerKey, styleVariant, isInteractive, manifestItem)),
                 error: () => this.error.set(`The map layer list could not be loaded, so ${layerKey} is not shown.`),
             });
             onCleanup(() => {
@@ -241,20 +243,22 @@ export class MapLayerComponent {
         });
     }
 
-    private attach(map: MapLibreMap, layerKey: MapLayerKey, styleVariant: string, manifestItem: MapLayerManifestItemDto | null): void {
+    private attach(map: MapLibreMap, layerKey: MapLayerKey, styleVariant: string, isInteractive: boolean, manifestItem: MapLayerManifestItemDto | null): void {
         if (this.isAttached() || !isMapUsable(map)) {
             return;
         }
-        const definition = getMapLayerStyle(layerKey, styleVariant);
+        const style = getMapLayerStyle(layerKey, styleVariant);
         if (!manifestItem) {
             this.error.set(`The API does not serve a map layer called ${layerKey}.`);
             return;
         }
-        if (!definition) {
+        if (!style) {
             this.error.set(`The ${layerKey} map layer has no "${styleVariant}" style.`);
             return;
         }
         this.error.set(null);
+        // A layer that takes clicks must be clickable anywhere inside a shape, also when its style only outlines it.
+        const definition = isInteractive ? withClickTarget(style) : style;
 
         const sourceID = `map-layer-${layerKey}`;
         const useCounts = sourceUseCounts.get(map) ?? new Map<string, number>();
@@ -266,6 +270,8 @@ export class MapLayerComponent {
 
         const layers = toLayerSpecifications(definition, `${sourceID}-${styleVariant}-${this.instanceNumber}`, sourceID, manifestItem.SourceLayer, this.filter());
         const beforeID = findLayerToInsertBelow(map, this.sortOrder());
+        // Before the layers, not after: a tile built while a hatch is missing is drawn without it.
+        addStyleImages(map, layers);
         for (const layer of layers) {
             layer.layout = { ...layer.layout, visibility: this.visible() ? "visible" : "none" };
             map.addLayer(layer, beforeID);

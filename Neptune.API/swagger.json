@@ -18363,7 +18363,10 @@
           "Delineations",
           "RegionalSubbasins",
           "Jurisdictions",
-          "WaterQualityManagementPlans"
+          "WaterQualityManagementPlans",
+          "LoadGeneratingUnits",
+          "LandUseBlocks",
+          "OnlandVisualTrashAssessmentAreas"
         ],
         "type": "string"
       },

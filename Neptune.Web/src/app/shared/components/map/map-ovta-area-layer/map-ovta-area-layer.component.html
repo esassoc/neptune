@@ -1,0 +1,3 @@
+<!-- Nothing shows here: the layers draw on the MapLibre map they are given. -->
+<map-geojson-layer [map]="map()" [data]="area()" [styleLayers]="areaStyleLayers" [visible]="areaVisible()" [sortOrder]="sortOrder()"></map-geojson-layer>
+<map-geojson-layer [map]="map()" [data]="transect()" [styleLayers]="transectStyleLayers" [visible]="transectVisible()" [sortOrder]="sortOrder() + 1"></map-geojson-layer>

@@ -1,18 +1,22 @@
-import { Component } from "@angular/core";
+import { Component, computed, signal, viewChild } from "@angular/core";
 import { PageHeaderComponent } from "../../../../shared/components/page-header/page-header.component";
 import { AlertDisplayComponent } from "../../../../shared/components/alert-display/alert-display.component";
 import { ColDef } from "ag-grid-community";
-import { BehaviorSubject, Observable, switchMap, tap } from "rxjs";
+import { BehaviorSubject, map, Observable, switchMap, tap } from "rxjs";
+import { boundsOfBoundingBox, MapBounds } from "src/app/shared/components/map/map-bounds";
+import { MapGridComponent } from "src/app/shared/components/map/map-grid/map-grid.component";
+import { MapLayerComponent } from "src/app/shared/components/map/map-layer/map-layer.component";
+import { MapLayerFeaturesComponent } from "src/app/shared/components/map/map-layer-features/map-layer-features.component";
+import { MapLayerPanelChange, MapLayerPanelComponent, MapLayerPanelItem, panelItemForMapLayer } from "src/app/shared/components/map/map-layer-panel/map-layer-panel.component";
+import { highlightStyleLayers } from "src/app/shared/components/map/map-layer-styles";
+import { ORANGE_COUNTY_BOUNDS } from "src/app/shared/components/map/neptune-maplibre-map/neptune-maplibre-map.component";
+import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
 import { UtilityFunctionsService } from "src/app/services/utility-functions.service";
 import { OnlandVisualTrashAssessmentAreaService } from "src/app/shared/generated/api/onland-visual-trash-assessment-area.service";
 import { OnlandVisualTrashAssessmentAreaGridDto } from "src/app/shared/generated/model/onland-visual-trash-assessment-area-grid-dto";
 import { AsyncPipe } from "@angular/common";
 import { LoadingDirective } from "src/app/shared/directives/loading.directive";
 import { IconComponent } from "../../../../shared/components/icon/icon.component";
-import { HybridMapGridComponent } from "../../../../shared/components/hybrid-map-grid/hybrid-map-grid.component";
-import { NeptuneMapInitEvent } from "src/app/shared/components/leaflet/neptune-map/neptune-map.component";
-import { Map, Control } from "leaflet";
-import { SelectedOvtaAreaLayerComponent } from "src/app/shared/components/leaflet/layers/selected-ovta-area-layer/selected-ovta-area-layer.component";
 import { Router, RouterLink } from "@angular/router";
 import { ConfirmService } from "src/app/shared/services/confirm/confirm.service";
 import { OnlandVisualTrashAssessmentService } from "src/app/shared/generated/api/onland-visual-trash-assessment.service";
@@ -22,27 +26,44 @@ import { AlertContext } from "src/app/shared/models/enums/alert-context.enum";
 import { AlertService } from "src/app/shared/services/alert.service";
 import { AuthenticationService } from "src/app/services/authentication.service";
 import { StormwaterJurisdictionService } from "src/app/shared/generated/api/stormwater-jurisdiction.service";
-import { BoundingBoxDto } from "src/app/shared/generated/model/bounding-box-dto";
 import { escapeHtml } from "src/app/shared/helpers/html-escape";
 
 @Component({
     selector: "trash-ovta-area-index",
-    imports: [PageHeaderComponent, AlertDisplayComponent, AsyncPipe, LoadingDirective, IconComponent, HybridMapGridComponent, SelectedOvtaAreaLayerComponent, RouterLink],
+    imports: [
+        PageHeaderComponent,
+        AlertDisplayComponent,
+        AsyncPipe,
+        LoadingDirective,
+        IconComponent,
+        MapGridComponent,
+        MapLayerComponent,
+        MapLayerFeaturesComponent,
+        MapLayerPanelComponent,
+        RouterLink,
+    ],
     templateUrl: "./trash-ovta-area-index.component.html",
     styleUrl: "./trash-ovta-area-index.component.scss",
 })
 export class TrashOvtaAreaIndexComponent {
+    public readonly MapLayerKey = MapLayerKey;
     public onlandVisualTrashAssessmentAreas$: Observable<OnlandVisualTrashAssessmentAreaGridDto[]>;
     public ovtaAreaColumnDefs: ColDef[];
     public isLoading: boolean = true;
-    public ovtaAreaID: number;
-    public selectionFromMap: boolean;
+    /** Where the map opens: the jurisdictions the user can see. */
+    public mapBounds$: Observable<MapBounds>;
 
-    public map: Map;
-    public layerControl: Control.Layers;
-    public bounds: any;
-    public mapIsReady: boolean = false;
-    public boundingBox$: Observable<BoundingBoxDto>;
+    // The map is drawn with MapLibre from layers the API serves (NPT-1165).
+    public readonly selectedStyleLayers = highlightStyleLayers();
+    public readonly mapLayersOn = signal({ ovtaAreas: true });
+    private readonly ovtaAreasLayer = viewChild<MapLayerComponent>("ovtaAreasLayer");
+    public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => [
+        panelItemForMapLayer("ovtaAreas", MapLayerKey.OnlandVisualTrashAssessmentAreas, "ovtaScore", this.mapLayersOn().ovtaAreas, this.ovtaAreasLayer()),
+    ]);
+
+    public setMapLayerOn(change: MapLayerPanelChange): void {
+        this.mapLayersOn.update((on) => ({ ...on, [change.key]: change.visible }));
+    }
 
     private refreshGridTrigger$ = new BehaviorSubject<void>(null);
 
@@ -116,33 +137,7 @@ export class TrashOvtaAreaIndexComponent {
             switchMap(() => this.onlandVisualTrashAssessmentAreaService.listOnlandVisualTrashAssessmentArea()),
             tap(() => (this.isLoading = false))
         );
-        this.boundingBox$ = this.stormwaterJurisdictionService.getBoundingBoxStormwaterJurisdiction();
-    }
-
-    public handleMapReady(event: NeptuneMapInitEvent) {
-        this.map = event.map;
-        this.layerControl = event.layerControl;
-        this.mapIsReady = true;
-    }
-
-    public onSelectedOVTAAreaChangedFromGrid(selectedOVTAAreaID) {
-        if (this.ovtaAreaID == selectedOVTAAreaID) return;
-
-        this.ovtaAreaID = selectedOVTAAreaID;
-        this.selectionFromMap = false;
-        return this.ovtaAreaID;
-    }
-
-    public onSelectedOVTAAreaChanged(selectedOVTAAreaID) {
-        if (this.ovtaAreaID == selectedOVTAAreaID) return;
-
-        this.ovtaAreaID = selectedOVTAAreaID;
-        this.selectionFromMap = true;
-        return this.ovtaAreaID;
-    }
-
-    public handleLayerBoundsCalculated(bounds: any) {
-        this.bounds = bounds;
+        this.mapBounds$ = this.stormwaterJurisdictionService.getBoundingBoxStormwaterJurisdiction().pipe(map((boundingBox) => boundsOfBoundingBox(boundingBox) ?? ORANGE_COUNTY_BOUNDS));
     }
 
     public addNewOVTA(onlandVisualTrashAssessmentAreaID: number, onlandVisualTrashAssessmentAreaName: string, stormwaterJurisdictionID: number) {

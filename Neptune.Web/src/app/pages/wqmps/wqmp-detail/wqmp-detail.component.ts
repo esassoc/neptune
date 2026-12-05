@@ -1,4 +1,4 @@
-import { Component, inject, Input, OnInit, OnChanges, signal, SimpleChanges, ViewContainerRef } from "@angular/core";
+import { Component, computed, inject, Input, OnInit, OnChanges, signal, SimpleChanges, viewChild, ViewContainerRef } from "@angular/core";
 import { HttpErrorResponse } from "@angular/common/http";
 import { Router, RouterLink } from "@angular/router";
 import { DatePipe, AsyncPipe, CommonModule } from "@angular/common";
@@ -6,12 +6,17 @@ import { BehaviorSubject, Observable, of } from "rxjs";
 import { finalize, map, shareReplay, switchMap, tap } from "rxjs/operators";
 import { DialogService } from "@ngneat/dialog";
 import { ColDef } from "ag-grid-community";
-import * as L from "leaflet";
+import type { FilterSpecification } from "maplibre-gl";
 import { PageHeaderComponent } from "src/app/shared/components/page-header/page-header.component";
 import { AlertDisplayComponent } from "src/app/shared/components/alert-display/alert-display.component";
-import { NeptuneMapComponent } from "src/app/shared/components/leaflet/neptune-map/neptune-map.component";
-import { WqmpsLayerComponent } from "src/app/shared/components/leaflet/layers/wqmps-layer/wqmps-layer.component";
-import { OverlayMode } from "src/app/shared/components/leaflet/layers/generic-wms-wfs-layer/overlay-mode.enum";
+import { MapLayerComponent } from "src/app/shared/components/map/map-layer/map-layer.component";
+import { MapLayerFeaturesComponent } from "src/app/shared/components/map/map-layer-features/map-layer-features.component";
+import { MapLayerPanelChange, MapLayerPanelComponent, MapLayerPanelItem, panelItemForMapLayer } from "src/app/shared/components/map/map-layer-panel/map-layer-panel.component";
+import { outlineStyleLayers, withOpacity } from "src/app/shared/components/map/map-layer-styles";
+import { MAP_PIN_HEIGHT } from "src/app/shared/components/map/map-marker/map-marker.component";
+import { MapPointClusterLayerComponent } from "src/app/shared/components/map/map-point-cluster-layer/map-point-cluster-layer.component";
+import { treatmentBMPPinLabel, treatmentBMPPopupContent } from "src/app/shared/components/map/map-treatment-bmp-popup";
+import { NeptuneMaplibreMapComponent, ORANGE_COUNTY_BOUNDS } from "src/app/shared/components/map/neptune-maplibre-map/neptune-maplibre-map.component";
 import { NeptuneGridComponent } from "src/app/shared/components/neptune-grid/neptune-grid.component";
 import { FieldDefinitionComponent } from "src/app/shared/components/field-definition/field-definition.component";
 import { ModeledBmpPerformanceComponent } from "src/app/shared/components/modeled-bmp-performance/modeled-bmp-performance.component";
@@ -24,7 +29,6 @@ import { AlertService } from "src/app/shared/services/alert.service";
 import { ConfirmService } from "src/app/shared/services/confirm/confirm.service";
 import { Alert } from "src/app/shared/models/alert";
 import { AlertContext } from "src/app/shared/models/enums/alert-context.enum";
-import { MarkerHelper } from "src/app/shared/helpers/marker-helper";
 import { escapeHtml } from "src/app/shared/helpers/html-escape";
 import { fileResourceUrl } from "src/app/shared/helpers/file-resource-url";
 import { WaterQualityManagementPlanService } from "src/app/shared/generated/api/water-quality-management-plan.service";
@@ -37,6 +41,7 @@ import { ProjectLoadReducingResultDto } from "src/app/shared/generated/model/pro
 import { TreatmentBMPHRUCharacteristicsSummarySimpleDto } from "src/app/shared/generated/model/treatment-bmphru-characteristics-summary-simple-dto";
 import { PersonDto } from "src/app/shared/generated/model/person-dto";
 import { BoundingBoxDto } from "src/app/shared/generated/model/bounding-box-dto";
+import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
 import { TrashCaptureStatusTypeEnum } from "src/app/shared/generated/enum/trash-capture-status-type-enum";
 import { WaterQualityManagementPlanStatusEnum } from "src/app/shared/generated/enum/water-quality-management-plan-status-enum";
 import {
@@ -57,9 +62,11 @@ import {
     CreateInventoriedBMPModalContext,
 } from "src/app/pages/wqmps/wqmp-detail/create-inventoried-bmp-modal/create-inventoried-bmp-modal.component";
 import { WqmpDocumentModalComponent, WqmpDocumentModalContext } from "src/app/pages/wqmps/wqmp-detail/wqmp-document-modal/wqmp-document-modal.component";
+import { buildWqmpMapView, WQMP_BOUNDARY_COLOR, WQMP_BOUNDARY_FILL_OPACITY, WqmpMapView } from "src/app/pages/wqmps/wqmp-detail/wqmp-map-view";
 import { GroupByPipe } from "src/app/shared/pipes/group-by.pipe";
 import { SumPipe } from "src/app/shared/pipes/sum.pipe";
-import { environment } from "src/environments/environment";
+
+type WqmpMapLayer = "boundary" | "delineations" | "treatmentBMPs";
 
 @Component({
     selector: "wqmp-detail",
@@ -74,8 +81,11 @@ import { environment } from "src/environments/environment";
         PageHeaderComponent,
         AlertDisplayComponent,
         FieldDefinitionComponent,
-        NeptuneMapComponent,
-        WqmpsLayerComponent,
+        NeptuneMaplibreMapComponent,
+        MapLayerComponent,
+        MapLayerFeaturesComponent,
+        MapPointClusterLayerComponent,
+        MapLayerPanelComponent,
         NeptuneGridComponent,
         ModeledBmpPerformanceComponent,
         LandUseTableComponent,
@@ -86,7 +96,7 @@ import { environment } from "src/environments/environment";
 export class WqmpDetailComponent implements OnInit, OnChanges {
     @Input() waterQualityManagementPlanID!: number;
 
-    public OverlayMode = OverlayMode;
+    public readonly MapLayerKey = MapLayerKey;
     public TrashCaptureStatusTypeEnum = TrashCaptureStatusTypeEnum;
     public WaterQualityManagementPlanModelingApproachEnum = WaterQualityManagementPlanModelingApproachEnum;
     public WaterQualityManagementPlanStatusEnum = WaterQualityManagementPlanStatusEnum;
@@ -117,14 +127,50 @@ export class WqmpDetailComponent implements OnInit, OnChanges {
     hruCharacteristicsSummaries: TreatmentBMPHRUCharacteristicsSummarySimpleDto[] = [];
     hasHRUData = false;
 
-    // Map state
-    map: L.Map;
-    layerControl: L.Control.Layers;
-    mapIsReady = false;
-    boundingBox: BoundingBoxDto;
-    private treatmentBMPsLayer: L.FeatureGroup;
-    private delineationsLayer: L.TileLayer;
-    private pendingWqmpForMap: WaterQualityManagementPlanDto;
+    // Locations card. The map is drawn with MapLibre from layers the API serves (NPT-1165).
+    /** Where the map opens and which BMPs it shows. Null until the WQMP has loaded. */
+    public readonly mapView = signal<WqmpMapView | null>(null);
+    private readonly boundaryLayer = viewChild<MapLayerFeaturesComponent>("boundaryLayer");
+    public readonly countyBounds = ORANGE_COUNTY_BOUNDS;
+    /** Extra room at the top, so a BMP's pin isn't cut off when the map opens on the BMPs alone. */
+    public readonly mapBoundsPadding = { top: 20 + MAP_PIN_HEIGHT, bottom: 20, left: 20, right: 20 };
+    public readonly boundaryStyleLayers = outlineStyleLayers(WQMP_BOUNDARY_COLOR, 2, WQMP_BOUNDARY_FILL_OPACITY);
+    public readonly treatmentBMPPinLabel = treatmentBMPPinLabel;
+    /** A BMP of this WQMP opens in this tab: it is one step from this page, and Back returns here. */
+    public readonly treatmentBMPPopupContent = (properties: Record<string, unknown>): HTMLElement => treatmentBMPPopupContent(properties, false);
+    /** Everything is on when the page opens, as on the map this one replaces. */
+    public readonly mapLayersOn = signal<Record<WqmpMapLayer, boolean>>({ boundary: true, delineations: true, treatmentBMPs: true });
+    /** The delineations layer holds every delineation; this keeps the ones that belong to this WQMP's BMPs. */
+    public readonly delineationsFilter = computed<FilterSpecification | null>(() => {
+        const treatmentBMPIDs = this.mapView()?.treatmentBMPIDs ?? [];
+        return treatmentBMPIDs.length > 0 ? (["in", ["get", "TreatmentBMPID"], ["literal", treatmentBMPIDs]] as unknown as FilterSpecification) : null;
+    });
+    private readonly delineationsLayer = viewChild<MapLayerComponent>("delineationsLayer");
+    public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => {
+        const on = this.mapLayersOn();
+        const view = this.mapView();
+        const items: MapLayerPanelItem[] = [];
+        if (view?.hasBoundary) {
+            items.push({
+                key: "boundary",
+                title: "WQMP Boundary",
+                visible: on.boundary,
+                legend: [{ label: "WQMP Boundary", fill: withOpacity(WQMP_BOUNDARY_COLOR, WQMP_BOUNDARY_FILL_OPACITY), stroke: WQMP_BOUNDARY_COLOR }],
+                error: this.boundaryLayer()?.error() ? "The WQMP boundary could not be loaded." : null,
+            });
+        }
+        if (view?.treatmentBMPIDs.length) {
+            items.push(panelItemForMapLayer("delineations", MapLayerKey.Delineations, "delineation", on.delineations, this.delineationsLayer()));
+        }
+        if (view?.treatmentBMPs) {
+            items.push({ key: "treatmentBMPs", title: "Treatment BMPs", visible: on.treatmentBMPs });
+        }
+        return items;
+    });
+
+    public setMapLayerOn(change: MapLayerPanelChange): void {
+        this.mapLayersOn.update((on) => ({ ...on, [change.key]: change.visible }));
+    }
 
     // Permissions — read live from AuthenticationService each CD pass via getters/methods so
     // the template re-evaluates after the auth service finishes loading the current user.
@@ -200,22 +246,13 @@ export class WqmpDetailComponent implements OnInit, OnChanges {
     }
 
     private loadData(): void {
-        this.boundingBox = undefined;
         // wqmp$ is initialized once; subsequent loadData() calls just push reload$ to
         // refetch through the stable observable.
         if (!this.wqmp$) {
             this.wqmp$ = this.reload$.pipe(
                 switchMap(() => this.wqmpService.getWaterQualityManagementPlan(this.waterQualityManagementPlanID)),
                 tap((wqmp) => {
-                    const boundingBox = this.parseBoundaryBoundingBox(wqmp);
-                    if (boundingBox) {
-                        this.boundingBox = boundingBox;
-                    }
-                    if (this.map) {
-                        this.addTreatmentBMPsLayer(wqmp);
-                    } else {
-                        this.pendingWqmpForMap = wqmp;
-                    }
+                    this.mapView.set(buildWqmpMapView(wqmp));
                 }),
                 shareReplay(1)
             );
@@ -288,66 +325,6 @@ export class WqmpDetailComponent implements OnInit, OnChanges {
                 }));
             })
         );
-    }
-
-    private addTreatmentBMPsLayer(wqmp: WaterQualityManagementPlanDto): void {
-        // Clear previous layers
-        if (this.treatmentBMPsLayer) {
-            this.map.removeLayer(this.treatmentBMPsLayer);
-            this.layerControl.removeLayer(this.treatmentBMPsLayer);
-        }
-        if (this.delineationsLayer) {
-            this.map.removeLayer(this.delineationsLayer);
-            this.layerControl.removeLayer(this.delineationsLayer);
-        }
-
-        if (wqmp.TreatmentBMPs?.length) {
-            const bmpIds = wqmp.TreatmentBMPs.map((b) => b.TreatmentBMPID);
-
-            // Delineations WMS layer filtered to this WQMP's BMPs
-            this.delineationsLayer = L.tileLayer.wms(environment.geoserverMapServiceUrl + "/wms?", {
-                layers: "OCStormwater:Delineations",
-                transparent: true,
-                format: "image/png",
-                tiled: true,
-                cql_filter: `TreatmentBMPID IN (${bmpIds.join(",")})`,
-                maxZoom: 22,
-            } as any);
-            this.delineationsLayer.addTo(this.map);
-            this.layerControl.addOverlay(this.delineationsLayer, "Delineations");
-
-            // Treatment BMP markers from DTO data
-            this.treatmentBMPsLayer = L.featureGroup();
-            for (const bmp of wqmp.TreatmentBMPs) {
-                if (bmp.Latitude != null && bmp.Longitude != null) {
-                    const marker = L.marker([bmp.Latitude, bmp.Longitude], {
-                        icon: MarkerHelper.inventoriedTreatmentBMPMarker,
-                    });
-                    const popupContainer = document.createElement("div");
-                    const nameLabel = document.createElement("b");
-                    nameLabel.textContent = "Name: ";
-                    const nameLink = document.createElement("a");
-                    nameLink.href = `/treatment-bmps/${bmp.TreatmentBMPID}`;
-                    nameLink.textContent = bmp.TreatmentBMPName;
-                    popupContainer.appendChild(nameLabel);
-                    popupContainer.appendChild(nameLink);
-                    popupContainer.appendChild(document.createElement("br"));
-                    const typeLabel = document.createElement("b");
-                    typeLabel.textContent = "Type: ";
-                    popupContainer.appendChild(typeLabel);
-                    popupContainer.appendChild(document.createTextNode(bmp.TreatmentBMPTypeName ?? ""));
-                    marker.bindPopup(popupContainer);
-                    marker.addTo(this.treatmentBMPsLayer);
-                }
-            }
-            this.treatmentBMPsLayer.addTo(this.map);
-            this.layerControl.addOverlay(this.treatmentBMPsLayer, "Treatment BMPs");
-
-            // If no WQMP boundary, zoom to fit the BMP markers
-            if (!this.boundingBox && this.treatmentBMPsLayer.getBounds()?.isValid()) {
-                this.map.fitBounds(this.treatmentBMPsLayer.getBounds());
-            }
-        }
     }
 
     private initColumnDefs(): void {
@@ -430,16 +407,6 @@ export class WqmpDetailComponent implements OnInit, OnChanges {
 
     getModelingApproachDisplayName(id: number): string {
         return WaterQualityManagementPlanModelingApproaches.find((x) => x.Value === id)?.DisplayName ?? "";
-    }
-
-    handleMapReady(event: any): void {
-        this.map = event.map;
-        this.layerControl = event.layerControl;
-        this.mapIsReady = true;
-        if (this.pendingWqmpForMap) {
-            this.addTreatmentBMPsLayer(this.pendingWqmpForMap);
-            this.pendingWqmpForMap = null;
-        }
     }
 
     async confirmPromote(wqmp: WaterQualityManagementPlanDto): Promise<void> {
@@ -546,7 +513,6 @@ export class WqmpDetailComponent implements OnInit, OnChanges {
                 wqmpName: wqmp.WaterQualityManagementPlanName,
                 stormwaterJurisdictionID: wqmp.StormwaterJurisdictionID,
                 stormwaterJurisdictionName: wqmp.StormwaterJurisdictionOrganizationName,
-                // parsed from the wqmp passed in, not this.boundingBox, which loadData() clears while a reload is in flight
                 boundingBox: this.parseBoundaryBoundingBox(wqmp),
                 existingTreatmentBMPs: wqmp.TreatmentBMPs ?? [],
             } as CreateInventoriedBMPModalContext,

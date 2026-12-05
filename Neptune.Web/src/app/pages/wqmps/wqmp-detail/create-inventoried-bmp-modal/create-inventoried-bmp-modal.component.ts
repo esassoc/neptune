@@ -1,17 +1,19 @@
-import { Component, DestroyRef, inject, OnDestroy, OnInit } from "@angular/core";
+import { Component, computed, DestroyRef, inject, OnInit, signal, viewChild } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { AsyncPipe } from "@angular/common";
 import { FormGroup, ReactiveFormsModule } from "@angular/forms";
 import { DialogRef } from "@ngneat/dialog";
 import { map, Observable, of, startWith } from "rxjs";
-import * as L from "leaflet";
+import { treatmentBMPPoints, WQMP_BOUNDARY_COLOR, WQMP_BOUNDARY_FILL_OPACITY } from "src/app/pages/wqmps/wqmp-detail/wqmp-map-view";
 import { AlertDisplayComponent } from "src/app/shared/components/alert-display/alert-display.component";
 import { FormFieldComponent, FormFieldType, SelectDropdownOption } from "src/app/shared/components/forms/form-field/form-field.component";
 import { LatLonPickerComponent } from "src/app/shared/components/lat-lon-picker/lat-lon-picker.component";
-import { NeptuneMapInitEvent } from "src/app/shared/components/leaflet/neptune-map/neptune-map.component";
-import { WqmpsLayerComponent } from "src/app/shared/components/leaflet/layers/wqmps-layer/wqmps-layer.component";
-import { TreatmentBMPReferenceLayerComponent } from "src/app/shared/components/leaflet/layers/treatment-bmp-reference-layer/treatment-bmp-reference-layer.component";
-import { OverlayMode } from "src/app/shared/components/leaflet/layers/generic-wms-wfs-layer/overlay-mode.enum";
+import { MapLayerFeaturesComponent } from "src/app/shared/components/map/map-layer-features/map-layer-features.component";
+import { MapLayerPanelChange, MapLayerPanelComponent, MapLayerPanelItem } from "src/app/shared/components/map/map-layer-panel/map-layer-panel.component";
+import { outlineStyleLayers, withOpacity } from "src/app/shared/components/map/map-layer-styles";
+import { MapPointClusterLayerComponent } from "src/app/shared/components/map/map-point-cluster-layer/map-point-cluster-layer.component";
+import { treatmentBMPPinLabel, treatmentBMPPopupContent } from "src/app/shared/components/map/map-treatment-bmp-popup";
+import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
 import { TreatmentBMPService } from "src/app/shared/generated/api/treatment-bmp.service";
 import { TreatmentBMPTypeService } from "src/app/shared/generated/api/treatment-bmp-type.service";
 import { StormwaterJurisdictionService } from "src/app/shared/generated/api/stormwater-jurisdiction.service";
@@ -25,11 +27,20 @@ import { validateFormOrAlert } from "src/app/shared/helpers/form-validation-help
 
 @Component({
     selector: "create-inventoried-bmp-modal",
-    imports: [AlertDisplayComponent, ReactiveFormsModule, FormFieldComponent, AsyncPipe, LatLonPickerComponent, WqmpsLayerComponent, TreatmentBMPReferenceLayerComponent],
+    imports: [
+        AlertDisplayComponent,
+        ReactiveFormsModule,
+        FormFieldComponent,
+        AsyncPipe,
+        LatLonPickerComponent,
+        MapLayerFeaturesComponent,
+        MapLayerPanelComponent,
+        MapPointClusterLayerComponent,
+    ],
     templateUrl: "./create-inventoried-bmp-modal.component.html",
     styleUrls: ["./create-inventoried-bmp-modal.component.scss"],
 })
-export class CreateInventoriedBMPModalComponent implements OnInit, OnDestroy {
+export class CreateInventoriedBMPModalComponent implements OnInit {
     public ref: DialogRef<CreateInventoriedBMPModalContext, boolean> = inject(DialogRef);
     private treatmentBMPService = inject(TreatmentBMPService);
     private treatmentBMPTypeService = inject(TreatmentBMPTypeService);
@@ -38,22 +49,47 @@ export class CreateInventoriedBMPModalComponent implements OnInit, OnDestroy {
     private destroyRef = inject(DestroyRef);
 
     public FormFieldType = FormFieldType;
-    public OverlayMode = OverlayMode;
+    public readonly MapLayerKey = MapLayerKey;
 
     public treatmentBMPTypeSelectOptions$: Observable<SelectDropdownOption[]>;
     public sizingBasisTypeSelectOptions: SelectDropdownOption[] = SizingBasisTypesAsSelectDropdownOptions;
     public trashCaptureStatusTypeSelectOptions: SelectDropdownOption[] = TrashCaptureStatusTypesAsSelectDropdownOptions;
     public showTrashCaptureEffectivenessField$: Observable<boolean>;
 
-    // The WQMP boundary's extent when it has one, otherwise the jurisdiction's. neptune-map only reads
-    // its bounding box at init, so the picker isn't rendered until this resolves.
+    // The WQMP boundary's extent when it has one, otherwise the jurisdiction's. The picker reads its
+    // bounding box once, when it is created, so it isn't rendered until this resolves.
     public boundingBox$: Observable<BoundingBoxDto>;
-    public existingBMPsWithCoordinates: TreatmentBMPMinimalDto[] = [];
 
-    public map: L.Map;
-    public layerControl: any;
-    public mapIsReady: boolean = false;
-    private mapResizeTimeout: ReturnType<typeof setTimeout>;
+    // The picker's map is drawn with MapLibre from layers the API serves (NPT-1165).
+    /** The BMPs already on this WQMP that have a location, as pins to place the new one against. */
+    public existingBMPs: GeoJSON.FeatureCollection<GeoJSON.Point> | null = null;
+    public readonly boundaryStyleLayers = outlineStyleLayers(WQMP_BOUNDARY_COLOR, 2, WQMP_BOUNDARY_FILL_OPACITY);
+    public readonly treatmentBMPPinLabel = treatmentBMPPinLabel;
+    /** A BMP's page opens in a new tab, so the half-filled form stays open here. */
+    public readonly treatmentBMPPopupContent = (properties: Record<string, unknown>): HTMLElement => treatmentBMPPopupContent(properties);
+    public readonly mapLayersOn = signal({ boundary: true, existingBMPs: true });
+    private readonly boundaryLayer = viewChild<MapLayerFeaturesComponent>("boundaryLayer");
+    public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => {
+        const on = this.mapLayersOn();
+        const items: MapLayerPanelItem[] = [];
+        if (this.ref.data.boundingBox) {
+            items.push({
+                key: "boundary",
+                title: "WQMP Boundary",
+                visible: on.boundary,
+                legend: [{ label: "WQMP Boundary", fill: withOpacity(WQMP_BOUNDARY_COLOR, WQMP_BOUNDARY_FILL_OPACITY), stroke: WQMP_BOUNDARY_COLOR }],
+                error: this.boundaryLayer()?.error() ? "The WQMP boundary could not be loaded." : null,
+            });
+        }
+        if (this.existingBMPs) {
+            items.push({ key: "existingBMPs", title: "Existing BMPs on this WQMP", visible: on.existingBMPs });
+        }
+        return items;
+    });
+
+    public setMapLayerOn(change: MapLayerPanelChange): void {
+        this.mapLayersOn.update((on) => ({ ...on, [change.key]: change.visible }));
+    }
 
     public isLoadingSubmit: boolean = false;
 
@@ -99,26 +135,7 @@ export class CreateInventoriedBMPModalComponent implements OnInit, OnDestroy {
             ? of(data.boundingBox)
             : this.stormwaterJurisdictionService.getBoundingBoxByJurisdictionIDStormwaterJurisdiction(data.stormwaterJurisdictionID);
 
-        this.existingBMPsWithCoordinates = (data.existingTreatmentBMPs ?? []).filter((bmp) => bmp.Latitude != null && bmp.Longitude != null);
-    }
-
-    public handleMapLoad(event: NeptuneMapInitEvent, boundingBox: BoundingBoxDto): void {
-        this.map = event.map;
-        this.layerControl = event.layerControl;
-        this.mapIsReady = true;
-
-        // The dialog's open animation leaves Leaflet measuring a container that is still resizing,
-        // so re-measure and re-fit once it has settled. Cancelled in ngOnDestroy in case the modal
-        // closes first and the map is torn down.
-        this.mapResizeTimeout = setTimeout(() => {
-            this.map.invalidateSize(true);
-            if (boundingBox) {
-                this.map.fitBounds([
-                    [boundingBox.Bottom, boundingBox.Left],
-                    [boundingBox.Top, boundingBox.Right],
-                ]);
-            }
-        }, 300);
+        this.existingBMPs = treatmentBMPPoints(data.existingTreatmentBMPs);
     }
 
     public save(): void {
@@ -138,10 +155,6 @@ export class CreateInventoriedBMPModalComponent implements OnInit, OnDestroy {
 
     public cancel(): void {
         this.ref.close(null);
-    }
-
-    ngOnDestroy(): void {
-        clearTimeout(this.mapResizeTimeout);
     }
 }
 

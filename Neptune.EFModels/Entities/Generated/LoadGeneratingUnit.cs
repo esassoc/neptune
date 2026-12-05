@@ -36,6 +36,20 @@ public partial class LoadGeneratingUnit
     [Column(TypeName = "geometry")]
     public Geometry? LoadGeneratingUnitGeometry4326 { get; set; }
 
+    public double? MapShapeArea { get; set; }
+
+    public double? MapShapeMinX { get; set; }
+
+    public double? MapShapeMinY { get; set; }
+
+    public double? MapShapeMaxX { get; set; }
+
+    public double? MapShapeMaxY { get; set; }
+
+    public double? MapShapeCornerX { get; set; }
+
+    public double? MapShapeCornerY { get; set; }
+
     [ForeignKey("DelineationID")]
     [InverseProperty("LoadGeneratingUnits")]
     public virtual Delineation? Delineation { get; set; }

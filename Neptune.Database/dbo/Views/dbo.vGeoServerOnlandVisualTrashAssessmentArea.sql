@@ -5,6 +5,8 @@ create view dbo.vGeoServerOnlandVisualTrashAssessmentArea as
 		area.StormwaterJurisdictionID,
         o.OrganizationName as StormwaterJurisdictionName,
 		area.OnlandVisualTrashAssessmentAreaGeometry4326 as OnlandVisualTrashAssessmentAreaGeometry,
+		-- NPT-1165: the shape's stored area, bounding box and first corner, for zoomed-out map tiles.
+		area.MapShapeArea, area.MapShapeMinX, area.MapShapeMinY, area.MapShapeMaxX, area.MapShapeMaxY, area.MapShapeCornerX, area.MapShapeCornerY,
 		-- NPT-1126: one row per area. Score is the area's most recently completed OVTA (baseline or progress),
 		-- so existing consumers that read Score keep working; BaselineScore/ProgressScore are the area's
 		-- calculated scores, used by the ovta_baseline_score / ovta_progress_score styles.

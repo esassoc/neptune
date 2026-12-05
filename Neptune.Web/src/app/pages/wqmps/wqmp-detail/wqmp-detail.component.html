@@ -197,15 +197,43 @@
                     }
                 </div>
                 <div class="card-body">
-                    <neptune-map [mapHeight]="'500px'" [showLegend]="false" [boundingBox]="boundingBox" (onMapLoad)="handleMapReady($event)">
-                        @if (mapIsReady) {
-                            <wqmps-layer
-                                [mode]="OverlayMode.Single"
-                                [selectedID]="waterQualityManagementPlanID"
-                                [map]="map"
-                                [layerControl]="layerControl"></wqmps-layer>
+                    @if (mapView(); as view) {
+                        @let layersOn = mapLayersOn();
+                        <neptune-maplibre-map #wqmpMap height="500px" [bounds]="view.bounds ?? countyBounds" [boundsPadding]="mapBoundsPadding">
+                            <map-layer-panel mapTopRight [map]="wqmpMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+                        </neptune-maplibre-map>
+
+                        <!-- The layers draw on the map above; none renders anything here. A higher sortOrder is drawn on top. -->
+                        @if (view.hasBoundary) {
+                            <map-layer-features
+                                #boundaryLayer
+                                [map]="wqmpMap.map()"
+                                [layerKey]="MapLayerKey.WaterQualityManagementPlans"
+                                [ids]="[wqmp.WaterQualityManagementPlanID]"
+                                [styleLayers]="boundaryStyleLayers"
+                                [visible]="layersOn.boundary"
+                                [sortOrder]="10"></map-layer-features>
                         }
-                    </neptune-map>
+                        @if (delineationsFilter(); as filter) {
+                            <map-layer
+                                #delineationsLayer
+                                [map]="wqmpMap.map()"
+                                [layerKey]="MapLayerKey.Delineations"
+                                styleVariant="delineation"
+                                [filter]="filter"
+                                [visible]="layersOn.delineations"
+                                [sortOrder]="20"></map-layer>
+                        }
+                        <map-point-cluster-layer
+                            [map]="wqmpMap.map()"
+                            [data]="view.treatmentBMPs"
+                            pinColor="orange"
+                            pluralNoun="BMPs"
+                            [pinLabel]="treatmentBMPPinLabel"
+                            [popupContent]="treatmentBMPPopupContent"
+                            [visible]="layersOn.treatmentBMPs"
+                            [sortOrder]="30"></map-point-cluster-layer>
+                    }
                     <dl class="kv mt-3">
                         <dt>Calculated Acreage of Assigned Boundary</dt>
                         <dd>{{ wqmp.CalculatedWQMPAcreage ?? "" }}</dd>

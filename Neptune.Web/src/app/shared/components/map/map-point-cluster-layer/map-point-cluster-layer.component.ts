@@ -1,8 +1,18 @@
-import { ChangeDetectionStrategy, Component, effect, input, signal, untracked } from "@angular/core";
+import { ChangeDetectionStrategy, Component, effect, input, output, signal, untracked } from "@angular/core";
 import { GeoJSONSource, Map as MapLibreMap, MapSourceDataEvent, Marker, Popup } from "maplibre-gl";
 import { findLayerToInsertBelow, forgetStyleLayers, isMapUsable, rememberStyleLayers } from "src/app/shared/components/map/map-layer-order";
-import { createMapPinElement, MAP_PIN_HEIGHT, MapPinColor, togglePopupFromKeyboard } from "src/app/shared/components/map/map-marker/map-marker.component";
-import { ClusterSighting, groupPinsByPosition, isSameCluster, PIN_INDEX_PROPERTY, PinGroup, withPinIndex } from "src/app/shared/components/map/map-pin-groups";
+import { createMapPinElement, MAP_PIN_HEIGHT, MapPinColor, setMapPinColor, togglePopupFromKeyboard } from "src/app/shared/components/map/map-marker/map-marker.component";
+import {
+    ClusterSighting,
+    findPinByID,
+    groupPinsByPosition,
+    isSameCluster,
+    PIN_INDEX_PROPERTY,
+    PinGroup,
+    pinGroupHoldsID,
+    pinGroupID,
+    withPinIndex,
+} from "src/app/shared/components/map/map-pin-groups";
 import { popupForPins } from "src/app/shared/components/map/map-pin-popup";
 
 const EMPTY_FEATURE_COLLECTION: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
@@ -11,13 +21,32 @@ const EMPTY_FEATURE_COLLECTION: GeoJSON.FeatureCollection = { type: "FeatureColl
 const CLUSTER_RADIUS_PIXELS = 60;
 /** Past this zoom every point is drawn on its own. */
 const CLUSTER_MAX_ZOOM = 16;
+/** The zoom the map goes to for one chosen point: the first at which it is sure to have a pin of its own. */
+const SINGLE_PIN_ZOOM = CLUSTER_MAX_ZOOM + 1;
 
 let nextInstanceNumber = 1;
+
+/** A click on a pin whose points have ids (`idProperty`). */
+export interface MapPinClick {
+    id: number | string;
+    properties: Record<string, unknown>;
+}
+
+/** A pin on the map, with what is needed to recolour it and to open its popup. */
+interface ShownPin {
+    marker: Marker;
+    group: PinGroup;
+    image: HTMLImageElement;
+}
 
 /**
  * Many points on a MapLibre map, drawn as pins, with nearby pins gathered into a numbered cluster while
  * zoomed out. Clicking a cluster zooms in to open it; clicking a pin shows `popupContent` for that point,
  * and for any other points at the same spot.
+ *
+ * With `idProperty` the points are records one of which can be the selected one: its pin is drawn in
+ * `selectedPinColor`, a click on a pin emits `pinClick`, and with `goToSelected` the map goes to the
+ * selected record's pin and opens its popup (a record picked in a grid beside the map).
  *
  * Pins and clusters are both HTML over the map, not part of the map's drawing, so each one can be reached
  * and opened from the keyboard and is announced by a screen reader. Their look is in
@@ -47,6 +76,24 @@ export class MapPointClusterLayerComponent {
     public readonly visible = input(true);
     /** Draw order among the layer components on the same map: a higher number is drawn above a lower one. */
     public readonly sortOrder = input(0);
+    /**
+     * Gather nearby pins into numbered clusters while zoomed out. False draws every point as a pin at every
+     * zoom: right for a handful of points the page is about, each of which the user came to see.
+     */
+    public readonly cluster = input(true);
+    /** The property that holds a point's id. Null when the points are not records to pick between. */
+    public readonly idProperty = input<string | null>(null);
+    /** The id of the selected record; its pin is drawn in `selectedPinColor`. */
+    public readonly selectedID = input<number | string | null>(null);
+    public readonly selectedPinColor = input<MapPinColor>("blue");
+    /**
+     * Go to the selected record's pin, and open its popup, each time the selection changes. True for a
+     * record picked somewhere else (a grid row); false for one picked on the map, which is already in view.
+     */
+    public readonly goToSelected = input(false);
+
+    /** A pin was clicked, or opened from the keyboard, and it is not the selected record's. */
+    public readonly pinClick = output<MapPinClick>();
 
     private readonly instanceNumber = nextInstanceNumber++;
     private readonly sourceID = `map-point-cluster-${this.instanceNumber}`;
@@ -59,12 +106,18 @@ export class MapPointClusterLayerComponent {
     private readonly isAttached = signal(false);
     private attachedMap: MapLibreMap | null = null;
     private clusterMarkers = new Map<number, { marker: Marker; sighting: ClusterSighting }>();
-    private pinMarkers = new Map<string, Marker>();
+    private pinMarkers = new Map<string, ShownPin>();
     private updateQueued = false;
+    /** The record the map last went to, so the same selection seen again doesn't move the map again. */
+    private wentToID: number | string | null = null;
+    /** The record whose popup opens as soon as its pin is on the map: the map may still be loading it. */
+    private popupOwedToID: number | string | null = null;
 
     constructor() {
         effect((onCleanup) => {
             const map = this.map();
+            // The map's source is built as clustered or not, so a change here builds it again.
+            this.cluster();
             if (!map) {
                 return;
             }
@@ -103,6 +156,93 @@ export class MapPointClusterLayerComponent {
                 });
             }
         });
+
+        // The selection: recolour the pins already on the map (rebuilding them would close an open popup),
+        // and go to the selected record when asked to.
+        effect(() => {
+            const selectedID = this.selectedID();
+            const goToSelected = this.goToSelected();
+            this.idProperty();
+            this.selectedPinColor();
+            if (!this.isAttached()) {
+                return;
+            }
+            untracked(() => {
+                for (const shown of this.pinMarkers.values()) {
+                    this.paintPin(shown);
+                }
+                if (goToSelected && selectedID !== null && selectedID !== this.wentToID) {
+                    this.goTo(selectedID);
+                } else if (!goToSelected || selectedID === null) {
+                    this.popupOwedToID = null;
+                }
+                this.wentToID = goToSelected ? selectedID : null;
+            });
+        });
+    }
+
+    /** A pin is in the selected colour, and above its neighbours, while one of its points is the selected record. */
+    private paintPin(shown: ShownPin): void {
+        const isSelected = pinGroupHoldsID(shown.group, this.idProperty(), this.selectedID());
+        setMapPinColor(shown.image, isSelected ? this.selectedPinColor() : this.pinColor());
+        shown.marker.getElement().style.zIndex = isSelected ? "1" : "";
+    }
+
+    /** Put the record's point in the middle of the map, close enough that it has a pin of its own. */
+    private goTo(id: number | string): void {
+        const map = this.attachedMap;
+        const point = findPinByID(this.data(), this.idProperty(), id);
+        if (!map || !isMapUsable(map) || !point) {
+            // A record with no position, or one the page's list leaves out, has no pin to go to.
+            this.popupOwedToID = null;
+            return;
+        }
+        for (const shown of this.pinMarkers.values()) {
+            const popup = shown.marker.getPopup();
+            if (popup?.isOpen() && !pinGroupHoldsID(shown.group, this.idProperty(), id)) {
+                popup.remove();
+            }
+        }
+        this.popupOwedToID = id;
+        const [longitude, latitude] = point.geometry.coordinates;
+        map.jumpTo({ center: [longitude, latitude], zoom: Math.max(map.getZoom(), SINGLE_PIN_ZOOM) });
+        this.updateMarkers();
+    }
+
+    /** Open the popup owed to a record, once its pin is on the map. */
+    private openOwedPopup(): void {
+        const id = this.popupOwedToID;
+        if (id === null) {
+            return;
+        }
+        for (const shown of this.pinMarkers.values()) {
+            if (!pinGroupHoldsID(shown.group, this.idProperty(), id)) {
+                continue;
+            }
+            this.popupOwedToID = null;
+            const popup = shown.marker.getPopup();
+            if (popup && !popup.isOpen()) {
+                // The record was picked somewhere else on the page, and the keyboard focus stays there.
+                const focusAfterOpen = popup.options.focusAfterOpen;
+                popup.options.focusAfterOpen = false;
+                shown.marker.togglePopup();
+                popup.options.focusAfterOpen = focusAfterOpen;
+            }
+            return;
+        }
+    }
+
+    /** A click on a pin picks its record, unless that record is the selected one already. */
+    private pick(group: PinGroup): void {
+        const idProperty = this.idProperty();
+        if (!idProperty || pinGroupHoldsID(group, idProperty, this.selectedID())) {
+            return;
+        }
+        const id = pinGroupID(group, idProperty);
+        const picked = group.features.find((feature) => feature.properties?.[idProperty] === id);
+        if (id !== null && picked) {
+            this.pinClick.emit({ id, properties: (picked.properties ?? {}) as Record<string, unknown> });
+        }
     }
 
     private source(): GeoJSONSource | undefined {
@@ -118,9 +258,7 @@ export class MapPointClusterLayerComponent {
         map.addSource(this.sourceID, {
             type: "geojson",
             data: data ? withPinIndex(data) : EMPTY_FEATURE_COLLECTION,
-            cluster: true,
-            clusterRadius: CLUSTER_RADIUS_PIXELS,
-            clusterMaxZoom: CLUSTER_MAX_ZOOM,
+            ...(this.cluster() ? { cluster: true, clusterRadius: CLUSTER_RADIUS_PIXELS, clusterMaxZoom: CLUSTER_MAX_ZOOM } : {}),
         });
         map.addLayer(
             {
@@ -265,17 +403,21 @@ export class MapPointClusterLayerComponent {
             .filter((index): index is number => index != null);
         const current = new Map(groupPinsByPosition(data, indices).map((group) => [group.key, group] as const));
 
-        for (const [key, marker] of this.pinMarkers) {
+        for (const [key, shown] of this.pinMarkers) {
             if (!current.has(key)) {
-                marker.remove();
+                shown.marker.remove();
                 this.pinMarkers.delete(key);
             }
         }
         for (const [key, group] of current) {
             if (!this.pinMarkers.has(key)) {
-                this.pinMarkers.set(key, this.createPinMarker(group).addTo(map));
+                const shown = this.createPin(group);
+                shown.marker.addTo(map);
+                this.paintPin(shown);
+                this.pinMarkers.set(key, shown);
             }
         }
+        this.openOwedPopup();
     }
 
     /**
@@ -284,12 +426,16 @@ export class MapPointClusterLayerComponent {
      * opens it on Enter or Space when the pin has the keyboard focus. It is not a `<button>` element,
      * because a button also turns a key into a click, which would open the popup and close it again.
      */
-    private createPinMarker(group: PinGroup): Marker {
+    private createPin(group: PinGroup): ShownPin {
         const buildContent = this.popupContent();
         const label = this.describe(group);
         const image = createMapPinElement(this.pinColor(), buildContent ? "" : label);
         if (!buildContent) {
-            return new Marker({ element: image, anchor: "bottom" }).setLngLat(group.coordinates);
+            if (this.idProperty()) {
+                image.style.cursor = "pointer";
+            }
+            image.addEventListener("click", () => this.pick(group));
+            return { marker: new Marker({ element: image, anchor: "bottom" }).setLngLat(group.coordinates), group, image };
         }
 
         const button = document.createElement("div");
@@ -297,6 +443,13 @@ export class MapPointClusterLayerComponent {
         button.setAttribute("role", "button");
         button.setAttribute("aria-label", label);
         button.appendChild(image);
+        // Opening a pin, with the mouse or from the keyboard, also picks its record.
+        button.addEventListener("click", () => this.pick(group));
+        button.addEventListener("keydown", (event) => {
+            if (event.key === "Enter" || event.key === " ") {
+                this.pick(group);
+            }
+        });
 
         const popup = new Popup({ offset: [0, -MAP_PIN_HEIGHT + 6] }).setDOMContent(popupForPins(group.features, buildContent));
         // Opening the popup moves the focus into it; Escape closes it from there.
@@ -316,7 +469,7 @@ export class MapPointClusterLayerComponent {
         });
         const marker = new Marker({ element: button, anchor: "bottom" }).setLngLat(group.coordinates).setPopup(popup);
         togglePopupFromKeyboard(marker);
-        return marker;
+        return { marker, group, image };
     }
 
     private describe(group: PinGroup): string {
@@ -366,9 +519,9 @@ export class MapPointClusterLayerComponent {
     }
 
     private clearPinMarkers(): void {
-        for (const marker of this.pinMarkers.values()) {
-            marker.getPopup()?.remove();
-            marker.remove();
+        for (const shown of this.pinMarkers.values()) {
+            shown.marker.getPopup()?.remove();
+            shown.marker.remove();
         }
         this.pinMarkers.clear();
     }

@@ -1,37 +1,64 @@
 import { AsyncPipe } from "@angular/common";
-import { Component } from "@angular/core";
+import { Component, computed, signal, viewChild } from "@angular/core";
 import { ColDef } from "ag-grid-community";
-import { Observable, shareReplay } from "rxjs";
+import { map, Observable, shareReplay } from "rxjs";
 import { UtilityFunctionsService } from "src/app/services/utility-functions.service";
 import { AlertDisplayComponent } from "src/app/shared/components/alert-display/alert-display.component";
 import { CustomRichTextComponent } from "src/app/shared/components/custom-rich-text/custom-rich-text.component";
-import { HybridMapGridComponent } from "src/app/shared/components/hybrid-map-grid/hybrid-map-grid.component";
-import { OverlayMode } from "src/app/shared/components/leaflet/layers/generic-wms-wfs-layer/overlay-mode.enum";
-import { ParcelsLayerComponent } from "src/app/shared/components/leaflet/layers/parcels-layer/parcels-layer.component";
-import { NeptuneMapInitEvent } from "src/app/shared/components/leaflet/neptune-map/neptune-map.component";
+import { boundsOfBoundingBox, MapBounds } from "src/app/shared/components/map/map-bounds";
+import { MapGridComponent } from "src/app/shared/components/map/map-grid/map-grid.component";
+import { MapLayerComponent } from "src/app/shared/components/map/map-layer/map-layer.component";
+import { MapLayerFeaturesComponent } from "src/app/shared/components/map/map-layer-features/map-layer-features.component";
+import { MapLayerPanelChange, MapLayerPanelComponent, MapLayerPanelItem, panelItemForMapLayer } from "src/app/shared/components/map/map-layer-panel/map-layer-panel.component";
+import { highlightStyleLayers } from "src/app/shared/components/map/map-layer-styles";
+import { MapZoomHintComponent } from "src/app/shared/components/map/map-zoom-hint/map-zoom-hint.component";
+import { ORANGE_COUNTY_BOUNDS } from "src/app/shared/components/map/neptune-maplibre-map/neptune-maplibre-map.component";
 import { PageHeaderComponent } from "src/app/shared/components/page-header/page-header.component";
 import { ParcelService } from "src/app/shared/generated/api/parcel.service";
 import { StormwaterJurisdictionService } from "src/app/shared/generated/api/stormwater-jurisdiction.service";
 import { NeptunePageTypeEnum } from "src/app/shared/generated/enum/neptune-page-type-enum";
-import { BoundingBoxDto } from "src/app/shared/generated/model/bounding-box-dto";
+import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
 import { ParcelGridDto } from "src/app/shared/generated/model/parcel-grid-dto";
+
+/** Parcels are drawn from this zoom in; there are too many to draw the whole county's. */
+const PARCELS_MIN_ZOOM = 13;
 
 @Component({
     selector: "parcels",
     standalone: true,
-    imports: [PageHeaderComponent, AlertDisplayComponent, CustomRichTextComponent, HybridMapGridComponent, ParcelsLayerComponent, AsyncPipe],
+    imports: [
+        PageHeaderComponent,
+        AlertDisplayComponent,
+        CustomRichTextComponent,
+        MapGridComponent,
+        MapLayerComponent,
+        MapLayerFeaturesComponent,
+        MapLayerPanelComponent,
+        MapZoomHintComponent,
+        AsyncPipe,
+    ],
     templateUrl: "./parcels.component.html",
 })
 export class ParcelsComponent {
-    public OverlayMode = OverlayMode;
+    public readonly MapLayerKey = MapLayerKey;
     public parcels$: Observable<ParcelGridDto[]>;
-    public boundingBox$: Observable<BoundingBoxDto>;
+    /** Where the map opens: the jurisdictions the user can see. */
+    public mapBounds$: Observable<MapBounds>;
     public columnDefs: ColDef[];
-    public map: L.Map;
-    public layerControl: L.Control.Layers;
-    public selectedParcelID: number;
-    public zoomOnNextSelection = true;
     public customRichTextTypeID: number = NeptunePageTypeEnum.ParcelList;
+
+    // The map is drawn with MapLibre from layers the API serves (NPT-1165).
+    public readonly selectedStyleLayers = highlightStyleLayers();
+    public readonly mapLayersOn = signal({ parcels: true });
+    private readonly parcelsLayer = viewChild<MapLayerComponent>("parcelsLayer");
+    public readonly parcelsMinZoom = computed(() => this.parcelsLayer()?.served()?.MinZoom ?? PARCELS_MIN_ZOOM);
+    public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => [
+        panelItemForMapLayer("parcels", MapLayerKey.Parcels, "parcel", this.mapLayersOn().parcels, this.parcelsLayer()),
+    ]);
+
+    public setMapLayerOn(change: MapLayerPanelChange): void {
+        this.mapLayersOn.update((on) => ({ ...on, [change.key]: change.visible }));
+    }
 
     constructor(
         private parcelService: ParcelService,
@@ -49,25 +76,6 @@ export class ParcelsComponent {
         ];
 
         this.parcels$ = this.parcelService.listParcel().pipe(shareReplay(1));
-        this.boundingBox$ = this.stormwaterJurisdictionService.getBoundingBoxStormwaterJurisdiction();
-    }
-
-    public handleMapReady(event: NeptuneMapInitEvent, boundingBox?: BoundingBoxDto): void {
-        this.map = event.map;
-        this.layerControl = event.layerControl;
-        if (boundingBox && this.map) {
-            this.map.fitBounds([
-                [boundingBox.Bottom, boundingBox.Left],
-                [boundingBox.Top, boundingBox.Right],
-            ]);
-        }
-    }
-
-    public onSelectedParcelIDChanged(selectedID: number, fromMap: boolean = false): void {
-        // No early-return on same ID: re-clicking a grid row after panning the map should
-        // re-zoom (when fromMap=false flips zoomOnNextSelection back to true, the layer's
-        // ngOnChanges fires and re-runs fitBounds even though selectedID didn't change).
-        this.zoomOnNextSelection = !fromMap;
-        this.selectedParcelID = selectedID;
+        this.mapBounds$ = this.stormwaterJurisdictionService.getBoundingBoxStormwaterJurisdiction().pipe(map((boundingBox) => boundsOfBoundingBox(boundingBox) ?? ORANGE_COUNTY_BOUNDS));
     }
 }

@@ -1,0 +1,6 @@
+<!-- Always in the page, so a screen reader announces the note when it appears. -->
+<div class="zoom-hint-region" role="status">
+    @if (active() && isZoomedOut()) {
+        <span class="zoom-hint"><i class="fa fa-search-plus" aria-hidden="true"></i> {{ message() }}</span>
+    }
+</div>

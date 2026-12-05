@@ -11,4 +11,7 @@ public enum MapLayerKey
     RegionalSubbasins,
     Jurisdictions,
     WaterQualityManagementPlans,
+    LoadGeneratingUnits,
+    LandUseBlocks,
+    OnlandVisualTrashAssessmentAreas,
 }

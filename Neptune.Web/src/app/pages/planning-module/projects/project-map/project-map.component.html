@@ -16,17 +16,79 @@
                 </ul>
             </div>
             <div class="g-col-9">
-                @if (boundingBox$ | async; as boundingBox) {
-                    <neptune-map (onMapLoad)="handleMapReady($event)" [mapHeight]="mapHeight" [showLegend]="false" [boundingBox]="boundingBox">
-                        @if (mapIsReady) {
-                            <regional-subbasins-layer [mode]="OverlayMode.ReferenceOnly" [map]="map" [layerControl]="layerControl" [sortOrder]="10"></regional-subbasins-layer>
-                            <stormwater-network-layer [displayOnLoad]="true" [map]="map" [layerControl]="layerControl" [sortOrder]="20"></stormwater-network-layer>
-                            <jurisdictions-layer [mode]="OverlayMode.ReferenceOnly" [map]="map" [layerControl]="layerControl" [sortOrder]="30"></jurisdictions-layer>
-                            <wqmps-layer [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="40"></wqmps-layer>
-                            <delineations-layer [isAnalyzedInModelingModule]="true" [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="50"></delineations-layer>
-                            <inventoried-bmps-layer [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="60"></inventoried-bmps-layer>
-                        }
-                    </neptune-map>
+                @if (mapBounds$ | async; as mapBounds) {
+                    @let layersOn = mapLayersOn();
+                    <neptune-maplibre-map #projectMap [height]="mapHeight" [bounds]="mapBounds" [boundsPadding]="mapBoundsPadding">
+                        <map-layer-panel mapTopRight [map]="projectMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+                    </neptune-maplibre-map>
+
+                    <!-- The layers draw on the map above; none renders anything here. A higher sortOrder is drawn on top. -->
+                    <map-layer
+                        #regionalSubbasinsLayer
+                        [map]="projectMap.map()"
+                        [layerKey]="MapLayerKey.RegionalSubbasins"
+                        styleVariant="regionalSubbasin"
+                        [visible]="layersOn.regionalSubbasins"
+                        [sortOrder]="10"></map-layer>
+                    <map-raster-layer
+                        [map]="projectMap.map()"
+                        [tiles]="stormwaterNetworkTiles"
+                        [tileSize]="stormwaterNetworkTileSize"
+                        [visible]="layersOn.stormwaterNetwork"
+                        [sortOrder]="20"></map-raster-layer>
+                    <map-layer
+                        #jurisdictionsLayer
+                        [map]="projectMap.map()"
+                        [layerKey]="MapLayerKey.Jurisdictions"
+                        styleVariant="jurisdictionOrange"
+                        [visible]="layersOn.jurisdictions"
+                        [sortOrder]="30"></map-layer>
+                    <map-layer
+                        #wqmpsLayer
+                        [map]="projectMap.map()"
+                        [layerKey]="MapLayerKey.WaterQualityManagementPlans"
+                        styleVariant="wqmp"
+                        [visible]="layersOn.wqmps"
+                        [sortOrder]="40"></map-layer>
+                    <map-layer
+                        #delineationsLayer
+                        [map]="projectMap.map()"
+                        [layerKey]="MapLayerKey.Delineations"
+                        styleVariant="delineationVerified"
+                        [filter]="modeledDelineationsFilter"
+                        [visible]="layersOn.delineations"
+                        [sortOrder]="50"></map-layer>
+                    <map-inventoried-bmps-layer #inventoriedBMPsLayer [map]="projectMap.map()" [visible]="layersOn.inventoriedBMPs" [sortOrder]="60"></map-inventoried-bmps-layer>
+                    <!-- The project's own delineations and BMPs. A click on either selects the BMP. -->
+                    <map-geojson-layer
+                        [map]="projectMap.map()"
+                        [data]="otherDelineations()"
+                        [styleLayers]="projectDelineationStyleLayers"
+                        [interactive]="true"
+                        [visible]="layersOn.projectDelineations"
+                        [sortOrder]="70"
+                        (featureClick)="selectTreatmentBMPFromDelineation($event)"></map-geojson-layer>
+                    <map-geojson-layer
+                        [map]="projectMap.map()"
+                        [data]="selectedDelineation()"
+                        [styleLayers]="selectedDelineationStyleLayers"
+                        [visible]="layersOn.projectDelineations"
+                        [sortOrder]="80"></map-geojson-layer>
+                    <!-- Every BMP of the project keeps a pin of its own at every zoom. -->
+                    <map-point-cluster-layer
+                        [map]="projectMap.map()"
+                        [data]="treatmentBMPPins()"
+                        [cluster]="false"
+                        pinColor="violet"
+                        selectedPinColor="selected"
+                        pluralNoun="BMPs"
+                        [pinLabel]="pinLabel"
+                        [idProperty]="treatmentBMPIDProperty"
+                        [selectedID]="selectedOnMapID()"
+                        [goToSelected]="goToSelectedPin()"
+                        [visible]="layersOn.projectBMPs"
+                        [sortOrder]="90"
+                        (pinClick)="selectTreatmentBMPFromPin($event)"></map-point-cluster-layer>
                 }
             </div>
         </div>

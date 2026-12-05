@@ -1,5 +1,6 @@
 import { AsyncPipe } from "@angular/common";
-import { Component, signal, ViewChild } from "@angular/core";
+import { Component, computed, signal, viewChild, ViewChild } from "@angular/core";
+import type { FilterSpecification } from "maplibre-gl";
 import { HttpClient } from "@angular/common/http";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { environment } from "src/environments/environment";
@@ -13,18 +14,18 @@ import { AlertService } from "src/app/shared/services/alert.service";
 import { Alert } from "src/app/shared/models/alert";
 import { AlertContext } from "src/app/shared/models/enums/alert-context.enum";
 import { AlertDisplayComponent } from "src/app/shared/components/alert-display/alert-display.component";
-import { HybridMapGridComponent } from "src/app/shared/components/hybrid-map-grid/hybrid-map-grid.component";
-import { DelineationsLayerComponent } from "src/app/shared/components/leaflet/layers/delineations-layer/delineations-layer.component";
-import { JurisdictionsLayerComponent } from "src/app/shared/components/leaflet/layers/jurisdictions-layer/jurisdictions-layer.component";
-import { ParcelLayerComponent } from "src/app/shared/components/leaflet/layers/parcel-layer/parcel-layer.component";
+import { boundsOfBoundingBox, MapBounds } from "src/app/shared/components/map/map-bounds";
+import { MapGridComponent, MapGridSelection } from "src/app/shared/components/map/map-grid/map-grid.component";
+import { MapLayerComponent } from "src/app/shared/components/map/map-layer/map-layer.component";
+import { MapLayerFeaturesComponent } from "src/app/shared/components/map/map-layer-features/map-layer-features.component";
+import { MapLayerPanelChange, MapLayerPanelComponent, MapLayerPanelItem, panelItemForMapLayer } from "src/app/shared/components/map/map-layer-panel/map-layer-panel.component";
+import { highlightStyleLayers, keepIDsFilter } from "src/app/shared/components/map/map-layer-styles";
+import { ORANGE_COUNTY_BOUNDS } from "src/app/shared/components/map/neptune-maplibre-map/neptune-maplibre-map.component";
+import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
 import { PageHeaderComponent } from "src/app/shared/components/page-header/page-header.component";
 import { WaterQualityManagementPlanService } from "src/app/shared/generated/api/water-quality-management-plan.service";
 import { WaterQualityManagementPlanGridDto } from "src/app/shared/generated/model/water-quality-management-plan-grid-dto";
 import { StormwaterJurisdictionService } from "src/app/shared/generated/api/stormwater-jurisdiction.service";
-import { BoundingBoxDto } from "src/app/shared/generated/model/bounding-box-dto";
-import { WqmpsLayerComponent } from "src/app/shared/components/leaflet/layers/wqmps-layer/wqmps-layer.component";
-import { NeptuneMapInitEvent } from "src/app/shared/components/leaflet/neptune-map/neptune-map.component";
-import { OverlayMode } from "src/app/shared/components/leaflet/layers/generic-wms-wfs-layer/overlay-mode.enum";
 import { DropdownToggleDirective } from "src/app/shared/directives/dropdown-toggle.directive";
 import { WqmpModalComponent } from "./wqmp-modal/wqmp-modal.component";
 import { WqmpUploadModalComponent } from "./wqmp-upload-modal/wqmp-upload-modal.component";
@@ -41,14 +42,13 @@ type ActiveTab = "wqmps" | "simple-bmps";
     imports: [
         PageHeaderComponent,
         AlertDisplayComponent,
-        HybridMapGridComponent,
+        MapGridComponent,
+        MapLayerComponent,
+        MapLayerFeaturesComponent,
+        MapLayerPanelComponent,
         NeptuneGridComponent,
         BtnGroupRadioInputComponent,
         AsyncPipe,
-        WqmpsLayerComponent,
-        ParcelLayerComponent,
-        DelineationsLayerComponent,
-        JurisdictionsLayerComponent,
         DropdownToggleDirective,
         RouterLink,
     ],
@@ -56,18 +56,40 @@ type ActiveTab = "wqmps" | "simple-bmps";
     styleUrl: "./wqmps.component.scss",
 })
 export class WqmpsComponent {
-    public OverlayMode = OverlayMode;
+    public readonly MapLayerKey = MapLayerKey;
     public customRichTextTypeID = NeptunePageTypeEnum.WaterQualityMaintenancePlan;
     public wqmps$: Observable<WaterQualityManagementPlanGridDto[]>;
     public columnDefs$: Observable<ColDef[]>;
     public isLoading = true;
-    public map: L.Map;
-    public layerControl: L.Control.Layers;
-    public boundingBox$: Observable<BoundingBoxDto>;
-    public selectedWaterQualityManagementPlanID: number;
-    public zoomOnNextSelection = true;
-    public mapIsReady = false;
-    public wqmpJurisdictionIDs: number[];
+    /** Where the map opens: the jurisdictions the user can see. */
+    public mapBounds$: Observable<MapBounds>;
+
+    // The map is drawn with MapLibre from layers the API serves (NPT-1165).
+    /** The jurisdictions whose WQMPs the map shows; undefined shows them all (an admin, or someone not signed in). */
+    public readonly wqmpJurisdictionIDs = signal<number[] | undefined>(undefined);
+    /** The WQMP layer holds every plan; this keeps the ones in the jurisdictions the grid lists. */
+    public readonly wqmpsFilter = computed<FilterSpecification | null>(() => keepIDsFilter("StormwaterJurisdictionID", this.wqmpJurisdictionIDs()));
+    public readonly selectedStyleLayers = highlightStyleLayers();
+    /** The plans are on when the page opens; the reference layers are there to switch on. */
+    public readonly mapLayersOn = signal({ wqmps: true, parcels: false, delineations: false, jurisdictions: false });
+    private readonly wqmpsLayer = viewChild<MapLayerComponent>("wqmpsLayer");
+    private readonly parcelsLayer = viewChild<MapLayerComponent>("parcelsLayer");
+    private readonly delineationsLayer = viewChild<MapLayerComponent>("delineationsLayer");
+    private readonly jurisdictionsLayer = viewChild<MapLayerComponent>("jurisdictionsLayer");
+    public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => {
+        const on = this.mapLayersOn();
+        return [
+            panelItemForMapLayer("wqmps", MapLayerKey.WaterQualityManagementPlans, "wqmp", on.wqmps, this.wqmpsLayer()),
+            panelItemForMapLayer("parcels", MapLayerKey.Parcels, "parcel", on.parcels, this.parcelsLayer()),
+            panelItemForMapLayer("delineations", MapLayerKey.Delineations, "delineationVerified", on.delineations, this.delineationsLayer()),
+            panelItemForMapLayer("jurisdictions", MapLayerKey.Jurisdictions, "jurisdictionOrange", on.jurisdictions, this.jurisdictionsLayer()),
+        ];
+    });
+
+    public setMapLayerOn(change: MapLayerPanelChange): void {
+        this.mapLayersOn.update((on) => ({ ...on, [change.key]: change.visible }));
+    }
+
     public currentPersonCanEdit$: Observable<boolean>;
     public isDownloadingGdb = signal(false);
     public quickBMPs$: Observable<QuickBMPGridDto[]>;
@@ -85,7 +107,7 @@ export class WqmpsComponent {
         return this.tabOptions.find((o) => o.value === this.activeTab)?.label ?? "";
     }
 
-    @ViewChild(HybridMapGridComponent) private hybridGrid: HybridMapGridComponent;
+    @ViewChild(MapGridComponent) private hybridGrid: MapGridComponent;
     private wqmps: WaterQualityManagementPlanGridDto[] = [];
     private reload$ = new BehaviorSubject<void>(undefined);
     private static NO_BOUNDARY_ALERT = "WqmpNoBoundary";
@@ -166,7 +188,10 @@ export class WqmpsComponent {
             switchMap(() => this.loadWqmps$()),
             shareReplay(1)
         );
-        this.boundingBox$ = this.stormwaterJurisdictionService.getBoundingBoxStormwaterJurisdiction().pipe(shareReplay(1));
+        this.mapBounds$ = this.stormwaterJurisdictionService.getBoundingBoxStormwaterJurisdiction().pipe(
+            map((boundingBox) => boundsOfBoundingBox(boundingBox) ?? ORANGE_COUNTY_BOUNDS),
+            shareReplay(1)
+        );
 
         const initialTab = this.route.snapshot.queryParamMap.get("tab") as ActiveTab | null;
         if (initialTab && this.tabOptions.some((o) => o.value === initialTab)) {
@@ -182,15 +207,7 @@ export class WqmpsComponent {
         if (this.activeTab === next) return;
         this.activeTab = next;
         if (next !== "wqmps") {
-            // @switch destroys the hybrid map/grid; drop the stale map so its layers wait for the new
-            // map's onMapLoad when the user comes back to the WQMP tab. Also drop the selection: the
-            // recreated hybrid grid applies a non-null selectedValue in its first ngOnChanges, before
-            // onGridReady has set gridApi, and throws.
-            this.mapIsReady = false;
-            this.map = undefined;
-            this.layerControl = undefined;
-            this.selectedWaterQualityManagementPlanID = undefined;
-            this.zoomOnNextSelection = true;
+            // @switch destroys the map and grid, and the selection with them; the note about it goes too.
             this.alertService.removeAlertByUniqueCode(WqmpsComponent.NO_BOUNDARY_ALERT);
         }
         this.router.navigate([], {
@@ -214,15 +231,17 @@ export class WqmpsComponent {
                 return this.waterQualityManagementPlanService.listAsGridDtoWaterQualityManagementPlan().pipe(
                     tap((wqmps) => {
                         this.wqmps = wqmps;
-                        this.wqmpJurisdictionIDs = shouldFilterMapByJurisdiction
-                            ? [
-                                  ...new Set(
-                                      wqmps
-                                          .map((w) => w.StormwaterJurisdictionID)
-                                          .filter((id): id is number => typeof id === "number" && Number.isFinite(id))
-                                  ),
-                              ]
-                            : undefined;
+                        this.wqmpJurisdictionIDs.set(
+                            shouldFilterMapByJurisdiction
+                                ? [
+                                      ...new Set(
+                                          wqmps
+                                              .map((w) => w.StormwaterJurisdictionID)
+                                              .filter((id): id is number => typeof id === "number" && Number.isFinite(id))
+                                      ),
+                                  ]
+                                : undefined
+                        );
                         this.isLoading = false;
                     })
                 );
@@ -367,26 +386,11 @@ export class WqmpsComponent {
         return defs.map((def) => ({ ...def, wrapHeaderText: true, autoHeaderHeight: true }));
     }
 
-    public handleMapReady(event: NeptuneMapInitEvent, boundingBox?: BoundingBoxDto) {
-        this.map = event.map;
-        this.layerControl = event.layerControl;
-        this.mapIsReady = true;
-        if (boundingBox && this.map) {
-            this.map.fitBounds([
-                [boundingBox.Bottom, boundingBox.Left],
-                [boundingBox.Top, boundingBox.Right],
-            ]);
-        }
-    }
-
-    public onSelectedWaterQualityManagementPlanIDChanged(selectedID: number, fromMap: boolean = false) {
-        if (this.selectedWaterQualityManagementPlanID == selectedID) return;
-        this.zoomOnNextSelection = !fromMap;
-        this.selectedWaterQualityManagementPlanID = selectedID;
-
+    /** A plan picked in the grid that has no boundary can't be shown on the map; say so. */
+    public onSelectionChange(selection: MapGridSelection): void {
         this.alertService.removeAlertByUniqueCode(WqmpsComponent.NO_BOUNDARY_ALERT);
-        if (!fromMap && selectedID) {
-            const wqmp = this.wqmps.find((x) => x.WaterQualityManagementPlanID === selectedID);
+        if (!selection.fromMap && selection.id) {
+            const wqmp = this.wqmps.find((x) => x.WaterQualityManagementPlanID === selection.id);
             if (wqmp && !wqmp.HasBoundary) {
                 this.alertService.pushAlert(
                     new Alert("This WQMP does not have a boundary defined and cannot be shown on the map.", AlertContext.Info, true, WqmpsComponent.NO_BOUNDARY_ALERT)

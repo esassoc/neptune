@@ -8,6 +8,8 @@ select
 	[DelineationID],
 	[WaterQualityManagementPlanID],
 	[IsEmptyResponseFromHRUService],
-	[DateHRURequested]
+	[DateHRURequested],
+	-- NPT-1165: the shape's stored area, bounding box and first corner, for zoomed-out map tiles.
+	[MapShapeArea], [MapShapeMinX], [MapShapeMinY], [MapShapeMaxX], [MapShapeMaxY], [MapShapeCornerX], [MapShapeCornerY]
 from dbo.LoadGeneratingUnit
 GO

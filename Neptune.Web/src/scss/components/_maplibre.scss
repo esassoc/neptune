@@ -48,6 +48,16 @@
     }
 }
 
+// While a click on the map picks a point (the drainage-area trace, the point picker), the pointer is a crosshair. The map and
+// its layers set the pointer themselves, on the container's class and the canvas's own style, so this has
+// to outrank both.
+.maplibregl-canvas-container.map-picking-point,
+.maplibregl-canvas-container.map-picking-point .maplibregl-canvas,
+.maplibregl-canvas-container.map-placing-point,
+.maplibregl-canvas-container.map-placing-point .maplibregl-canvas {
+    cursor: crosshair !important;
+}
+
 // Popups hold links to records; keep them readable at the app's base size.
 .maplibregl-popup-content {
     font-size: $type-size-200;

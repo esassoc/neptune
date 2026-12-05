@@ -115,6 +115,95 @@ public static class NeptuneMapLayers
                 Filter.Int("jurisdictionID", "StormwaterJurisdictionID"),
             ],
             Access: LayerAccess.Anonymous,
-            Overview: new MapLayerOverview(MinFeatureSizePixels: 4, PointAttributes: ["TrashCaptureStatusTypeID"], UpToZoom: 12)),
+            // The jurisdiction goes on the dots too: a page that keeps only some jurisdictions' plans filters
+            // on it in the browser, and a dot without it would be dropped with the plans it doesn't want.
+            Overview: new MapLayerOverview(MinFeatureSizePixels: 4, PointAttributes: ["TrashCaptureStatusTypeID", "StormwaterJurisdictionID"], UpToZoom: 12)),
+
+        new MapLayer(
+            Key: MapLayerKey.LoadGeneratingUnits,
+            View: "dbo.vGeoServerLoadGeneratingUnit",
+            IDColumn: "LoadGeneratingUnitID",
+            GeometryColumn: "LoadGeneratingUnitGeometry4326",
+            // Rebuilt by the load generating unit refresh job, which raises the layer's version when it ends.
+            Refresh: RefreshPattern.Batch,
+            Serving: ServingMode.Tiles,
+            TileAttributes: ["LoadGeneratingUnitID", "RegionalSubbasinID"],
+            FeatureAttributes: ["LoadGeneratingUnitID", "RegionalSubbasinID", "ModelBasinID", "DelineationID", "WaterQualityManagementPlanID"],
+            PublicAttributes: null,
+            MinZoom: 7,
+            MaxZoom: 16,
+            Filters:
+            [
+                Filter.IntList("ids", "LoadGeneratingUnitID"),
+                Filter.Int("regionalSubbasinID", "RegionalSubbasinID"),
+            ],
+            Access: LayerAccess.Anonymous,
+            // Measured 2026-12-04, 18,000 units with heavy outlines: asking which units intersect a
+            // zoomed-out tile took 0.7 s at county level (zoom 7) and 0.4 s at zoom 10. With the stored
+            // columns the same reads take under 0.1 s.
+            //
+            // The units' outlines are heavy, and at zoom 10 a tile holds about 4,600 of them: encoding them
+            // was then most of the tile's cost (121 ms in all, read and encoded). Sending units under 8
+            // pixels as dots and simplifying to half a pixel brings that tile to about 60 ms and halves it
+            // in size. Units share their edges, so simplifying each on its own can open or overlap a seam
+            // between two of them by up to that half pixel.
+            Overview: new MapLayerOverview(MinFeatureSizePixels: 8, PointAttributes: [], UpToZoom: 12, StoredShape: MapLayerStoredShape.MapShapeColumns,
+                SimplifyToleranceInTileUnits: 4)),
+
+        new MapLayer(
+            Key: MapLayerKey.LandUseBlocks,
+            View: "dbo.vGeoServerLandUseBlock",
+            IDColumn: "LandUseBlockID",
+            GeometryColumn: "LandUseBlockGeometry",
+            // Blocks change rarely: a jurisdiction uploads a new set, or someone corrects one block's
+            // attributes. Either raises the layer's version, which queues a new file; until it is built
+            // (about three and a half minutes for 127,000 blocks) the layer is read from the database.
+            Refresh: RefreshPattern.Static,
+            Serving: ServingMode.Pmtiles,
+            TileAttributes: ["LandUseBlockID", "PriorityLandUseTypeID", "StormwaterJurisdictionID"],
+            FeatureAttributes: ["LandUseBlockID", "PriorityLandUseTypeID", "StormwaterJurisdictionID", "PermitTypeID", "LandUseDescription"],
+            PublicAttributes: null,
+            MinZoom: 7,
+            MaxZoom: 16,
+            Filters:
+            [
+                Filter.IntList("ids", "LandUseBlockID"),
+                Filter.Int("jurisdictionID", "StormwaterJurisdictionID"),
+                Filter.IntList("jurisdictionIDs", "StormwaterJurisdictionID"),
+            ],
+            Access: LayerAccess.Anonymous,
+            // A block with no priority land use type has never been drawn (the GeoServer layer left it out).
+            Where: "[PriorityLandUseTypeID] is not null",
+            // For the tiles read from the database while a file is being built. Measured 2026-12-04, 127,000
+            // blocks: with the intersection test a county-level tile (zoom 7) took 3.2 s and a city-level
+            // one (zoom 12) 0.76 s; comparing boxes, about 0.34 s at every zoom.
+            // The dots carry the jurisdiction as well as the colour: the Land Use Block list keeps only the
+            // caller's jurisdictions, filtering on it in the browser.
+            Overview: new MapLayerOverview(MinFeatureSizePixels: 4, PointAttributes: ["PriorityLandUseTypeID", "StormwaterJurisdictionID"], UpToZoom: 12, CompareBoxes: true)),
+
+        new MapLayer(
+            Key: MapLayerKey.OnlandVisualTrashAssessmentAreas,
+            View: "dbo.vGeoServerOnlandVisualTrashAssessmentArea",
+            IDColumn: "OnlandVisualTrashAssessmentAreaID",
+            GeometryColumn: "OnlandVisualTrashAssessmentAreaGeometry",
+            Refresh: RefreshPattern.Live,
+            Serving: ServingMode.Tiles,
+            TileAttributes: ["OnlandVisualTrashAssessmentAreaID", "StormwaterJurisdictionID", "Score"],
+            FeatureAttributes:
+            [
+                "OnlandVisualTrashAssessmentAreaID", "OnlandVisualTrashAssessmentAreaName", "StormwaterJurisdictionID",
+                "StormwaterJurisdictionName", "Score", "BaselineScore", "ProgressScore",
+            ],
+            PublicAttributes: null,
+            MinZoom: 7,
+            MaxZoom: 16,
+            Filters:
+            [
+                Filter.IntList("ids", "OnlandVisualTrashAssessmentAreaID"),
+                Filter.Int("jurisdictionID", "StormwaterJurisdictionID"),
+                Filter.IntList("jurisdictionIDs", "StormwaterJurisdictionID"),
+            ],
+            Access: LayerAccess.Anonymous,
+            Overview: new MapLayerOverview(MinFeatureSizePixels: 4, PointAttributes: ["Score"], UpToZoom: 12, StoredShape: MapLayerStoredShape.MapShapeColumns)),
     ]);
 }
