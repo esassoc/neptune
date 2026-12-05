@@ -7,9 +7,48 @@
 }
 
 .search-box {
+    display: flex;
+    align-items: stretch;
+    gap: $spacing-100;
+}
+
+// The box itself, with its icon and clear button laid over its two ends.
+.search-field {
     position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
     display: flex;
     align-items: center;
+}
+
+.search-submit {
+    flex: 0 0 auto;
+    padding: $spacing-200 $spacing-300;
+    border: 1px solid $primary;
+    border-radius: $border-radius-200;
+    background: $white;
+    color: $primary;
+    font-family: inherit;
+    font-size: $type-size-200;
+    font-weight: 600;
+    line-height: 1.4;
+    cursor: pointer;
+
+    &:hover:not(:disabled),
+    &:focus-visible {
+        background: $primary;
+        color: $white;
+    }
+
+    &:focus-visible {
+        outline: 2px solid $primary;
+        outline-offset: 1px;
+    }
+
+    &:disabled {
+        opacity: 0.6;
+        cursor: default;
+    }
 }
 
 .search-icon {

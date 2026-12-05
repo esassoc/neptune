@@ -1,30 +1,35 @@
-<div class="search-box">
-    <i class="search-icon fa" [class.fa-search]="!isSearching()" [class.fa-spinner]="isSearching()" [class.fa-spin]="isSearching()" aria-hidden="true"></i>
-    <input
-        type="text"
-        class="search-input"
-        placeholder="Search locations"
-        aria-label="Search locations in Orange County"
-        [attr.aria-controls]="resultsID"
-        [value]="query()"
-        (input)="onInput($any($event.target).value)"
-        (keydown.enter)="$event.preventDefault(); selectFirst()"
-        (keydown.escape)="clear()"
-        autocomplete="off"
-        autocorrect="off"
-        autocapitalize="none"
-        spellcheck="false" />
-    @if (query()) {
-        <button type="button" class="search-clear" aria-label="Clear the search" (click)="clear()">
-            <i class="fa fa-times-circle" aria-hidden="true"></i>
-        </button>
-    }
+<div class="search-box" role="search">
+    <div class="search-field">
+        <i class="search-icon fa" [class.fa-search]="!isSearching()" [class.fa-spinner]="isSearching()" [class.fa-spin]="isSearching()" aria-hidden="true"></i>
+        <input
+            type="text"
+            class="search-input"
+            placeholder="Search locations"
+            aria-label="Search locations in Orange County"
+            [attr.aria-controls]="resultsID"
+            [value]="query()"
+            (input)="onInput($any($event.target).value)"
+            (keydown.enter)="$event.preventDefault(); submit()"
+            (keydown.escape)="clear()"
+            enterkeyhint="search"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false" />
+        @if (query()) {
+            <button type="button" class="search-clear" aria-label="Clear the search" (click)="clear()">
+                <i class="fa fa-times-circle" aria-hidden="true"></i>
+            </button>
+        }
+    </div>
+    <!-- A search runs when asked for, here or with Enter; never while typing. -->
+    <button type="button" class="search-submit" [disabled]="isSearching()" (click)="submit()">Search</button>
 </div>
 
 <!-- Always in the page, so a screen reader announces results as they arrive. -->
 <div class="search-results" [id]="resultsID" role="region" aria-label="Location search results" aria-live="polite">
-    @if (error(); as message) {
-        <p class="search-message">{{ message }}</p>
+    @if (message(); as text) {
+        <p class="search-message">{{ text }}</p>
     } @else if (results(); as found) {
         @if (found.length === 0) {
             <p class="search-message">No results</p>
