@@ -484,6 +484,14 @@ public partial class NeptuneDbContext : DbContext
         modelBuilder.Entity<LoadGeneratingUnit>(entity =>
         {
             entity.HasKey(e => e.LoadGeneratingUnitID).HasName("PK_LoadGeneratingUnit_LoadGeneratingUnitID");
+
+            entity.Property(e => e.MapShapeArea).HasComputedColumnSql("(case when [LoadGeneratingUnitGeometry4326].[STIsValid]()=(1) then [LoadGeneratingUnitGeometry4326].[STArea]()  end)", true);
+            entity.Property(e => e.MapShapeCornerX).HasComputedColumnSql("(case when [LoadGeneratingUnitGeometry4326].[STIsValid]()=(1) then [LoadGeneratingUnitGeometry4326].[STPointN]((1)).STX  end)", true);
+            entity.Property(e => e.MapShapeCornerY).HasComputedColumnSql("(case when [LoadGeneratingUnitGeometry4326].[STIsValid]()=(1) then [LoadGeneratingUnitGeometry4326].[STPointN]((1)).STY  end)", true);
+            entity.Property(e => e.MapShapeMaxX).HasComputedColumnSql("(case when [LoadGeneratingUnitGeometry4326].[STIsValid]()=(1) then [LoadGeneratingUnitGeometry4326].[STEnvelope]().STPointN((3)).STX  end)", true);
+            entity.Property(e => e.MapShapeMaxY).HasComputedColumnSql("(case when [LoadGeneratingUnitGeometry4326].[STIsValid]()=(1) then [LoadGeneratingUnitGeometry4326].[STEnvelope]().STPointN((3)).STY  end)", true);
+            entity.Property(e => e.MapShapeMinX).HasComputedColumnSql("(case when [LoadGeneratingUnitGeometry4326].[STIsValid]()=(1) then [LoadGeneratingUnitGeometry4326].[STEnvelope]().STPointN((1)).STX  end)", true);
+            entity.Property(e => e.MapShapeMinY).HasComputedColumnSql("(case when [LoadGeneratingUnitGeometry4326].[STIsValid]()=(1) then [LoadGeneratingUnitGeometry4326].[STEnvelope]().STPointN((1)).STY  end)", true);
         });
 
         modelBuilder.Entity<LoadGeneratingUnitRefreshArea>(entity =>
@@ -599,6 +607,14 @@ public partial class NeptuneDbContext : DbContext
         modelBuilder.Entity<OnlandVisualTrashAssessmentArea>(entity =>
         {
             entity.HasKey(e => e.OnlandVisualTrashAssessmentAreaID).HasName("PK_OnlandVisualTrashAssessmentArea_OnlandVisualTrashAssessmentAreaID");
+
+            entity.Property(e => e.MapShapeArea).HasComputedColumnSql("(case when [OnlandVisualTrashAssessmentAreaGeometry4326].[STIsValid]()=(1) then [OnlandVisualTrashAssessmentAreaGeometry4326].[STArea]()  end)", true);
+            entity.Property(e => e.MapShapeCornerX).HasComputedColumnSql("(case when [OnlandVisualTrashAssessmentAreaGeometry4326].[STIsValid]()=(1) then [OnlandVisualTrashAssessmentAreaGeometry4326].[STPointN]((1)).STX  end)", true);
+            entity.Property(e => e.MapShapeCornerY).HasComputedColumnSql("(case when [OnlandVisualTrashAssessmentAreaGeometry4326].[STIsValid]()=(1) then [OnlandVisualTrashAssessmentAreaGeometry4326].[STPointN]((1)).STY  end)", true);
+            entity.Property(e => e.MapShapeMaxX).HasComputedColumnSql("(case when [OnlandVisualTrashAssessmentAreaGeometry4326].[STIsValid]()=(1) then [OnlandVisualTrashAssessmentAreaGeometry4326].[STEnvelope]().STPointN((3)).STX  end)", true);
+            entity.Property(e => e.MapShapeMaxY).HasComputedColumnSql("(case when [OnlandVisualTrashAssessmentAreaGeometry4326].[STIsValid]()=(1) then [OnlandVisualTrashAssessmentAreaGeometry4326].[STEnvelope]().STPointN((3)).STY  end)", true);
+            entity.Property(e => e.MapShapeMinX).HasComputedColumnSql("(case when [OnlandVisualTrashAssessmentAreaGeometry4326].[STIsValid]()=(1) then [OnlandVisualTrashAssessmentAreaGeometry4326].[STEnvelope]().STPointN((1)).STX  end)", true);
+            entity.Property(e => e.MapShapeMinY).HasComputedColumnSql("(case when [OnlandVisualTrashAssessmentAreaGeometry4326].[STIsValid]()=(1) then [OnlandVisualTrashAssessmentAreaGeometry4326].[STEnvelope]().STPointN((1)).STY  end)", true);
 
             entity.HasOne(d => d.StormwaterJurisdiction).WithMany(p => p.OnlandVisualTrashAssessmentAreas).OnDelete(DeleteBehavior.ClientSetNull);
         });

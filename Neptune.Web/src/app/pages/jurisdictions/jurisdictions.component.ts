@@ -1,45 +1,52 @@
-import { BoundingBoxDto } from "src/app/shared/generated/model/bounding-box-dto";
-import { Component } from "@angular/core";
+import { Component, computed, signal, viewChild } from "@angular/core";
 import { PageHeaderComponent } from "src/app/shared/components/page-header/page-header.component";
 import { AlertDisplayComponent } from "src/app/shared/components/alert-display/alert-display.component";
-import { HybridMapGridComponent } from "src/app/shared/components/hybrid-map-grid/hybrid-map-grid.component";
 import { AsyncPipe } from "@angular/common";
 import { ColDef } from "ag-grid-community";
-import { Observable, tap } from "rxjs";
+import { map, Observable, tap } from "rxjs";
 import { StormwaterJurisdictionService } from "src/app/shared/generated/api/stormwater-jurisdiction.service";
 import { StormwaterJurisdictionGridDto } from "src/app/shared/generated/model/stormwater-jurisdiction-grid-dto";
 import { UtilityFunctionsService } from "src/app/services/utility-functions.service";
 import { AlertService } from "src/app/shared/services/alert.service";
-import { Map } from "leaflet";
 import { NeptunePageTypeEnum } from "src/app/shared/generated/enum/neptune-page-type-enum";
-import { NeptuneMapInitEvent } from "src/app/shared/components/leaflet/neptune-map/neptune-map.component";
-import { JurisdictionsLayerComponent } from "src/app/shared/components/leaflet/layers/jurisdictions-layer/jurisdictions-layer.component";
-import { OverlayMode } from "src/app/shared/components/leaflet/layers/generic-wms-wfs-layer/overlay-mode.enum";
+import { boundsOfBoundingBox, MapBounds } from "src/app/shared/components/map/map-bounds";
+import { MapGridComponent } from "src/app/shared/components/map/map-grid/map-grid.component";
+import { MapLayerComponent } from "src/app/shared/components/map/map-layer/map-layer.component";
+import { MapLayerFeaturesComponent } from "src/app/shared/components/map/map-layer-features/map-layer-features.component";
+import { MapLayerPanelChange, MapLayerPanelComponent, MapLayerPanelItem, panelItemForMapLayer } from "src/app/shared/components/map/map-layer-panel/map-layer-panel.component";
+import { highlightStyleLayers } from "src/app/shared/components/map/map-layer-styles";
+import { ORANGE_COUNTY_BOUNDS } from "src/app/shared/components/map/neptune-maplibre-map/neptune-maplibre-map.component";
+import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
 
 @Component({
     selector: "jurisdictions",
     standalone: true,
-    imports: [PageHeaderComponent, AlertDisplayComponent, HybridMapGridComponent, AsyncPipe, JurisdictionsLayerComponent],
+    imports: [PageHeaderComponent, AlertDisplayComponent, MapGridComponent, MapLayerComponent, MapLayerFeaturesComponent, MapLayerPanelComponent, AsyncPipe],
     templateUrl: "./jurisdictions.component.html",
     styleUrl: "./jurisdictions.component.scss",
 })
 export class JurisdictionsComponent {
+    public readonly MapLayerKey = MapLayerKey;
     public jurisdictions$: Observable<StormwaterJurisdictionGridDto[]>;
     public columnDefs: ColDef[];
     public customRichTextTypeID = NeptunePageTypeEnum.Jurisdiction;
-    public map: Map;
-    public layerControl: L.Control.Layers;
-    public mapIsReady: boolean = false;
-    public boundingBox$: Observable<BoundingBoxDto>;
-    public selectedJurisdictionID: number;
-    // NPT-1061-2: track whether the latest selection came from the map vs the grid. When `true`
-    // hybrid-map-grid programmatically re-selects + scrolls the matching row, which is what we
-    // want for map clicks but destroys the row's link cell-renderer mid-click for grid clicks
-    // (causing plain clicks on the Name link to no-op while ctrl+click still works). Same shape
-    // as treatment-bmps.component.ts.
-    public selectionFromMap: boolean = false;
+    /** Where the map opens: the jurisdictions the user can see. */
+    public mapBounds$: Observable<MapBounds>;
     public isLoading: boolean = true;
-    public OverlayMode = OverlayMode;
+
+    // The map is drawn with MapLibre from layers the API serves (NPT-1165). A click on the map selects the
+    // jurisdiction's row; a click on a row only moves the map, and leaves the grid alone, so the row's Name
+    // link still works (NPT-1061-2).
+    public readonly selectedStyleLayers = highlightStyleLayers();
+    public readonly mapLayersOn = signal({ jurisdictions: true });
+    private readonly jurisdictionsLayer = viewChild<MapLayerComponent>("jurisdictionsLayer");
+    public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => [
+        panelItemForMapLayer("jurisdictions", MapLayerKey.Jurisdictions, "jurisdictionOrange", this.mapLayersOn().jurisdictions, this.jurisdictionsLayer()),
+    ]);
+
+    public setMapLayerOn(change: MapLayerPanelChange): void {
+        this.mapLayersOn.update((on) => ({ ...on, [change.key]: change.visible }));
+    }
 
     constructor(private jurisdictionService: StormwaterJurisdictionService, private utilityFunctionsService: UtilityFunctionsService, private alertService: AlertService) {}
 
@@ -54,27 +61,6 @@ export class JurisdictionsComponent {
             this.utilityFunctionsService.createBasicColumnDef("Public WQMP Visibility", "StormwaterJurisdictionPublicWQMPVisibilityTypeName"),
         ];
         this.jurisdictions$ = this.jurisdictionService.listStormwaterJurisdiction().pipe(tap(() => (this.isLoading = false)));
-        this.boundingBox$ = this.jurisdictionService.getBoundingBoxStormwaterJurisdiction();
-    }
-
-    public handleMapReady(event: NeptuneMapInitEvent, boundingBox?: BoundingBoxDto) {
-        this.map = event.map;
-        this.layerControl = event.layerControl;
-        this.mapIsReady = true;
-        if (boundingBox && this.map) {
-            this.map.fitBounds([
-                [boundingBox.Bottom, boundingBox.Left],
-                [boundingBox.Top, boundingBox.Right],
-            ]);
-        }
-    }
-
-    public onSelectedJurisdictionIDChanged(selectedJurisdictionID: number, fromMap: boolean = false) {
-        if (this.selectedJurisdictionID == selectedJurisdictionID) {
-            return;
-        }
-        this.selectionFromMap = fromMap;
-        this.selectedJurisdictionID = selectedJurisdictionID;
-        return this.selectedJurisdictionID;
+        this.mapBounds$ = this.jurisdictionService.getBoundingBoxStormwaterJurisdiction().pipe(map((boundingBox) => boundsOfBoundingBox(boundingBox) ?? ORANGE_COUNTY_BOUNDS));
     }
 }

@@ -1,40 +1,62 @@
-import { Component } from "@angular/core";
+import { Component, computed, signal, viewChild } from "@angular/core";
 import { PageHeaderComponent } from "src/app/shared/components/page-header/page-header.component";
 import { AlertDisplayComponent } from "src/app/shared/components/alert-display/alert-display.component";
-import { HybridMapGridComponent } from "src/app/shared/components/hybrid-map-grid/hybrid-map-grid.component";
 import { AsyncPipe } from "@angular/common";
 import { ColDef } from "ag-grid-community";
-import { Observable, tap } from "rxjs";
+import { map, Observable, tap } from "rxjs";
 import { LoadGeneratingUnitService } from "src/app/shared/generated/api/load-generating-unit.service";
 import { UtilityFunctionsService } from "src/app/services/utility-functions.service";
 import { AlertService } from "src/app/shared/services/alert.service";
-import { Map } from "leaflet";
-import { NeptuneMapInitEvent } from "src/app/shared/components/leaflet/neptune-map/neptune-map.component";
-import { LoadGeneratingUnitsLayerComponent } from "src/app/shared/components/leaflet/layers/load-generating-units-layer/load-generating-units-layer.component";
-import { RegionalSubbasinsLayerComponent } from "src/app/shared/components/leaflet/layers/regional-subbasins-layer/regional-subbasins-layer.component";
-import { JurisdictionsLayerComponent } from "src/app/shared/components/leaflet/layers/jurisdictions-layer/jurisdictions-layer.component";
-import { WqmpsLayerComponent } from "src/app/shared/components/leaflet/layers/wqmps-layer/wqmps-layer.component";
-import { DelineationsLayerComponent } from "src/app/shared/components/leaflet/layers/delineations-layer/delineations-layer.component";
+import { boundsOfBoundingBox, MapBounds } from "src/app/shared/components/map/map-bounds";
+import { MapGridComponent } from "src/app/shared/components/map/map-grid/map-grid.component";
+import { MapLayerComponent } from "src/app/shared/components/map/map-layer/map-layer.component";
+import { MapLayerFeaturesComponent } from "src/app/shared/components/map/map-layer-features/map-layer-features.component";
+import { MapLayerPanelChange, MapLayerPanelComponent, MapLayerPanelItem, panelItemForMapLayer } from "src/app/shared/components/map/map-layer-panel/map-layer-panel.component";
+import { highlightStyleLayers, MODELED_DELINEATIONS_FILTER } from "src/app/shared/components/map/map-layer-styles";
+import { ORANGE_COUNTY_BOUNDS } from "src/app/shared/components/map/neptune-maplibre-map/neptune-maplibre-map.component";
 import { StormwaterJurisdictionService } from "src/app/shared/generated/api/stormwater-jurisdiction.service";
+import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
 import { LoadGeneratingUnitGridDto } from "src/app/shared/generated/model/models";
-import { OverlayMode } from "src/app/shared/components/leaflet/layers/generic-wms-wfs-layer/overlay-mode.enum";
 
 @Component({
     selector: "load-generating-units",
-    imports: [PageHeaderComponent, AlertDisplayComponent, HybridMapGridComponent, AsyncPipe, LoadGeneratingUnitsLayerComponent, RegionalSubbasinsLayerComponent, JurisdictionsLayerComponent, WqmpsLayerComponent, DelineationsLayerComponent],
+    imports: [PageHeaderComponent, AlertDisplayComponent, MapGridComponent, MapLayerComponent, MapLayerFeaturesComponent, MapLayerPanelComponent, AsyncPipe],
     templateUrl: "./load-generating-units.component.html",
     styleUrl: "./load-generating-units.component.scss",
 })
 export class LoadGeneratingUnitsComponent {
-    public OverlayMode = OverlayMode;
+    public readonly MapLayerKey = MapLayerKey;
     public loadGeneratingUnits$: Observable<LoadGeneratingUnitGridDto[]>;
     public columnDefs: ColDef[];
-    public map: Map;
-    public layerControl: L.Control.Layers;
-    public mapIsReady: boolean = false;
-    public boundingBox$: Observable<any>; // Replace 'any' with the correct DTO if available
-    public selectedLoadGeneratingUnitID: number;
+    /** Where the map opens: the jurisdictions the user can see. */
+    public mapBounds$: Observable<MapBounds>;
     public isLoading: boolean = true;
+
+    // The map is drawn with MapLibre from layers the API serves (NPT-1165).
+    public readonly selectedStyleLayers = highlightStyleLayers();
+    /** This is a modeling page: the delineations it offers are the ones the model analyzes, verified and provisional alike. */
+    public readonly modeledDelineationsFilter = MODELED_DELINEATIONS_FILTER;
+    /** The units are on when the page opens; the reference layers are there to switch on. */
+    public readonly mapLayersOn = signal({ loadGeneratingUnits: true, regionalSubbasins: false, jurisdictions: false, wqmps: false, delineations: false });
+    private readonly loadGeneratingUnitsLayer = viewChild<MapLayerComponent>("loadGeneratingUnitsLayer");
+    private readonly regionalSubbasinsLayer = viewChild<MapLayerComponent>("regionalSubbasinsLayer");
+    private readonly jurisdictionsLayer = viewChild<MapLayerComponent>("jurisdictionsLayer");
+    private readonly wqmpsLayer = viewChild<MapLayerComponent>("wqmpsLayer");
+    private readonly delineationsLayer = viewChild<MapLayerComponent>("delineationsLayer");
+    public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => {
+        const on = this.mapLayersOn();
+        return [
+            panelItemForMapLayer("loadGeneratingUnits", MapLayerKey.LoadGeneratingUnits, "loadGeneratingUnit", on.loadGeneratingUnits, this.loadGeneratingUnitsLayer()),
+            panelItemForMapLayer("regionalSubbasins", MapLayerKey.RegionalSubbasins, "regionalSubbasin", on.regionalSubbasins, this.regionalSubbasinsLayer()),
+            panelItemForMapLayer("jurisdictions", MapLayerKey.Jurisdictions, "jurisdictionOrange", on.jurisdictions, this.jurisdictionsLayer()),
+            panelItemForMapLayer("wqmps", MapLayerKey.WaterQualityManagementPlans, "wqmp", on.wqmps, this.wqmpsLayer()),
+            panelItemForMapLayer("delineations", MapLayerKey.Delineations, "delineation", on.delineations, this.delineationsLayer()),
+        ];
+    });
+
+    public setMapLayerOn(change: MapLayerPanelChange): void {
+        this.mapLayersOn.update((on) => ({ ...on, [change.key]: change.visible }));
+    }
 
     constructor(
         private loadGeneratingUnitService: LoadGeneratingUnitService,
@@ -65,26 +87,6 @@ export class LoadGeneratingUnitsComponent {
             this.utilityFunctionsService.createBooleanColumnDef("Is Empty", "IsEmptyResponseFromHRUService"),
         ];
         this.loadGeneratingUnits$ = this.loadGeneratingUnitService.listLoadGeneratingUnit().pipe(tap(() => (this.isLoading = false)));
-        this.boundingBox$ = this.jurisdictionService.getBoundingBoxStormwaterJurisdiction();
-    }
-
-    public handleMapReady(event: NeptuneMapInitEvent, boundingBox?: any) {
-        this.map = event.map;
-        this.layerControl = event.layerControl;
-        this.mapIsReady = true;
-        if (boundingBox && this.map) {
-            this.map.fitBounds([
-                [boundingBox.Bottom, boundingBox.Left],
-                [boundingBox.Top, boundingBox.Right],
-            ]);
-        }
-    }
-
-    public onSelectedLoadGeneratingUnitIDChanged(selectedLoadGeneratingUnitID: number, fromMap: boolean = false) {
-        if (this.selectedLoadGeneratingUnitID == selectedLoadGeneratingUnitID) {
-            return;
-        }
-        this.selectedLoadGeneratingUnitID = selectedLoadGeneratingUnitID;
-        return this.selectedLoadGeneratingUnitID;
+        this.mapBounds$ = this.jurisdictionService.getBoundingBoxStormwaterJurisdiction().pipe(map((boundingBox) => boundsOfBoundingBox(boundingBox) ?? ORANGE_COUNTY_BOUNDS));
     }
 }

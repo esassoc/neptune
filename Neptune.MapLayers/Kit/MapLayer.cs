@@ -37,8 +37,37 @@ public enum ServingMode
 /// that something is there, and swaps in the real outlines as the user zooms in. It applies to tiles at
 /// zoom <paramref name="UpToZoom"/> and below; past the zoom where nearly every shape is big enough to
 /// draw, sorting shapes by size costs more than it saves.
+///
+/// <paramref name="CompareBoxes"/> reads the whole layer for such a tile and compares bounding boxes as
+/// numbers, in place of asking the database which shapes intersect the tile. Set it only for a layer of
+/// very many small shapes, and measure: it costs the same at every zoom, which beats the intersection
+/// test when a tile takes in much of the layer and loses to it otherwise.
+///
+/// <paramref name="StoredShape"/> names columns of the layer's view that already hold each shape's area,
+/// bounding box and first corner. With them a zoomed-out tile compares numbers the database has stored
+/// and measures nothing, which is faster than either of the other ways.
+///
+/// <paramref name="SimplifyToleranceInTileUnits"/> is how far an outline may be moved when it is
+/// simplified for these tiles, in tile-grid units (8 to a screen pixel), in place of the kit's setting.
+/// For a layer of heavy outlines, where encoding them is what a zoomed-out tile costs.
 /// </summary>
-public sealed record MapLayerOverview(double MinFeatureSizePixels, IReadOnlyList<string> PointAttributes, int UpToZoom);
+public sealed record MapLayerOverview(double MinFeatureSizePixels, IReadOnlyList<string> PointAttributes, int UpToZoom, bool CompareBoxes = false,
+    MapLayerStoredShape? StoredShape = null, double? SimplifyToleranceInTileUnits = null);
+
+/// <summary>
+/// Columns of a layer's view that hold what a zoomed-out tile needs to know about each shape, in degrees
+/// (EPSG:4326): its area, the corners of its bounding box, and its first corner. They are never sent to
+/// the map. A row whose columns are null (a shape the database could not measure) is left out of
+/// zoomed-out tiles.
+/// </summary>
+public sealed record MapLayerStoredShape(string Area, string MinX, string MinY, string MaxX, string MaxY, string CornerX, string CornerY)
+{
+    /// <summary>The names Neptune's tables give these columns.</summary>
+    public static readonly MapLayerStoredShape MapShapeColumns =
+        new("MapShapeArea", "MapShapeMinX", "MapShapeMinY", "MapShapeMaxX", "MapShapeMaxY", "MapShapeCornerX", "MapShapeCornerY");
+
+    public IEnumerable<string> Columns => [Area, MinX, MinY, MaxX, MaxY, CornerX, CornerY];
+}
 
 /// <summary>Who may read a layer. There is deliberately no default: every registry entry states it.</summary>
 public abstract record LayerAccess
@@ -129,7 +158,12 @@ public sealed record MapLayer(
         if (Overview != null)
         {
             Require(Overview.MinFeatureSizePixels > 0, $"{Key}: the overview's minimum feature size must be positive.");
+            Require(Overview.SimplifyToleranceInTileUnits is null or > 0, $"{Key}: the overview's simplify tolerance must be positive.");
             Require(Overview.PointAttributes.All(x => TileAttributes.Contains(x)), $"{Key}: overview point attributes must be tile attributes.");
+            foreach (var column in Overview.StoredShape?.Columns ?? [])
+            {
+                RequireIdentifier(column, "stored shape column");
+            }
         }
 
         Require(MinZoom is >= 0 and <= 22 && MaxZoom is >= 0 and <= 22 && MinZoom <= MaxZoom, $"{Key}: zoom range {MinZoom}-{MaxZoom} is not valid.");

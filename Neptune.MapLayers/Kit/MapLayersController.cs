@@ -120,7 +120,11 @@ public class MapLayersController(
             var result = await reader.ReadTileAsync(layer, z, x, y, filters, CancellationToken.None);
 
             // Tiles at the layer's highest zoom keep full detail, because the map magnifies them from there on.
-            var tolerance = z < layer.MaxZoom ? options.Value.LowerZoomSimplifyToleranceInTileUnits : 0.5;
+            // A layer can say how hard its own zoomed-out tiles are simplified.
+            var lowerZoomTolerance = layer.UsesOverviewAt(z)
+                ? layer.Overview!.SimplifyToleranceInTileUnits ?? options.Value.LowerZoomSimplifyToleranceInTileUnits
+                : options.Value.LowerZoomSimplifyToleranceInTileUnits;
+            var tolerance = z < layer.MaxZoom ? lowerZoomTolerance : 0.5;
             var mergePoints = layer.UsesOverviewAt(z) ? options.Value.OverviewPointMergeInTileUnits : 0;
             return new CachedTile(VectorTileEncoder.Encode(z, x, y, layer.SourceLayerName, result.Features, tolerance, mergePoints), result.Truncated);
         }, cancellationToken);

@@ -67,24 +67,18 @@
             <a class="btn btn-primary" (click)="editLocation(onlandVisualTrashAssessments.length)">Edit</a>
           </div>
           <div class="card-body map">
-            <neptune-map (onMapLoad)="handleMapReady($event)" mapHeight="400px" [showLegend]="true" [boundingBox]="onlandVisualTrashAssessmentArea.BoundingBox">
-              @if (mapIsReady) {
-                <ovta-area-layer
-                  [displayOnLoad]="true"
-                  [map]="map"
-                  [layerControl]="layerControl"
-                  [sortOrder]="10"
-                [ovtaAreaID]="onlandVisualTrashAssessmentArea.OnlandVisualTrashAssessmentAreaID"></ovta-area-layer>
-              }
-              @if (mapIsReady) {
-                <transect-line-layer
-                  [displayOnLoad]="true"
-                  [map]="map"
-                  [layerControl]="layerControl"
-                  [sortOrder]="15"
-                [ovtaAreaID]="onlandVisualTrashAssessmentArea.OnlandVisualTrashAssessmentAreaID"></transect-line-layer>
-              }
-            </neptune-map>
+            @let layersOn = mapLayersOn();
+            <neptune-maplibre-map #areaMap height="400px" [bounds]="mapBounds(onlandVisualTrashAssessmentArea.BoundingBox)">
+              <map-layer-panel mapTopRight [map]="areaMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+            </neptune-maplibre-map>
+            <!-- Draws the area and its transect on the map above; it renders nothing here. -->
+            <map-ovta-area-layer
+              #areaLayer
+              [map]="areaMap.map()"
+              [areaID]="onlandVisualTrashAssessmentArea.OnlandVisualTrashAssessmentAreaID"
+              [areaVisible]="layersOn.area"
+              [transectVisible]="layersOn.transect"
+              [sortOrder]="10"></map-ovta-area-layer>
           </div>
         </div>
         <h3>Onland Visual Trash Assessments</h3>

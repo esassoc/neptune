@@ -334,7 +334,30 @@ namespace Neptune.API
             // NPT-1165: a version raised in this process is visible to the map at once, not after the
             // short version cache runs out.
             var mapLayerVersions = app.ApplicationServices.GetRequiredService<MapLayerVersions>();
-            MapLayerVersionBumps.Bumped += _ => mapLayerVersions.Invalidate();
+            var mapLayerRegistry = app.ApplicationServices.GetRequiredService<MapLayerRegistry>();
+            var mapLayerLogger = app.ApplicationServices.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Startup>>();
+            MapLayerVersionBumps.Bumped += key =>
+            {
+                mapLayerVersions.Invalidate();
+
+                // A layer served from a built file needs a new file for its new version. Queueing it here
+                // covers every way such a layer's data can change, with nothing for each to remember.
+                // Until the file is built the layer is read from the database. A failure to queue must
+                // not fail the save that raised the version, which has already been committed.
+                if (mapLayerRegistry.TryGet(key, out var layer) && layer.Serving == ServingMode.Pmtiles)
+                {
+                    try
+                    {
+                        var layerKey = layer.Key;
+                        BackgroundJob.Enqueue<MapLayerPmtilesBuildJob>(x => x.RunJob(layerKey, true));
+                    }
+                    catch (Exception exception)
+                    {
+                        Microsoft.Extensions.Logging.LoggerExtensions.LogError(mapLayerLogger, exception,
+                            "MapLayerPmtilesBuildFailed: could not queue a build of {MapLayerKey}", layer.Key);
+                    }
+                }
+            };
 
             GlobalJobFilters.Filters.Add(new AutomaticRetryAttribute { Attempts = 0 });
 

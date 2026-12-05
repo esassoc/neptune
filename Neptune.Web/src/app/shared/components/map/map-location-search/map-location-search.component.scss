@@ -1,0 +1,152 @@
+@use "/src/scss/abstracts" as *;
+
+:host {
+    display: block;
+    position: relative;
+    max-width: 28rem;
+}
+
+.search-box {
+    display: flex;
+    align-items: stretch;
+    gap: $spacing-100;
+}
+
+// The box itself, with its icon and clear button laid over its two ends.
+.search-field {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+}
+
+.search-submit {
+    flex: 0 0 auto;
+    padding: $spacing-200 $spacing-300;
+    border: 1px solid $primary;
+    border-radius: $border-radius-200;
+    background: $white;
+    color: $primary;
+    font-family: inherit;
+    font-size: $type-size-200;
+    font-weight: 600;
+    line-height: 1.4;
+    cursor: pointer;
+
+    &:hover:not(:disabled),
+    &:focus-visible {
+        background: $primary;
+        color: $white;
+    }
+
+    &:focus-visible {
+        outline: 2px solid $primary;
+        outline-offset: 1px;
+    }
+
+    &:disabled {
+        opacity: 0.6;
+        cursor: default;
+    }
+}
+
+.search-icon {
+    position: absolute;
+    left: $spacing-300;
+    color: $gray-700;
+    pointer-events: none;
+}
+
+.search-input {
+    width: 100%;
+    padding: $spacing-200 $spacing-600 $spacing-200 $spacing-600;
+    border: 1px solid $gray-300;
+    border-radius: $border-radius-200;
+    background: $white;
+    color: $gray-900;
+    font-family: inherit;
+    font-size: $type-size-200;
+    line-height: 1.4;
+
+    &:focus-visible {
+        outline: 2px solid $primary;
+        outline-offset: 1px;
+    }
+}
+
+.search-clear {
+    position: absolute;
+    right: $spacing-200;
+    padding: $spacing-100;
+    border: 0;
+    background: none;
+    color: $gray-700;
+    line-height: 1;
+    cursor: pointer;
+
+    &:hover {
+        color: $gray-1000;
+    }
+}
+
+// The results drop over the map below the box; they are not part of the page's flow.
+.search-results {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    z-index: 10;
+    border-radius: $border-radius-200;
+    background: $white;
+    font-size: $type-size-200;
+
+    // The element stays in the page while empty (it is what announces results), so only a filled one casts a shadow.
+    &:not(:empty) {
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+    }
+}
+
+.search-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 20rem;
+    overflow-y: auto;
+
+    li + li {
+        border-top: 1px solid $gray-200;
+    }
+}
+
+.search-result {
+    display: block;
+    width: 100%;
+    padding: $spacing-200 $spacing-300;
+    border: 0;
+    background: none;
+    color: $gray-1000;
+    font-family: inherit;
+    font-size: inherit;
+    text-align: left;
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible {
+        background: rgba($primary, 0.1);
+    }
+}
+
+.search-message {
+    margin: 0;
+    padding: $spacing-200 $spacing-300;
+    color: $gray-800;
+}
+
+.search-credit {
+    margin: 0;
+    padding: $spacing-100 $spacing-300;
+    border-top: 1px solid $gray-200;
+    color: $gray-700;
+    font-size: $type-size-100;
+}

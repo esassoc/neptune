@@ -1,0 +1,28 @@
+@if (isSignedIn()) {
+    <button type="button" class="trace-toggle" [attr.aria-pressed]="isOn()" (click)="toggle()">{{ isOn() ? "Clear" : "View" }} Drainage Areas</button>
+    @if (isOn()) {
+        <div class="trace-note">
+            <p class="trace-help">Click on the map to see the Regional Subbasins upstream and downstream of that point.</p>
+            <ul class="trace-legend" aria-label="Drainage areas legend">
+                <li><img class="trace-pin" [src]="startPinUrl" alt="" /> Drainage Area Point of Interest</li>
+                <li><span class="trace-arrow" [style.border-left-color]="flowColor"></span> Direction of Flow</li>
+                <li><span class="trace-swatch" [style.background-color]="upstreamFill" [style.border-color]="upstreamColor"></span> Upstream Regional Subbasin</li>
+                <li><span class="trace-swatch" [style.background-color]="downstreamFill" [style.border-color]="downstreamColor"></span> Downstream Regional Subbasin</li>
+            </ul>
+            <!-- Always here while tracing, so a screen reader announces progress and problems. -->
+            <p class="trace-status" role="status">
+                @if (isLoading()) {
+                    <i class="fa fa-spinner fa-spin" aria-hidden="true"></i> Finding drainage areas&hellip;
+                } @else if (message(); as text) {
+                    {{ text }}
+                }
+            </p>
+        </div>
+    }
+
+    <!-- These draw on the map; neither renders anything here. -->
+    <map-geojson-layer [map]="map()" [data]="trace()" [styleLayers]="styleLayers" [sortOrder]="sortOrder"></map-geojson-layer>
+    @if (start(); as point) {
+        <map-marker [map]="map()" [longitude]="point.longitude" [latitude]="point.latitude" color="F2BBE0" label="Drainage area point of interest"></map-marker>
+    }
+}

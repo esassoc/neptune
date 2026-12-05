@@ -1,11 +1,18 @@
-import { ChangeDetectionStrategy, Component, effect, input, signal, untracked } from "@angular/core";
-import type { GeoJSONSource, LayerSpecification, Map as MapLibreMap } from "maplibre-gl";
+import { ChangeDetectionStrategy, Component, effect, input, output, signal, untracked } from "@angular/core";
+import type { GeoJSONSource, LayerSpecification, LngLat, Map as MapLibreMap, MapMouseEvent } from "maplibre-gl";
 import { findLayerToInsertBelow, forgetStyleLayers, isMapUsable, rememberStyleLayers } from "src/app/shared/components/map/map-layer-order";
 import { MapLayerStyleLayer } from "src/app/shared/components/map/map-layer-styles";
+import { addStyleImages } from "src/app/shared/components/map/map-style-images";
 
 const EMPTY_FEATURE_COLLECTION: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 
 let nextInstanceNumber = 1;
+
+/** A click on a shape of an interactive layer: the topmost shape's properties, as the page's GeoJSON gave them. */
+export interface MapGeojsonFeatureClick {
+    properties: Record<string, unknown>;
+    lngLat: LngLat;
+}
 
 /**
  * GeoJSON the page already holds, drawn on a MapLibre map: one record's boundary on its detail page, a
@@ -29,12 +36,17 @@ export class MapGeojsonLayerComponent {
     public readonly visible = input(true);
     /** Draw order among the layer components on the same map: a higher number is drawn above a lower one. */
     public readonly sortOrder = input(0);
+    /** Whether clicks on the shapes emit `featureClick` and the pointer shows over them. */
+    public readonly interactive = input(false);
+
+    public readonly featureClick = output<MapGeojsonFeatureClick>();
 
     private readonly instanceNumber = nextInstanceNumber++;
     private readonly sourceID = `map-geojson-${this.instanceNumber}`;
     private readonly isAttached = signal(false);
     private attachedMap: MapLibreMap | null = null;
     private layerIDs: string[] = [];
+    private isOverFeature = false;
 
     constructor() {
         effect((onCleanup) => {
@@ -74,6 +86,8 @@ export class MapGeojsonLayerComponent {
         map.addSource(this.sourceID, { type: "geojson", data: this.data() ?? EMPTY_FEATURE_COLLECTION });
         const beforeID = findLayerToInsertBelow(map, this.sortOrder());
         const layerIDs: string[] = [];
+        // Before the layers, not after: shapes laid out while a hatch or arrowhead is missing are drawn without it.
+        addStyleImages(map, styleLayers);
         for (const styleLayer of styleLayers) {
             const layer = {
                 ...styleLayer,
@@ -87,8 +101,43 @@ export class MapGeojsonLayerComponent {
         this.attachedMap = map;
         this.layerIDs = layerIDs;
         rememberStyleLayers(map, layerIDs, this.sortOrder());
+        map.on("click", this.onMapClick);
+        map.on("mousemove", this.onMapMouseMove);
         this.isAttached.set(true);
     }
+
+    private takesClicks(): boolean {
+        return this.interactive() && this.visible() && this.layerIDs.length > 0;
+    }
+
+    private readonly onMapClick = (event: MapMouseEvent): void => {
+        const map = this.attachedMap;
+        if (!map || !this.takesClicks()) {
+            return;
+        }
+        // A click on a pin or in a popup over the shape is for that pin, not for the shape under it.
+        const target = event.originalEvent?.target as Element | null;
+        if (target && !target.classList?.contains("maplibregl-canvas")) {
+            return;
+        }
+        // The first shape is the one drawn on top.
+        const feature = map.queryRenderedFeatures(event.point, { layers: this.layerIDs })[0];
+        if (feature) {
+            this.featureClick.emit({ properties: (feature.properties ?? {}) as Record<string, unknown>, lngLat: event.lngLat });
+        }
+    };
+
+    private readonly onMapMouseMove = (event: MapMouseEvent): void => {
+        const map = this.attachedMap;
+        if (!map) {
+            return;
+        }
+        const isOver = this.takesClicks() && map.queryRenderedFeatures(event.point, { layers: this.layerIDs }).length > 0;
+        if (isOver !== this.isOverFeature) {
+            this.isOverFeature = isOver;
+            map.getCanvas().style.cursor = isOver ? "pointer" : "";
+        }
+    };
 
     private detach(): void {
         const map = this.attachedMap;
@@ -103,6 +152,12 @@ export class MapGeojsonLayerComponent {
         // The host may already have removed the map; then there is nothing to undo.
         if (!isMapUsable(map)) {
             return;
+        }
+        map.off("click", this.onMapClick);
+        map.off("mousemove", this.onMapMouseMove);
+        if (this.isOverFeature) {
+            map.getCanvas().style.cursor = "";
+            this.isOverFeature = false;
         }
         for (const layerID of layerIDs) {
             if (map.getLayer(layerID)) {

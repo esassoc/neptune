@@ -47,26 +47,30 @@
                 <div class="card">
                     <div class="card-header"><span class="card-title">Location</span></div>
                     <div class="card-body">
-                        <neptune-map [mapHeight]="'400px'" [showLegend]="false" (onMapLoad)="handleMapReady($event)">
-                            @if (mapIsReady) {
-                                <regional-subbasins-layer
-                                    [mode]="OverlayMode.Single"
-                                    [map]="map"
-                                    [layerControl]="layerControl"
-                                    [sortOrder]="10"
-                                    [selectedID]="regionalSubbasinID"></regional-subbasins-layer>
-                                @if (loadGeneratingUnitIDs$ | async; as loadGeneratingUnitIDs) {
-                                    <load-generating-units-layer
-                                        [mode]="OverlayMode.ReferenceOnly"
-                                        [displayOnLoad]="true"
-                                        [map]="map"
-                                        [layerControl]="layerControl"
-                                        [sortOrder]="30"
-                                        [filterToIDs]="loadGeneratingUnitIDs">
-                                    </load-generating-units-layer>
-                                }
-                            }
-                        </neptune-map>
+                        @let layersOn = mapLayersOn();
+                        <neptune-maplibre-map #subbasinMap height="400px">
+                            <map-layer-panel mapTopRight [map]="subbasinMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+                        </neptune-maplibre-map>
+
+                        <!-- The layers draw on the map above; none renders anything here. A higher sortOrder is drawn on top. -->
+                        <map-layer
+                            #loadGeneratingUnitsLayer
+                            [map]="subbasinMap.map()"
+                            [layerKey]="MapLayerKey.LoadGeneratingUnits"
+                            styleVariant="loadGeneratingUnit"
+                            [filter]="loadGeneratingUnitsFilter()"
+                            [visible]="layersOn.loadGeneratingUnits"
+                            [sortOrder]="10"></map-layer>
+                        <!-- The map opens on the county and moves to the subbasin when its shape arrives. -->
+                        <map-layer-features
+                            #subbasinLayer
+                            [map]="subbasinMap.map()"
+                            [layerKey]="MapLayerKey.RegionalSubbasins"
+                            [ids]="subbasinIDs()"
+                            [styleLayers]="subbasinStyleLayers"
+                            [visible]="layersOn.subbasin"
+                            [fitBounds]="true"
+                            [sortOrder]="30"></map-layer-features>
                     </div>
                 </div>
             </div>

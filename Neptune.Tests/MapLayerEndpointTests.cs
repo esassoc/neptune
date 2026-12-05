@@ -104,14 +104,14 @@ public class MapLayerEndpointTests
         return (x, y);
     }
 
-    private static List<IFeature> DecodeTile(IActionResult result, int z, int x, int y)
+    private static List<IFeature> DecodeTile(IActionResult result, int z, int x, int y, string layerKey = nameof(MapLayerKey.Delineations))
     {
         var file = (FileContentResult)result;
         Assert.AreEqual(MapLayersController.VectorTileContentType, file.ContentType);
         using var stream = new MemoryStream(file.FileContents);
         var tile = new MapboxTileReader().Read(stream, new NetTopologySuite.IO.VectorTiles.Tiles.Tile(x, y, z), VectorTileEncoder.FeatureIDAttribute);
         Assert.AreEqual(1, tile.Layers.Count);
-        Assert.AreEqual(nameof(MapLayerKey.Delineations), tile.Layers[0].Name);
+        Assert.AreEqual(layerKey, tile.Layers[0].Name);
         return tile.Layers[0].Features.ToList();
     }
 
@@ -214,6 +214,46 @@ public class MapLayerEndpointTests
     }
 
     [TestMethod]
+    [DataRow("LandUseBlocks", "StormwaterJurisdictionID", true)]
+    [DataRow("WaterQualityManagementPlans", "StormwaterJurisdictionID", true)]
+    [DataRow("Delineations", "IsAnalyzedInModelingModule", true)]
+    // A unit outside every regional subbasin has none to carry.
+    [DataRow("LoadGeneratingUnits", "RegionalSubbasinID", false)]
+    public async Task Tile_ZoomedOutDotsCarryWhatPagesFilterTheLayerBy(string layerKey, string attribute, bool onEveryDot)
+    {
+        // Pages keep part of a layer by filtering it in the browser: the caller's jurisdictions on the
+        // Land Use Block and WQMP lists, the modeled delineations on the modeling maps, one subbasin's
+        // units on its own page. A dot without the attribute would be filtered out with the rest.
+        var known = Known();
+        const int z = 10;
+        var (x, y) = TileAt(known.Longitude, known.Latitude, z);
+
+        var result = await Controller().GetTile(layerKey, z, x, y, CancellationToken.None);
+        if (result is NoContentResult)
+        {
+            Assert.Inconclusive($"Need a zoomed-out {layerKey} tile with something in it.");
+        }
+
+        var features = DecodeTile(result, z, x, y, layerKey);
+
+        var dots = features.Where(f => f.Geometry is NetTopologySuite.Geometries.Point).ToList();
+        if (dots.Count == 0)
+        {
+            Assert.Inconclusive($"Need a zoomed-out {layerKey} tile with shapes small enough to be sent as dots.");
+        }
+
+        var carrying = dots.Count(dot => dot.Attributes.Exists(attribute));
+        if (onEveryDot)
+        {
+            Assert.AreEqual(dots.Count, carrying, $"Every {layerKey} dot carries {attribute}.");
+        }
+        else
+        {
+            Assert.IsTrue(carrying > 0, $"{layerKey} dots carry {attribute} where the shape has one.");
+        }
+    }
+
+    [TestMethod]
     public async Task Tile_ZoomedOutSendsSmallDelineationsAsDotsAndLargeOnesAsOutlines()
     {
         var known = Known();
@@ -231,8 +271,8 @@ public class MapLayerEndpointTests
 
         foreach (var dot in dots)
         {
-            CollectionAssert.IsSubsetOf(dot.Attributes.GetNames(), new[] { "DelineationType", "DelineationStatus" },
-                "A dot carries only what colours it: no id, so dots on the same spot can be sent once.");
+            CollectionAssert.IsSubsetOf(dot.Attributes.GetNames(), new[] { "DelineationType", "DelineationStatus", "IsAnalyzedInModelingModule" },
+                "A dot carries only what colours it and what pages filter it by: no id, so dots on the same spot can be sent once.");
         }
 
         foreach (var outline in outlines)
@@ -316,6 +356,54 @@ public class MapLayerEndpointTests
         var again = Controller(tileCache: off);
         await again.GetTile("Delineations", z, x, y, CancellationToken.None);
         Assert.AreEqual("miss", again.Response.Headers[MapLayersController.CacheHeader].ToString(), "Zero megabytes turns the cache off.");
+    }
+
+    [TestMethod]
+    [DataRow(MapLayerKey.LoadGeneratingUnits, 12)]
+    [DataRow(MapLayerKey.OnlandVisualTrashAssessmentAreas, 12)]
+    public async Task ZoomedOutTile_ReadFromStoredColumnsHoldsWhatTheIntersectionTestFinds(MapLayerKey key, int z)
+    {
+        var fromStoredColumns = NeptuneMapLayers.CreateRegistry().Get(key);
+        Assert.IsNotNull(fromStoredColumns.Overview?.StoredShape, "This test is for a layer whose zoomed-out tiles are read from stored columns.");
+        var byIntersection = fromStoredColumns with { Overview = fromStoredColumns.Overview! with { StoredShape = null } };
+
+        // The tile that holds the layer's first shape.
+        double longitude, latitude;
+        await using (var connection = new SqlConnection(TestDatabase.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"select top 1 [{fromStoredColumns.GeometryColumn}].STPointN(1).STX, [{fromStoredColumns.GeometryColumn}].STPointN(1).STY " +
+                                  $"from {fromStoredColumns.View} where [{fromStoredColumns.GeometryColumn}] is not null order by [{fromStoredColumns.IDColumn}]";
+            await using var row = await command.ExecuteReaderAsync();
+            if (!await row.ReadAsync())
+            {
+                Assert.Inconclusive($"This database has no {key} to test against.");
+            }
+
+            (longitude, latitude) = (row.GetDouble(0), row.GetDouble(1));
+        }
+
+        var (x, y) = TileAt(longitude, latitude, z);
+        var reader = new MapLayerReader(Options.Create(new MapLayerOptions { ConnectionString = TestDatabase.ConnectionString }), NullLogger<MapLayerReader>.Instance);
+        var stored = await reader.ReadTileAsync(fromStoredColumns, z, x, y, [], CancellationToken.None);
+        var intersected = await reader.ReadTileAsync(byIntersection, z, x, y, [], CancellationToken.None);
+
+        HashSet<int> Shapes(MapLayerReadResult result) => result.Features
+            .Where(f => f.Geometry is not NetTopologySuite.Geometries.Point)
+            .Select(f => Convert.ToInt32(f.Attributes[fromStoredColumns.IDColumn]))
+            .ToHashSet();
+        var storedShapes = Shapes(stored);
+        var intersectedShapes = Shapes(intersected);
+
+        Assert.IsTrue(intersectedShapes.Count > 0, "The tile should hold shapes big enough to draw at this zoom.");
+        Assert.IsTrue(intersectedShapes.IsSubsetOf(storedShapes), "Every shape the intersection test finds, the stored columns find too.");
+        // A shape's box is a looser test than the shape, so the stored columns can take in a few
+        // neighbours whose box reaches the tile. The encoder clips those away.
+        Assert.IsTrue(storedShapes.Count <= intersectedShapes.Count * 1.5 + 5,
+            $"The stored columns found {storedShapes.Count} shapes against {intersectedShapes.Count}.");
+        Assert.AreEqual(intersected.Features.Any(f => f.Geometry is NetTopologySuite.Geometries.Point), stored.Features.Any(f => f.Geometry is NetTopologySuite.Geometries.Point),
+            "Shapes too small to draw come back as points either way.");
     }
 
     [TestMethod]

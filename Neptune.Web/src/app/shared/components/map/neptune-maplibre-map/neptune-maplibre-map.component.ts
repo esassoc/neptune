@@ -1,8 +1,9 @@
-import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, input, OnDestroy, output, signal, viewChild } from "@angular/core";
+import { AfterViewInit, ChangeDetectionStrategy, Component, computed, effect, ElementRef, input, OnDestroy, output, signal, untracked, viewChild } from "@angular/core";
 import { FullscreenControl, LngLatBoundsLike, Map as MapLibreMap, NavigationControl, PaddingOptions, ScaleControl, setWorkerUrl, StyleSpecification } from "maplibre-gl";
-
-/** [west, south, east, north] in longitude/latitude. */
-export type MapBounds = [number, number, number, number];
+import { isSameMapBounds, MapBounds } from "src/app/shared/components/map/map-bounds";
+import { MapDrainageAreaTraceComponent } from "src/app/shared/components/map/map-drainage-area-trace/map-drainage-area-trace.component";
+import { MapLocationSearchComponent } from "src/app/shared/components/map/map-location-search/map-location-search.component";
+import { drawStyleImage, STYLE_IMAGE_PIXEL_RATIO } from "src/app/shared/components/map/map-style-images";
 
 /**
  * Orange County, CA: the same box as LeafletHelperService.defaultBoundingBox, with west and east the right
@@ -86,6 +87,7 @@ function setWorkerUrlOnce(): void {
 @Component({
     selector: "neptune-maplibre-map",
     changeDetection: ChangeDetectionStrategy.OnPush,
+    imports: [MapLocationSearchComponent, MapDrainageAreaTraceComponent],
     templateUrl: "./neptune-maplibre-map.component.html",
     styleUrl: "./neptune-maplibre-map.component.scss",
 })
@@ -95,7 +97,11 @@ export class NeptuneMaplibreMapComponent implements AfterViewInit, OnDestroy {
 
     /** Any CSS height. */
     public readonly height = input("600px");
-    /** Where the map opens: [west, south, east, north]. */
+    /**
+     * Where the map opens: [west, south, east, north]. Given a different box later (the record the page shows
+     * has changed shape, say), the map moves to it. Giving the same numbers again leaves the map where the
+     * user has put it.
+     */
     public readonly bounds = input<MapBounds>(ORANGE_COUNTY_BOUNDS);
     /**
      * Room left between `bounds` and the map's edge, in pixels. Give more at the top when a pin sits on the
@@ -103,6 +109,10 @@ export class NeptuneMaplibreMapComponent implements AfterViewInit, OnDestroy {
      */
     public readonly boundsPadding = input<number | PaddingOptions>(20);
     public readonly initialBasemap = input<BasemapKey>("terrain");
+    /** The "Search locations" box above the map. */
+    public readonly showLocationSearch = input(true);
+    /** "View Drainage Areas" in the map's bottom right corner, for someone signed in. A small map has no room for it. */
+    public readonly showDrainageAreaTrace = input(true);
 
     /** The map, once its style has loaded and layers can be added. */
     public readonly mapReady = output<MapLibreMap>();
@@ -113,8 +123,58 @@ export class NeptuneMaplibreMapComponent implements AfterViewInit, OnDestroy {
     /** Null until the style has loaded. */
     public readonly map = signal<MapLibreMap | null>(null);
 
+    private readonly drainageAreaTrace = viewChild(MapDrainageAreaTraceComponent);
+    /**
+     * True while "View Drainage Areas" is switched on, when a click on the map starts a trace. A page that
+     * gives map clicks a meaning of its own (placing a point) leaves them to the trace meanwhile.
+     */
+    public readonly isTracingDrainageArea = computed(() => this.drainageAreaTrace()?.isOn() ?? false);
+
     private mapInstance: MapLibreMap | null = null;
     private resizeObserver: ResizeObserver | null = null;
+    /** The box the map was last put on, so the same box given again doesn't undo the user's panning. */
+    private shownBounds: MapBounds | null = null;
+    /**
+     * True until the user, or a layer, moves the map off the box it opened on. While it is, a change in the
+     * map's size (the layout settling, a panel beside it opening) fits the box again; once it isn't, the
+     * map stays where it was put.
+     */
+    private isOnOpeningView = true;
+    /** Set while this component moves the map itself, which is not someone moving it off the opening view. */
+    private isMovingItself = false;
+
+    constructor() {
+        effect(() => {
+            const bounds = this.bounds();
+            const map = this.map();
+            if (!map || isSameMapBounds(bounds, this.shownBounds)) {
+                return;
+            }
+            this.shownBounds = bounds;
+            untracked(() => this.moveItself(map, () => map.fitBounds(bounds as LngLatBoundsLike, { padding: this.boundsPadding(), animate: false })));
+            this.isOnOpeningView = true;
+        });
+    }
+
+    private moveItself(map: MapLibreMap, move: () => void): void {
+        this.isMovingItself = true;
+        try {
+            move();
+        } finally {
+            this.isMovingItself = false;
+        }
+    }
+
+    /** The map measures its container once, when created; when its size changes it has to measure again. */
+    private onResize(map: MapLibreMap, container: HTMLElement): void {
+        this.moveItself(map, () => {
+            map.resize();
+            // A hidden map has no size to fit a box to; it is fitted when it is shown again.
+            if (this.isOnOpeningView && this.shownBounds && container.clientWidth > 0 && container.clientHeight > 0) {
+                map.fitBounds(this.shownBounds as LngLatBoundsLike, { padding: this.boundsPadding(), animate: false });
+            }
+        });
+    }
 
     public ngAfterViewInit(): void {
         const container = this.container()?.nativeElement;
@@ -126,11 +186,12 @@ export class NeptuneMaplibreMapComponent implements AfterViewInit, OnDestroy {
         this.activeBasemap.set(this.initialBasemap());
 
         let map: MapLibreMap;
+        this.shownBounds = this.bounds();
         try {
             map = new MapLibreMap({
                 container,
                 style: buildBasemapStyle(this.activeBasemap()),
-                bounds: this.bounds() as LngLatBoundsLike,
+                bounds: this.shownBounds as LngLatBoundsLike,
                 fitBoundsOptions: { padding: this.boundsPadding() },
                 maxZoom: MAX_ZOOM,
                 attributionControl: { compact: true },
@@ -155,14 +216,33 @@ export class NeptuneMaplibreMapComponent implements AfterViewInit, OnDestroy {
         map.addControl(new FullscreenControl({ container: this.frame()?.nativeElement }), "top-left");
         map.addControl(new ScaleControl({ unit: "imperial" }), "bottom-left");
 
+        // A style can fill a shape with a hatch or put arrowheads along a line. The layer components give the
+        // map those pictures before adding a layer that uses one (map-style-images.ts); this is the safety
+        // net for a layer added some other way. It comes too late for tiles already built without the picture.
+        map.on("styleimagemissing", (event) => {
+            const image = map.hasImage(event.id) ? null : drawStyleImage(event.id);
+            if (image) {
+                map.addImage(event.id, image, { pixelRatio: STYLE_IMAGE_PIXEL_RATIO });
+            }
+        });
+
         map.on("load", () => {
             this.map.set(map);
             this.applyBasemap();
             this.mapReady.emit(map);
         });
 
-        // The map measures its container once, when created. If the layout settles later it has to measure again.
-        this.resizeObserver = new ResizeObserver(() => this.mapInstance?.resize());
+        map.on("movestart", () => {
+            if (!this.isMovingItself) {
+                this.isOnOpeningView = false;
+            }
+        });
+
+        this.resizeObserver = new ResizeObserver(() => {
+            if (this.mapInstance) {
+                this.onResize(this.mapInstance, container);
+            }
+        });
         this.resizeObserver.observe(container);
     }
 

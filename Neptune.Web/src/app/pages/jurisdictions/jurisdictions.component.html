@@ -1,24 +1,29 @@
 <page-header pageTitle="Jurisdictions" [customRichTextTypeID]="customRichTextTypeID"></page-header>
 <app-alert-display></app-alert-display>
 <div class="page-body">
-    @if (boundingBox$ | async; as boundingBox) {
-    <hybrid-map-grid
-        [rowData]="jurisdictions$ | async"
-        [columnDefs]="columnDefs"
-        rowSelection="single"
-        downloadFileName="jurisdictions"
-        entityIDField="StormwaterJurisdictionID"
-        (onMapLoad)="handleMapReady($event, boundingBox)"
-        [selectedValue]="selectedJurisdictionID"
-        [selectionFromMap]="selectionFromMap"
-        (selectedValueChange)="onSelectedJurisdictionIDChanged($event)">
-        <jurisdictions-layer
-            [map]="map"
-            [layerControl]="layerControl"
-            [mode]="OverlayMode.ReferenceWithInteractivity"
-            [selectedID]="selectedJurisdictionID"
-            (selected)="onSelectedJurisdictionIDChanged($event, true)">
-        </jurisdictions-layer>
-    </hybrid-map-grid>
+    @if (mapBounds$ | async; as mapBounds) {
+        @let layersOn = mapLayersOn();
+        <map-grid #grid [rowData]="jurisdictions$ | async" [columnDefs]="columnDefs" downloadFileName="jurisdictions" entityIDField="StormwaterJurisdictionID" [bounds]="mapBounds">
+            <map-layer-panel mapTopRight [map]="grid.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+        </map-grid>
+
+        <!-- The layers draw on the grid's map; none renders anything here. A higher sortOrder is drawn on top. -->
+        <map-layer
+            #jurisdictionsLayer
+            [map]="grid.map()"
+            [layerKey]="MapLayerKey.Jurisdictions"
+            styleVariant="jurisdictionOrange"
+            [interactive]="true"
+            [visible]="layersOn.jurisdictions"
+            [sortOrder]="10"
+            (featureClick)="grid.selectFromMap($event.id)"></map-layer>
+        <!-- A jurisdiction picked in the grid is zoomed to; one picked on the map is already in view. -->
+        <map-layer-features
+            [map]="grid.map()"
+            [layerKey]="MapLayerKey.Jurisdictions"
+            [ids]="grid.selectedIDs()"
+            [styleLayers]="selectedStyleLayers"
+            [fitBounds]="grid.selectedInGrid()"
+            [sortOrder]="20"></map-layer-features>
     }
 </div>
