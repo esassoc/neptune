@@ -47,9 +47,10 @@ namespace Neptune.EFModels.Entities
             await dbContext.ProjectNereidResults.Where(x => x.DelineationID == DelineationID).ExecuteDeleteAsync();
             await dbContext.Delineations.Where(x => x.DelineationID == DelineationID).ExecuteDeleteAsync();
             // ExecuteDelete bypasses the change tracker, so the map isn't told by MapLayerChangeInterceptor.
-            // The delineation's load generating units went with it.
+            // The delineation's load generating units and trash generating units went with it.
             await MapLayerVersionBumps.BumpAsync(dbContext, MapLayerVersionBumps.Delineations);
             await MapLayerVersionBumps.BumpAsync(dbContext, MapLayerVersionBumps.LoadGeneratingUnits);
+            await MapLayerVersionBumps.BumpAsync(dbContext, MapLayerVersionBumps.TrashGeneratingUnits);
         }
 
         public static async Task DeleteFull(NeptuneDbContext dbContext, int delineationID)
@@ -74,9 +75,10 @@ namespace Neptune.EFModels.Entities
             await dbContext.ProjectNereidResults.Where(x => x.DelineationID == delineationID).ExecuteDeleteAsync();
             await dbContext.Delineations.Where(x => x.DelineationID == delineationID).ExecuteDeleteAsync();
             // ExecuteDelete bypasses the change tracker, so the map isn't told by MapLayerChangeInterceptor.
-            // The delineation's load generating units went with it.
+            // The delineation's load generating units and trash generating units went with it.
             await MapLayerVersionBumps.BumpAsync(dbContext, MapLayerVersionBumps.Delineations);
             await MapLayerVersionBumps.BumpAsync(dbContext, MapLayerVersionBumps.LoadGeneratingUnits);
+            await MapLayerVersionBumps.BumpAsync(dbContext, MapLayerVersionBumps.TrashGeneratingUnits);
         }
 
         /// <summary>
@@ -111,9 +113,10 @@ namespace Neptune.EFModels.Entities
             }
 
             // ExecuteDelete bypasses the change tracker, so the map isn't told by MapLayerChangeInterceptor.
-            // The delineation's load generating units went with it.
+            // The delineation's load generating units and trash generating units went with it.
             await MapLayerVersionBumps.BumpAsync(dbContext, MapLayerVersionBumps.Delineations);
             await MapLayerVersionBumps.BumpAsync(dbContext, MapLayerVersionBumps.LoadGeneratingUnits);
+            await MapLayerVersionBumps.BumpAsync(dbContext, MapLayerVersionBumps.TrashGeneratingUnits);
         }
     }
 }

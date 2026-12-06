@@ -7,23 +7,46 @@
     @let selectedTreatmentBMPID = selectedTreatmentBMPID$ | async;
 
     @if ((delineations$ | async) !== null) {
-        @if (boundingBox$ | async; as boundingBox) {
-            <neptune-map
-                #mapContainer
-                (onMapLoad)="handleMapReady($event)"
-                [mapHeight]="mapHeight"
-                [showLegend]="false"
-                [style.cursor]="isEditingLocation ? 'crosshair' : ''"
-                [boundingBox]="boundingBox">
-                @if (mapIsReady) {
-                    <regional-subbasins-layer [mode]="OverlayMode.ReferenceOnly" [map]="map" [layerControl]="layerControl" [sortOrder]="10"></regional-subbasins-layer>
-                    <stormwater-network-layer [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="20"></stormwater-network-layer>
-                    <jurisdictions-layer [mode]="OverlayMode.ReferenceOnly" [map]="map" [layerControl]="layerControl" [sortOrder]="30"></jurisdictions-layer>
-                    <wqmps-layer [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="40"></wqmps-layer>
-                    <delineations-layer [isAnalyzedInModelingModule]="true" [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="50"></delineations-layer>
-                    <inventoried-bmps-layer [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="60"></inventoried-bmps-layer>
-                }
-            </neptune-map>
+        @if (mapBounds(); as bounds) {
+            <neptune-maplibre-map #delineationMap [height]="mapHeight" [bounds]="bounds" [boundsPadding]="mapBoundsPadding">
+                <map-layer-panel mapTopRight [map]="delineationMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+                <!-- The selected BMP's delineation, with the buttons to draw, reshape or delete it. -->
+                <map-polygon-editor
+                    [map]="delineationMap.map()"
+                    [geometry]="selectedGeometry()"
+                    (geometryChange)="onSelectedGeometryChange($event)"
+                    noun="Delineation"
+                    [enabled]="canDrawDelineation()"
+                    [visible]="projectDelineationsOn()"
+                    [styleLayers]="selectedDelineationStyleLayers"
+                    [sortOrder]="75"></map-polygon-editor>
+            </neptune-maplibre-map>
+
+            <!-- The layers draw on the map above; none renders anything here. A higher sortOrder is drawn on top. -->
+            <map-reference-layers [map]="delineationMap.map()" [startOn]="referenceLayersStartOn"></map-reference-layers>
+            <!-- The other BMPs' delineations and the project's BMPs. A click on either selects the BMP. -->
+            <map-geojson-layer
+                [map]="delineationMap.map()"
+                [data]="otherDelineations()"
+                [styleLayers]="delineationStyleLayers"
+                [interactive]="true"
+                [visible]="projectDelineationsOn()"
+                [sortOrder]="70"
+                (featureClick)="onDelineationClick($event)"></map-geojson-layer>
+            <map-point-cluster-layer
+                [map]="delineationMap.map()"
+                [data]="treatmentBMPPins()"
+                pinColor="violet"
+                pluralNoun="BMPs"
+                [pinLabel]="treatmentBMPPinLabel"
+                [cluster]="false"
+                idProperty="TreatmentBMPID"
+                [selectedID]="selectedPinID()"
+                selectedPinColor="selected"
+                [goToSelected]="goToSelectedPin()"
+                [visible]="projectBMPsOn()"
+                [sortOrder]="100"
+                (pinClick)="onTreatmentBMPPinClick($event)"></map-point-cluster-layer>
         }
         <div class="mt-4 card">
             <div class="card-body bg-white">
@@ -119,7 +142,7 @@
                                 <button
                                     class="btn btn-primary-outline mt-3"
                                     (click)="toggleIsEditingLocation()"
-                                    [disabled]="drawMapClicked || isPerformingDrawAction || isLoadingSubmit">
+                                    [disabled]="isPerformingDrawAction || isLoadingSubmit">
                                     <i class="fa fa-edit mr-1"></i>{{ isEditingLocation ? "Save Location" : "Edit Location" }}
                                 </button>
                             </div>

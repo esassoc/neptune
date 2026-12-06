@@ -1,13 +1,11 @@
-import { ApplicationRef, ChangeDetectorRef, Component, OnInit } from "@angular/core";
-import { combineLatest, Observable, tap } from "rxjs";
-import * as L from "leaflet";
-import { BoundingBoxDto, DelineationDto, ProjectDto, TreatmentBMPDisplayDto } from "src/app/shared/generated/model/models";
-import { CustomCompileService } from "src/app/shared/services/custom-compile.service";
-import { environment } from "src/environments/environment";
-import { MarkerHelper } from "src/app/shared/helpers/marker-helper";
+import { ApplicationRef, Component, computed, DestroyRef, effect, EnvironmentInjector, inject, OnInit, signal, viewChild } from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { catchError, combineLatest, map, Observable, of, tap } from "rxjs";
+import type { MapMouseEvent, Popup } from "maplibre-gl";
+import { DelineationDto, ProjectDto, TreatmentBMPDisplayDto } from "src/app/shared/generated/model/models";
 import { PrioritizationMetric } from "src/app/shared/models/prioritization-metric";
-import { WfsService } from "src/app/shared/services/wfs.service";
 import { OctaPrioritizationDetailPopupComponent } from "src/app/pages/planning-module/octa-prioritization-detail-popup/octa-prioritization-detail-popup.component";
+import { delineationShapes, treatmentBMPPins } from "src/app/pages/planning-module/planning-map/planning-map-shapes";
 import { ColDef, GridApi, GridReadyEvent } from "ag-grid-community";
 import { UtilityFunctionsService } from "src/app/services/utility-functions.service";
 import { AgGridModule } from "ag-grid-angular";
@@ -26,14 +24,19 @@ import { NeptuneGridComponent } from "src/app/shared/components/neptune-grid/nep
 import { PageHeaderComponent } from "src/app/shared/components/page-header/page-header.component";
 import { IconComponent } from "src/app/shared/components/icon/icon.component";
 import { ExpandCollapseDirective } from "src/app/shared/directives/expand-collapse.directive";
-import { NeptuneMapComponent, NeptuneMapInitEvent } from "src/app/shared/components/leaflet/neptune-map/neptune-map.component";
-import { RegionalSubbasinsLayerComponent } from "src/app/shared/components/leaflet/layers/regional-subbasins-layer/regional-subbasins-layer.component";
-import { DelineationsLayerComponent } from "src/app/shared/components/leaflet/layers/delineations-layer/delineations-layer.component";
-import { JurisdictionsLayerComponent } from "src/app/shared/components/leaflet/layers/jurisdictions-layer/jurisdictions-layer.component";
-import { WqmpsLayerComponent } from "src/app/shared/components/leaflet/layers/wqmps-layer/wqmps-layer.component";
-import { StormwaterNetworkLayerComponent } from "src/app/shared/components/leaflet/layers/stormwater-network-layer/stormwater-network-layer.component";
-import { InventoriedBMPsLayerComponent } from "src/app/shared/components/leaflet/layers/inventoried-bmps-layer/inventoried-bmps-layer.component";
-import { OverlayMode } from "src/app/shared/components/leaflet/layers/generic-wms-wfs-layer/overlay-mode.enum";
+import { boundsOfBoundingBox, boundsOfGeoJSON, MapBounds } from "src/app/shared/components/map/map-bounds";
+import { openComponentPopup } from "src/app/shared/components/map/map-component-popup";
+import { MapGeojsonLayerComponent } from "src/app/shared/components/map/map-geojson-layer/map-geojson-layer.component";
+import { MapLayerManifestService } from "src/app/shared/components/map/map-layer-manifest.service";
+import { isMapUsable } from "src/app/shared/components/map/map-layer-order";
+import { MapLayerPanelChange, MapLayerPanelComponent, MapLayerPanelItem } from "src/app/shared/components/map/map-layer-panel/map-layer-panel.component";
+import { outlineStyleLayers } from "src/app/shared/components/map/map-layer-styles";
+import { MapLayerComponent } from "src/app/shared/components/map/map-layer/map-layer.component";
+import { MapPinClick, MapPointClusterLayerComponent } from "src/app/shared/components/map/map-point-cluster-layer/map-point-cluster-layer.component";
+import { MapReferenceLayersComponent } from "src/app/shared/components/map/map-reference-layers/map-reference-layers.component";
+import { treatmentBMPPinLabel } from "src/app/shared/components/map/map-treatment-bmp-popup";
+import { NeptuneMaplibreMapComponent, ORANGE_COUNTY_BOUNDS } from "src/app/shared/components/map/neptune-maplibre-map/neptune-maplibre-map.component";
+import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
 
 @Component({
     selector: "planning-map",
@@ -50,72 +53,142 @@ import { OverlayMode } from "src/app/shared/components/leaflet/layers/generic-wm
         NeptuneGridComponent,
         PageHeaderComponent,
         IconComponent,
-        NeptuneMapComponent,
-        RegionalSubbasinsLayerComponent,
-        DelineationsLayerComponent,
-        JurisdictionsLayerComponent,
-        WqmpsLayerComponent,
-        StormwaterNetworkLayerComponent,
-        InventoriedBMPsLayerComponent,
+        NeptuneMaplibreMapComponent,
+        MapLayerComponent,
+        MapLayerPanelComponent,
+        MapGeojsonLayerComponent,
+        MapPointClusterLayerComponent,
+        MapReferenceLayersComponent,
         AsyncPipe,
     ],
 })
 export class PlanningMapComponent implements OnInit {
-    public OverlayMode = OverlayMode;
+    public readonly MapLayerKey = MapLayerKey;
     public customRichTextTypeID = NeptunePageTypeEnum.HippocampPlanningMap;
 
-    public mapIsReady: boolean = false;
+    private readonly destroyRef = inject(DestroyRef);
+    private readonly applicationRef = inject(ApplicationRef);
+    private readonly environmentInjector = inject(EnvironmentInjector);
+    private readonly mapLayerManifestService = inject(MapLayerManifestService);
+
+    // The map is drawn with MapLibre from layers the API serves (NPT-1165).
+    private readonly mapHost = viewChild(NeptuneMaplibreMapComponent);
+
     public projects: Array<ProjectDto>;
     public planningMapInitData$: Observable<PlanningMapInitData>;
-    private treatmentBMPs: Array<TreatmentBMPDisplayDto>;
-    private delineations: Array<DelineationDto>;
-    public selectedTreatmentBMP: TreatmentBMPDisplayDto;
-    public relatedTreatmentBMPs: Array<TreatmentBMPDisplayDto>;
-    public selectedDelineation: DelineationDto;
-    public selectedProject: ProjectDto;
+    private readonly treatmentBMPs = signal<TreatmentBMPDisplayDto[]>([]);
+    private readonly delineations = signal<DelineationDto[]>([]);
+    public readonly selectedTreatmentBMP = signal<TreatmentBMPDisplayDto | null>(null);
+    public readonly selectedProject = signal<ProjectDto | null>(null);
     public gridApi: GridApi;
 
+    /** The selected project's BMPs. */
+    public readonly relatedTreatmentBMPs = computed(() => {
+        const projectID = this.selectedProject()?.ProjectID;
+        return projectID == null ? [] : this.treatmentBMPs().filter((x) => x.ProjectID == projectID);
+    });
+    /** The selected project's BMPs other than the selected one, each offered with a Select button. */
+    public readonly otherTreatmentBMPs = computed(() => {
+        const selectedTreatmentBMPID = this.selectedTreatmentBMP()?.TreatmentBMPID;
+        return this.relatedTreatmentBMPs().filter((x) => x.TreatmentBMPID != selectedTreatmentBMPID);
+    });
+    public readonly selectedDelineation = computed(() => {
+        const treatmentBMPID = this.selectedTreatmentBMP()?.TreatmentBMPID;
+        return treatmentBMPID == null ? null : (this.delineations().find((x) => x.TreatmentBMPID == treatmentBMPID) ?? null);
+    });
+    public readonly selectedTreatmentBMPID = computed(() => this.selectedTreatmentBMP()?.TreatmentBMPID ?? null);
+
     public mapHeight = window.innerHeight - window.innerHeight * 0.2 + "px";
-    public map: L.Map;
-    public plannedProjectTreatmentBMPsLayer: L.GeoJSON<any>;
-    public selectedProjectDelineationsLayer: L.GeoJSON<any>;
-    public boundingBox$: Observable<BoundingBoxDto>;
-    public layerControl: L.Control.Layers;
+    /** Where the map is: the caller's jurisdictions when it opens, then the project last selected. */
+    public readonly mapBounds = signal<MapBounds | null>(null);
 
     //this is needed to allow binding to the static class
     public PrioritizationMetric = PrioritizationMetric;
     public prioritizationMetrics = Object.values(PrioritizationMetric);
-    public selectedPrioritizationMetric = PrioritizationMetric.NoMetric;
-    public prioritizationMetricOverlayLayer: L.Layer;
+    // A signal behind a plain property, so the dropdown can stay two-way bound and the map still follows.
+    private readonly prioritizationMetric = signal<PrioritizationMetric>(PrioritizationMetric.NoMetric);
+    public get selectedPrioritizationMetric(): PrioritizationMetric {
+        return this.prioritizationMetric();
+    }
+    public set selectedPrioritizationMetric(value: PrioritizationMetric) {
+        this.prioritizationMetric.set(value);
+    }
+    /** The OCTA prioritization layer's style for the chosen metric; null for "No Metric, Map Only". */
+    public readonly prioritizationStyleVariant = computed(() => this.prioritizationMetric().styleVariant);
 
-    private delineationDefaultStyle = {
-        color: "#51F6F8",
-        fillOpacity: 0.2,
-        opacity: 1,
-    };
-    private delineationSelectedStyle = {
-        color: "yellow",
-        fillOpacity: 0.2,
-        opacity: 1,
-    };
-    private plannedTreatmentBMPOverlayName = "Project BMPs";
+    /** The planned projects' BMPs, one pin each. */
+    public readonly treatmentBMPPins = computed(() => treatmentBMPPins(this.treatmentBMPs()));
+    public readonly treatmentBMPPinLabel = treatmentBMPPinLabel;
+    public readonly projectBMPsOn = signal(true);
+
+    /** The selected project's delineations, and over them the selected BMP's own. */
+    public readonly projectDelineations = computed(() => {
+        const treatmentBMPIDs = this.relatedTreatmentBMPs().map((x) => x.TreatmentBMPID);
+        return delineationShapes(this.delineations().filter((x) => treatmentBMPIDs.includes(x.TreatmentBMPID)));
+    });
+    public readonly selectedDelineationShape = computed(() => {
+        const delineation = this.selectedDelineation();
+        return delineation ? delineationShapes([delineation]) : null;
+    });
+    public readonly projectDelineationStyleLayers = outlineStyleLayers("#51F6F8", 3, 0.2);
+    public readonly selectedDelineationStyleLayers = outlineStyleLayers("#ffff00", 3, 0.2);
+
+    private readonly referenceLayers = viewChild(MapReferenceLayersComponent);
+    public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => [
+        { key: "projectBMPs", title: "Project BMPs", visible: this.projectBMPsOn(), legend: [] },
+        ...(this.referenceLayers()?.panelItems() ?? []),
+    ]);
+
+    public setMapLayerOn(change: MapLayerPanelChange): void {
+        if (change.key === "projectBMPs") {
+            this.projectBMPsOn.set(change.visible);
+            return;
+        }
+        this.referenceLayers()?.setVisible(change);
+    }
 
     public columnDefs: ColDef[];
     public paginationPageSize: number = 100;
 
+    /** The open catchment popup, so the next click replaces it. */
+    private prioritizationPopup: Popup | null = null;
+
     constructor(
         private treatmentBMPService: TreatmentBMPService,
         private delineationService: DelineationService,
-        private appRef: ApplicationRef,
-        private compileService: CustomCompileService,
         private stormwaterJurisdictionService: StormwaterJurisdictionService,
         private projectService: ProjectService,
-        private wfsService: WfsService,
         private utilityFunctionsService: UtilityFunctionsService
-    ) {}
+    ) {
+        // A click on the map shows the OCTA prioritization catchment there.
+        effect((onCleanup) => {
+            const map = this.mapHost()?.map();
+            if (!map || !isMapUsable(map)) {
+                return;
+            }
+            map.on("click", this.onMapClick);
+            onCleanup(() => {
+                if (isMapUsable(map)) {
+                    map.off("click", this.onMapClick);
+                }
+            });
+        });
+    }
 
     ngOnInit(): void {
-        this.boundingBox$ = this.stormwaterJurisdictionService.getBoundingBoxStormwaterJurisdiction();
+        this.stormwaterJurisdictionService
+            .getBoundingBoxStormwaterJurisdiction()
+            .pipe(
+                map((boundingBox) => boundsOfBoundingBox(boundingBox) ?? ORANGE_COUNTY_BOUNDS),
+                catchError(() => of(ORANGE_COUNTY_BOUNDS)),
+                takeUntilDestroyed(this.destroyRef)
+            )
+            .subscribe((bounds) => {
+                // A project picked before the box arrived keeps the map.
+                if (!this.mapBounds()) {
+                    this.mapBounds.set(bounds);
+                }
+            });
 
         this.columnDefs = [
             this.utilityFunctionsService.createIDLinkColumnDef("Project ID", "ProjectID", {
@@ -132,22 +205,6 @@ export class PlanningMapComponent implements OnInit {
             this.utilityFunctionsService.createBasicColumnDef("Project Description", "ProjectDescription", { MaxWidth: 250 }),
         ];
 
-        this.compileService.configure(this.appRef);
-    }
-
-    public handleMapReady(event: NeptuneMapInitEvent): void {
-        this.map = event.map;
-        this.layerControl = event.layerControl;
-        this.mapIsReady = true;
-
-        this.registerClickEvents();
-
-        this.map.on("overlayadd overlayremove", (e) => {
-            if (e["name"] != this.plannedTreatmentBMPOverlayName) {
-                return;
-            }
-        });
-
         this.planningMapInitData$ = combineLatest({
             Projects: this.projectService.listProject(),
             TreatmentBMPs: this.treatmentBMPService.listPlannedProjectsTreatmentBMP(),
@@ -155,145 +212,75 @@ export class PlanningMapComponent implements OnInit {
         }).pipe(
             tap((data) => {
                 this.projects = data.Projects;
-                this.treatmentBMPs = data.TreatmentBMPs;
-                this.delineations = data.Delineations;
-                this.initializePanes();
-                this.addTreatmentBMPLayersToMap();
+                this.treatmentBMPs.set(data.TreatmentBMPs);
+                this.delineations.set(data.Delineations);
             })
         );
     }
 
-    public initializePanes(): void {
-        let hippocampChoroplethPane = this.map.createPane("hippocampChoroplethPane");
-        hippocampChoroplethPane.style.zIndex = "300";
-    }
-
-    public registerClickEvents(): void {
-        const wfsService = this.wfsService;
-        const self = this;
-        this.map.on("click", (event: L.LeafletMouseEvent): void => {
-            wfsService.getOCTAPrioritizationMetricsByCoordinate(event.latlng.lng, event.latlng.lat).subscribe((octaPrioritizationFeatureCollection: GeoJSON.FeatureCollection) => {
-                octaPrioritizationFeatureCollection.features.forEach((feature: GeoJSON.Feature) => {
-                    new L.Popup({
-                        minWidth: 500,
-                        autoPanPadding: new L.Point(100, 100),
-                    })
-                        .setLatLng(event.latlng)
-                        .setContent(
-                            this.compileService.compile(OctaPrioritizationDetailPopupComponent, (c) => {
-                                c.instance.feature = feature;
-                            })
-                        )
-                        .openOn(self.map);
-                });
-            });
-        });
-    }
-
-    public addTreatmentBMPLayersToMap(): void {
-        if (this.plannedProjectTreatmentBMPsLayer) {
-            this.map.removeLayer(this.plannedProjectTreatmentBMPsLayer);
-            this.layerControl.removeLayer(this.plannedProjectTreatmentBMPsLayer);
+    private readonly onMapClick = (event: MapMouseEvent): void => {
+        const mapHost = this.mapHost();
+        const map = mapHost?.map();
+        // While "View Drainage Areas" is on, a click starts a trace and nothing else.
+        if (!map || mapHost.isTracingDrainageArea()) {
+            return;
         }
-        // add planned project BMPs layer
-        const projectTreatmentBMPGeoJSON = this.mapTreatmentBMPsToGeoJson(this.treatmentBMPs);
-        this.plannedProjectTreatmentBMPsLayer = new L.GeoJSON(projectTreatmentBMPGeoJSON as any, {
-            pointToLayer: (feature, latlng) => {
-                return L.marker(latlng, { icon: MarkerHelper.treatmentBMPMarker });
-            },
-            onEachFeature: (feature, layer) => {
-                layer.on("click", (e) => {
-                    this.selectTreatmentBMPImpl(feature.properties.TreatmentBMPID);
-                });
-            },
-        });
-        this.plannedProjectTreatmentBMPsLayer["legendHtml"] = "<img src='./assets/main/map-icons/marker-icon-violet.png' style='height:17px'>";
-        this.plannedProjectTreatmentBMPsLayer["sortOrder"] = 100;
-        this.plannedProjectTreatmentBMPsLayer.addTo(this.map);
-        this.layerControl.addOverlay(this.plannedProjectTreatmentBMPsLayer, this.plannedTreatmentBMPOverlayName);
-    }
+        // A click on a BMP pin is for that pin.
+        const target = event.originalEvent?.target as Element | null;
+        if (target && !target.classList?.contains("maplibregl-canvas")) {
+            return;
+        }
+        this.mapLayerManifestService
+            .getFeaturesAt(MapLayerKey.OCTAPrioritizations, event.lngLat.lng, event.lngLat.lat)
+            .pipe(
+                catchError(() => of<GeoJSON.FeatureCollection>({ type: "FeatureCollection", features: [] })),
+                takeUntilDestroyed(this.destroyRef)
+            )
+            .subscribe((catchments) => {
+                const catchment = catchments.features[0];
+                if (!catchment || !isMapUsable(map)) {
+                    return;
+                }
+                this.prioritizationPopup?.remove();
+                this.prioritizationPopup = openComponentPopup(
+                    map,
+                    event.lngLat,
+                    OctaPrioritizationDetailPopupComponent,
+                    this.applicationRef,
+                    this.environmentInjector,
+                    (popup) => (popup.instance.feature = catchment),
+                    "500px"
+                );
+            });
+    };
 
-    private mapTreatmentBMPsToGeoJson(treatmentBMPs: TreatmentBMPDisplayDto[]) {
-        return {
-            type: "FeatureCollection",
-            features: treatmentBMPs.map((x) => {
-                let treatmentBMPGeoJson = {
-                    type: "Feature",
-                    geometry: {
-                        type: "Point",
-                        coordinates: [x.Longitude ?? 0, x.Latitude ?? 0],
-                    },
-                    properties: {
-                        TreatmentBMPID: x.TreatmentBMPID,
-                        TreatmentBMPName: x.TreatmentBMPName,
-                        TreatmentBMPTypeName: x.TreatmentBMPTypeName,
-                        Latitude: x.Latitude,
-                        Longitude: x.Longitude,
-                    },
-                };
-                return treatmentBMPGeoJson;
-            }),
-        };
-    }
-
-    private mapDelineationsToGeoJson(delineations: DelineationDto[]) {
-        return delineations.map((x) => JSON.parse(x.Geometry));
+    public onTreatmentBMPPinClick(click: MapPinClick): void {
+        this.selectTreatmentBMPImpl(Number(click.id));
     }
 
     public selectTreatmentBMPImpl(treatmentBMPID: number) {
-        if (!this.map.hasLayer(this.plannedProjectTreatmentBMPsLayer)) {
-            this.plannedProjectTreatmentBMPsLayer.addTo(this.map);
+        const selectedTreatmentBMP = this.treatmentBMPs().find((x) => x.TreatmentBMPID == treatmentBMPID);
+        if (!selectedTreatmentBMP) {
+            return;
         }
-
-        let selectedTreatmentBMP = this.treatmentBMPs.find((x) => x.TreatmentBMPID == treatmentBMPID);
-        this.selectedTreatmentBMP = selectedTreatmentBMP;
+        // The selected BMP's pin has to be on the map to be seen.
+        this.projectBMPsOn.set(true);
         this.selectProjectImpl(selectedTreatmentBMP.ProjectID);
-        this.plannedProjectTreatmentBMPsLayer.eachLayer((layer: L.Marker) => {
-            if (!layer.feature.properties.DefaultZIndexOffset) {
-                layer.feature.properties.DefaultZIndexOffset = layer.options.zIndexOffset;
-            }
-            layer.setZIndexOffset(10000);
-            layer.setIcon(MarkerHelper.buildDefaultLeafletMarkerFromMarkerPath("/assets/main/map-icons/marker-icon-red.png"));
-        });
-        this.selectedDelineation = this.delineations.find((x) => x.TreatmentBMPID == treatmentBMPID);
+        this.selectedTreatmentBMP.set(selectedTreatmentBMP);
     }
 
     public selectProjectImpl(projectID: number) {
-        if (this.selectedProjectDelineationsLayer) {
-            this.map.removeLayer(this.selectedProjectDelineationsLayer);
-            this.selectedProjectDelineationsLayer = null;
+        this.selectedTreatmentBMP.set(null);
+        this.selectedProject.set(this.projects.find((x) => x.ProjectID == projectID) ?? null);
+
+        // The map goes to the project: its delineations and its BMPs.
+        const relatedPins = treatmentBMPPins(this.relatedTreatmentBMPs());
+        const projectBounds = boundsOfGeoJSON({ type: "FeatureCollection", features: [...this.projectDelineations().features, ...relatedPins.features] });
+        if (projectBounds) {
+            this.mapBounds.set(projectBounds);
         }
 
-        this.selectedDelineation = null;
-
-        this.selectedProject = this.projects.find((x) => x.ProjectID == projectID);
-        this.relatedTreatmentBMPs = this.treatmentBMPs.filter((x) => x.ProjectID == projectID);
-        let relatedTreatmentBMPIDs = this.relatedTreatmentBMPs.map((x) => x.TreatmentBMPID);
-        let featureGroupForZoom = L.featureGroup();
-
-        let relatedDelineations = this.delineations.filter((x) => relatedTreatmentBMPIDs.includes(x.TreatmentBMPID));
-        if (relatedDelineations != null && relatedDelineations.length > 0) {
-            this.selectedProjectDelineationsLayer = new L.GeoJSON(this.mapDelineationsToGeoJson(relatedDelineations) as any, {
-                style: (feature) => {
-                    if (this.selectedTreatmentBMP == null || this.selectedTreatmentBMP.TreatmentBMPID != feature.properties.TreatmentBMPID) {
-                        return this.delineationDefaultStyle;
-                    }
-                    return this.delineationSelectedStyle;
-                },
-            });
-            this.selectedProjectDelineationsLayer.addTo(this.map);
-            this.selectedProjectDelineationsLayer.addTo(featureGroupForZoom);
-        }
-
-        this.map.fitBounds(featureGroupForZoom.getBounds(), { padding: new L.Point(50, 50) });
-        this.plannedProjectTreatmentBMPsLayer.eachLayer((layer: L.Marker) => {
-            layer.setIcon(MarkerHelper.treatmentBMPMarker);
-            if (relatedTreatmentBMPIDs.includes(layer.feature.properties.TreatmentBMPID)) {
-                layer.addTo(featureGroupForZoom);
-            }
-        });
-
-        this.gridApi.forEachNode((node) => {
+        this.gridApi?.forEachNode((node) => {
             if (node.data.ProjectID === projectID) {
                 node.setSelected(true);
                 var rowIndex = node.rowIndex;
@@ -304,51 +291,21 @@ export class PlanningMapComponent implements OnInit {
         });
     }
 
-    public applyPrioritizationMetricOverlay(): void {
-        if (!this.map) {
-            return null;
-        }
-
-        if (this.prioritizationMetricOverlayLayer) {
-            this.map.removeLayer(this.prioritizationMetricOverlayLayer);
-            this.prioritizationMetricOverlayLayer = null;
-        }
-
-        if (this.selectedPrioritizationMetric == PrioritizationMetric.NoMetric) {
-            return null;
-        }
-
-        let prioritizationMetricsWMSOptions = {
-            layers: "Neptune:OCTAPrioritization",
-            transparent: true,
-            format: "image/png",
-            tiled: true,
-            styles: this.selectedPrioritizationMetric.geoserverStyle,
-            pane: "hippocampChoroplethPane",
-        } as L.WMSOptions;
-
-        this.prioritizationMetricOverlayLayer = L.tileLayer.wms(environment.geoserverMapServiceUrl + "/wms?", prioritizationMetricsWMSOptions);
-        this.prioritizationMetricOverlayLayer.addTo(this.map);
-    }
-
     public onSelectionChanged() {
         const selectedNode = this.gridApi.getSelectedNodes()[0];
         // If we have no selected node or our node has already been selected so we can stop infinite looping
-        if (!selectedNode || (this.selectedProject != null && this.selectedProject.ProjectID == selectedNode.data.ProjectID)) {
+        if (!selectedNode || (this.selectedProject() != null && this.selectedProject().ProjectID == selectedNode.data.ProjectID)) {
             return;
         }
-        let treatmentBMPID = this.treatmentBMPs.filter((x) => x.ProjectID == selectedNode.data.ProjectID).map((x) => x.TreatmentBMPID)[0];
+        let treatmentBMPID = this.treatmentBMPs()
+            .filter((x) => x.ProjectID == selectedNode.data.ProjectID)
+            .map((x) => x.TreatmentBMPID)[0];
         if (treatmentBMPID != null) {
             this.selectTreatmentBMPImpl(treatmentBMPID);
             return;
         }
 
         this.selectProjectImpl(selectedNode.data.ProjectID);
-    }
-
-    public getRelatedBMPsToShow() {
-        let selectedTreatmentBMPID = this.selectedTreatmentBMP?.TreatmentBMPID;
-        return this.relatedTreatmentBMPs.filter((x) => x.TreatmentBMPID != selectedTreatmentBMPID);
     }
 
     public onGridReady(event: GridReadyEvent) {

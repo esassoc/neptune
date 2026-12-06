@@ -899,6 +899,13 @@ public partial class NeptuneDbContext : DbContext
             entity.HasKey(e => e.TrashGeneratingUnit4326ID).HasName("PK_TrashGeneratingUnit4326_TrashGeneratingUnit4326ID");
 
             entity.Property(e => e.LastUpdateDate).HasDefaultValueSql("(getdate())", "DF_TrashGeneratingUnit4326_LastUpdateDate");
+            entity.Property(e => e.MapShapeArea).HasComputedColumnSql("(case when [TrashGeneratingUnit4326Geometry].[STIsValid]()=(1) then [TrashGeneratingUnit4326Geometry].[STArea]()  end)", true);
+            entity.Property(e => e.MapShapeCornerX).HasComputedColumnSql("(case when [TrashGeneratingUnit4326Geometry].[STIsValid]()=(1) then [TrashGeneratingUnit4326Geometry].[STPointN]((1)).STX  end)", true);
+            entity.Property(e => e.MapShapeCornerY).HasComputedColumnSql("(case when [TrashGeneratingUnit4326Geometry].[STIsValid]()=(1) then [TrashGeneratingUnit4326Geometry].[STPointN]((1)).STY  end)", true);
+            entity.Property(e => e.MapShapeMaxX).HasComputedColumnSql("(case when [TrashGeneratingUnit4326Geometry].[STIsValid]()=(1) then [TrashGeneratingUnit4326Geometry].[STEnvelope]().STPointN((3)).STX  end)", true);
+            entity.Property(e => e.MapShapeMaxY).HasComputedColumnSql("(case when [TrashGeneratingUnit4326Geometry].[STIsValid]()=(1) then [TrashGeneratingUnit4326Geometry].[STEnvelope]().STPointN((3)).STY  end)", true);
+            entity.Property(e => e.MapShapeMinX).HasComputedColumnSql("(case when [TrashGeneratingUnit4326Geometry].[STIsValid]()=(1) then [TrashGeneratingUnit4326Geometry].[STEnvelope]().STPointN((1)).STX  end)", true);
+            entity.Property(e => e.MapShapeMinY).HasComputedColumnSql("(case when [TrashGeneratingUnit4326Geometry].[STIsValid]()=(1) then [TrashGeneratingUnit4326Geometry].[STEnvelope]().STPointN((1)).STY  end)", true);
 
             entity.HasOne(d => d.StormwaterJurisdiction).WithMany(p => p.TrashGeneratingUnit4326s).OnDelete(DeleteBehavior.ClientSetNull);
         });

@@ -42,6 +42,131 @@ public class MapLayerChangeTests
         Assert.AreEqual(nameof(MapLayerKey.LoadGeneratingUnits), MapLayerVersionBumps.LoadGeneratingUnits);
         Assert.AreEqual(nameof(MapLayerKey.LandUseBlocks), MapLayerVersionBumps.LandUseBlocks);
         Assert.AreEqual(nameof(MapLayerKey.OnlandVisualTrashAssessmentAreas), MapLayerVersionBumps.OnlandVisualTrashAssessmentAreas);
+        Assert.AreEqual(nameof(MapLayerKey.TrashGeneratingUnits), MapLayerVersionBumps.TrashGeneratingUnits);
+        Assert.AreEqual(nameof(MapLayerKey.ParcelsWithWaterQualityManagementPlans), MapLayerVersionBumps.ParcelsWithWaterQualityManagementPlans);
+    }
+
+    [TestMethod]
+    public async Task WhatColoursATrashGeneratingUnitIsAChangeToItsLayerWhereverItIsSaved()
+    {
+        // A unit's colour on the trash map is read through a view over these tables, so a save to any of
+        // them has to raise the TrashGeneratingUnits version, or the map keeps drawing the old colour.
+        async Task<bool> Changes(Func<NeptuneDbContext, Task<bool>> change)
+        {
+            await using var dbContext = Context(withInterceptor: false);
+            if (!await change(dbContext))
+            {
+                Assert.Inconclusive("This database lacks a row this test needs.");
+            }
+
+            return MapLayerChangeInterceptor.LayersChangedBy(dbContext).Contains(MapLayerVersionBumps.TrashGeneratingUnits);
+        }
+
+        Assert.IsTrue(await Changes(async db =>
+        {
+            var block = await db.LandUseBlocks.FirstOrDefaultAsync();
+            if (block != null) block.TrashGenerationRate = (block.TrashGenerationRate ?? 0) + 1;
+            return block != null;
+        }), "A block's trash generation rate is its units' baseline loading rate.");
+
+        Assert.IsFalse(await Changes(async db =>
+        {
+            var block = await db.LandUseBlocks.FirstOrDefaultAsync();
+            if (block != null) block.LandUseDescription += " (edited)";
+            return block != null;
+        }), "A block's description colours nothing.");
+
+        Assert.IsTrue(await Changes(async db =>
+        {
+            var treatmentBMP = await db.TreatmentBMPs.FirstOrDefaultAsync();
+            if (treatmentBMP != null) treatmentBMP.TrashCaptureStatusTypeID = treatmentBMP.TrashCaptureStatusTypeID == 1 ? 2 : 1;
+            return treatmentBMP != null;
+        }), "A BMP's trash capture status is its units' status.");
+
+        Assert.IsFalse(await Changes(async db =>
+        {
+            var treatmentBMP = await db.TreatmentBMPs.FirstOrDefaultAsync();
+            if (treatmentBMP != null) treatmentBMP.Notes += " (edited)";
+            return treatmentBMP != null;
+        }), "A BMP's notes colour nothing.");
+
+        Assert.IsTrue(await Changes(async db =>
+        {
+            var plan = await db.WaterQualityManagementPlans.FirstOrDefaultAsync();
+            if (plan != null) plan.TrashCaptureEffectiveness = (plan.TrashCaptureEffectiveness ?? 0) + 1;
+            return plan != null;
+        }), "A plan's trash capture effectiveness sets its units' loading rate.");
+
+        Assert.IsTrue(await Changes(async db =>
+        {
+            var delineation = await db.Delineations.FirstOrDefaultAsync();
+            if (delineation != null) delineation.IsVerified = !delineation.IsVerified;
+            return delineation != null;
+        }), "A BMP's trash capture counts only while its delineation is verified.");
+
+        Assert.IsTrue(await Changes(async db =>
+        {
+            var area = await db.OnlandVisualTrashAssessmentAreas.FirstOrDefaultAsync();
+            if (area != null) area.OnlandVisualTrashAssessmentBaselineScoreID = (area.OnlandVisualTrashAssessmentBaselineScoreID ?? 0) + 1;
+            return area != null;
+        }), "An area's baseline score sets its units' loading rate.");
+
+        Assert.IsTrue(await Changes(async db =>
+        {
+            var assessment = await db.OnlandVisualTrashAssessments.FirstOrDefaultAsync();
+            if (assessment != null) assessment.OnlandVisualTrashAssessmentScoreID = (assessment.OnlandVisualTrashAssessmentScoreID ?? 0) + 1;
+            return assessment != null;
+        }), "The latest completed assessment gives the units in its area their score.");
+
+        Assert.IsFalse(await Changes(async db =>
+        {
+            var assessment = await db.OnlandVisualTrashAssessments.FirstOrDefaultAsync();
+            if (assessment != null) assessment.Notes += " (edited)";
+            return assessment != null;
+        }), "An assessment's notes colour nothing.");
+    }
+
+    [TestMethod]
+    public async Task APlanGainingOrLosingAParcelIsAChangeToTheParcelsWithPlansLayer()
+    {
+        await using var dbContext = Context(withInterceptor: false);
+        var planParcel = await dbContext.WaterQualityManagementPlanParcels.FirstOrDefaultAsync();
+        if (planParcel == null)
+        {
+            Assert.Inconclusive("This database has no plan with a parcel.");
+        }
+
+        Assert.IsFalse(MapLayerChangeInterceptor.LayersChangedBy(dbContext).Contains(MapLayerVersionBumps.ParcelsWithWaterQualityManagementPlans),
+            "Reading a plan's parcels changes nothing.");
+
+        dbContext.WaterQualityManagementPlanParcels.Remove(planParcel);
+        Assert.IsTrue(MapLayerChangeInterceptor.LayersChangedBy(dbContext).Contains(MapLayerVersionBumps.ParcelsWithWaterQualityManagementPlans),
+            "A parcel a plan no longer covers is no longer shaded.");
+
+        dbContext.ChangeTracker.Clear();
+        dbContext.WaterQualityManagementPlanParcels.Add(new WaterQualityManagementPlanParcel
+        {
+            WaterQualityManagementPlanID = planParcel.WaterQualityManagementPlanID, ParcelID = planParcel.ParcelID,
+        });
+        Assert.IsTrue(MapLayerChangeInterceptor.LayersChangedBy(dbContext).Contains(MapLayerVersionBumps.ParcelsWithWaterQualityManagementPlans),
+            "A parcel a plan newly covers is shaded.");
+    }
+
+    [TestMethod]
+    public async Task AParcelsAddressIsReadByItsID_AndAnUnknownIDHasNone()
+    {
+        // The parcel layer is readable without signing in and carries no address; the pages that list a
+        // clicked parcel's address read it through this lookup, behind the signed-in parcel endpoint.
+        await using var dbContext = Context(withInterceptor: false);
+        var known = await dbContext.Parcels.AsNoTracking().Where(x => x.ParcelAddress != null).OrderBy(x => x.ParcelID).FirstAsync();
+
+        var parcel = await Parcels.GetByIDAsDisplayDtoAsync(dbContext, known.ParcelID);
+
+        Assert.IsNotNull(parcel);
+        Assert.AreEqual(known.ParcelID, parcel.ParcelID);
+        Assert.AreEqual(known.ParcelNumber, parcel.ParcelNumber);
+        Assert.AreEqual(known.ParcelAddress, parcel.ParcelAddress);
+        Assert.IsNull(await Parcels.GetByIDAsDisplayDtoAsync(dbContext, -1));
     }
 
     [TestMethod]

@@ -27,23 +27,56 @@
                     [minTermLength]="2"
                     [formControl]="formGroup.controls.OnlandVisualTrashAssessmentAreaID"
                     bindLabel="OnlandVisualTrashAssessmentAreaName"
-                    bindValue="OnlandVisualTrashAssessmentAreaID"
-                    (change)="onOVTAAreaDropdownChanged($event)"></ng-select>
+                    bindValue="OnlandVisualTrashAssessmentAreaID"></ng-select>
             </div>
         </div>
         }
 
         <div [hidden]="formGroup.controls.AssessingNewArea.value === true">
-            <neptune-map (onMapLoad)="handleMapReady($event)" mapHeight="500px" [showLegend]="true">
-                @if (mapIsReady) {
-                <land-use-block-layer [displayOnLoad]="true" [map]="map" [layerControl]="layerControl" [sortOrder]="10"></land-use-block-layer>
-                } @if (mapIsReady) {
-                <parcel-layer [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="20" styles="parcel_alt"></parcel-layer>
-                }
-            </neptune-map>
+            @let layersOn = mapLayersOn();
+            <neptune-maplibre-map #ovtaMap height="500px" [bounds]="mapBounds()">
+                <map-layer-panel mapTopRight [map]="ovtaMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+            </neptune-maplibre-map>
+
+            <!-- The layers draw on the map above; none renders anything here. A higher sortOrder is drawn on top. -->
+            <map-layer
+                #landUseBlocksLayer
+                [map]="ovtaMap.map()"
+                [layerKey]="MapLayerKey.LandUseBlocks"
+                styleVariant="landUseBlock"
+                [visible]="layersOn.landUseBlocks"
+                [sortOrder]="10"></map-layer>
+            <!-- Every parcel outlined, and over them the parcels a Water Quality Management Plan covers. -->
+            <map-layer #parcelsLayer [map]="ovtaMap.map()" [layerKey]="MapLayerKey.Parcels" styleVariant="parcel" [visible]="layersOn.parcels" [sortOrder]="20"></map-layer>
+            <map-layer
+                #parcelsWithPlansLayer
+                [map]="ovtaMap.map()"
+                [layerKey]="MapLayerKey.ParcelsWithWaterQualityManagementPlans"
+                styleVariant="parcelWithWqmp"
+                [visible]="layersOn.parcels"
+                [sortOrder]="21"></map-layer>
+            <!-- The selected jurisdiction's assessment areas. A click on one picks it. -->
+            <map-layer
+                #areasLayer
+                [map]="ovtaMap.map()"
+                [layerKey]="MapLayerKey.OnlandVisualTrashAssessmentAreas"
+                styleVariant="ovtaAreaPlain"
+                [filter]="areasFilter()"
+                [interactive]="true"
+                [visible]="layersOn.areas"
+                [sortOrder]="30"
+                (featureClick)="onAreaClick($event)"></map-layer>
+            <!-- The picked area, whole, in yellow. The map goes to it. -->
+            <map-layer-features
+                [map]="ovtaMap.map()"
+                [layerKey]="MapLayerKey.OnlandVisualTrashAssessmentAreas"
+                [ids]="selectedAreaIDs()"
+                [styleLayers]="selectedAreaStyleLayers"
+                [fitBounds]="true"
+                [sortOrder]="40"></map-layer-features>
         </div>
     </form>
 </workflow-body>
 <div class="page-footer">
-    <button class="btn btn-primary ml-auto" (click)="save(true)" [disabled]="formGroup.invalid || isLoadingSubmit">Save & Continue</button>
+    <button class="btn btn-primary ml-auto" (click)="save(true)" [disabled]="formGroup.invalid || isLoadingSubmit()">Save & Continue</button>
 </div>

@@ -21,6 +21,15 @@ function registerPmtilesProtocol(): void {
     }
 }
 
+/** The generated client types these responses as a list of features; the API sends a GeoJSON FeatureCollection. */
+function toFeatureCollection(response: unknown): GeoJSON.FeatureCollection {
+    const body = typeof response === "string" ? JSON.parse(response) : response;
+    if (Array.isArray(body)) {
+        return { type: "FeatureCollection", features: body as GeoJSON.Feature[] };
+    }
+    return (body as GeoJSON.FeatureCollection | null) ?? { type: "FeatureCollection", features: [] };
+}
+
 /**
  * How long a manifest that has been read is handed to new callers. Long enough that the layers of one page,
  * which all ask as the map loads, share one request; short enough that a page opened later reads it again,
@@ -121,15 +130,14 @@ export class MapLayerManifestService {
 
     /** Whole features by id (`GET map-layers/{key}/features?ids=`). Features read from tiles are clipped to the tile. */
     public getFeatures(layerKey: MapLayerKey, ids: number[]): Observable<GeoJSON.FeatureCollection> {
-        // The generated client types the response as a list of features; the API sends a GeoJSON FeatureCollection.
-        return this.mapLayersService.getFeaturesMapLayers(layerKey, ids.join(",")).pipe(
-            map((response: unknown) => {
-                const body = typeof response === "string" ? JSON.parse(response) : response;
-                if (Array.isArray(body)) {
-                    return { type: "FeatureCollection", features: body as GeoJSON.Feature[] } as GeoJSON.FeatureCollection;
-                }
-                return body as GeoJSON.FeatureCollection;
-            })
-        );
+        return this.mapLayersService.getFeaturesMapLayers(layerKey, ids.join(",")).pipe(map(toFeatureCollection));
+    }
+
+    /**
+     * The layer's whole features at a point (`GET map-layers/{key}/at`): what a click on the map landed on,
+     * whether or not the layer is switched on, and with the attributes tiles leave out.
+     */
+    public getFeaturesAt(layerKey: MapLayerKey, longitude: number, latitude: number): Observable<GeoJSON.FeatureCollection> {
+        return this.mapLayersService.getFeaturesAtMapLayers(layerKey, longitude, latitude).pipe(map(toFeatureCollection));
     }
 }

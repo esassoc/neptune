@@ -1,21 +1,20 @@
 import * as turf from "@turf/turf";
-import { Component, ElementRef, EventEmitter, OnInit, Output, ViewChild } from "@angular/core";
+import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, OnInit, signal, viewChild } from "@angular/core";
 import { Router } from "@angular/router";
 import { Input } from "@angular/core";
-import L, { PM } from "leaflet";
-import "@geoman-io/leaflet-geoman-free";
-import { BehaviorSubject, distinctUntilChanged, forkJoin, map, Observable } from "rxjs";
-import { BoundingBoxDto } from "src/app/shared/generated/model/bounding-box-dto";
+import type { MapMouseEvent } from "maplibre-gl";
+import { BehaviorSubject, catchError, distinctUntilChanged, forkJoin, map, Observable, of } from "rxjs";
 import { DelineationUpsertDto } from "src/app/shared/generated/model/delineation-upsert-dto";
 import { AlertService } from "src/app/shared/services/alert.service";
 import { Alert } from "src/app/shared/models/alert";
 import { AlertContext } from "src/app/shared/models/enums/alert-context.enum";
-import { MarkerHelper } from "src/app/shared/helpers/marker-helper";
 import { ProjectService } from "src/app/shared/generated/api/project.service";
 import { TreatmentBMPService } from "src/app/shared/generated/api/treatment-bmp.service";
 import { DelineationTypeEnum } from "src/app/shared/generated/enum/delineation-type-enum";
 import { NeptunePageTypeEnum } from "src/app/shared/generated/enum/neptune-page-type-enum";
 import { TreatmentBMPDisplayDto } from "src/app/shared/generated/model/treatment-bmp-display-dto";
+import { delineationShapes, treatmentBMPPins } from "src/app/pages/planning-module/planning-map/planning-map-shapes";
+import { DelineationsBeforeDrawing } from "src/app/pages/planning-module/project-workflow/delineations/delineations-before-drawing";
 import { FieldDefinitionComponent } from "src/app/shared/components/field-definition/field-definition.component";
 import { AsyncPipe } from "@angular/common";
 import { CustomRichTextComponent } from "src/app/shared/components/custom-rich-text/custom-rich-text.component";
@@ -23,15 +22,21 @@ import { PageHeaderComponent } from "src/app/shared/components/page-header/page-
 import { WorkflowBodyComponent } from "src/app/shared/components/workflow-body/workflow-body.component";
 import { AlertDisplayComponent } from "src/app/shared/components/alert-display/alert-display.component";
 import { ProjectWorkflowProgressService } from "src/app/shared/services/project-workflow-progress.service";
-import { DelineationsLayerComponent } from "src/app/shared/components/leaflet/layers/delineations-layer/delineations-layer.component";
-import { JurisdictionsLayerComponent } from "src/app/shared/components/leaflet/layers/jurisdictions-layer/jurisdictions-layer.component";
-import { RegionalSubbasinsLayerComponent } from "src/app/shared/components/leaflet/layers/regional-subbasins-layer/regional-subbasins-layer.component";
-import { StormwaterNetworkLayerComponent } from "src/app/shared/components/leaflet/layers/stormwater-network-layer/stormwater-network-layer.component";
-import { WqmpsLayerComponent } from "src/app/shared/components/leaflet/layers/wqmps-layer/wqmps-layer.component";
-import { NeptuneMapComponent, NeptuneMapInitEvent } from "src/app/shared/components/leaflet/neptune-map/neptune-map.component";
-import { InventoriedBMPsLayerComponent } from "src/app/shared/components/leaflet/layers/inventoried-bmps-layer/inventoried-bmps-layer.component";
-import { LeafletHelperService } from "src/app/shared/services/leaflet-helper.service";
-import { OverlayMode } from "src/app/shared/components/leaflet/layers/generic-wms-wfs-layer/overlay-mode.enum";
+import { boundsOfBoundingBox, boundsOfGeoJSON, MapBounds } from "src/app/shared/components/map/map-bounds";
+import { MapDrawGeometry } from "src/app/shared/components/map/map-draw.service";
+import { MapGeojsonFeatureClick, MapGeojsonLayerComponent } from "src/app/shared/components/map/map-geojson-layer/map-geojson-layer.component";
+import { isMapUsable } from "src/app/shared/components/map/map-layer-order";
+import { MapLayerPanelChange, MapLayerPanelComponent, MapLayerPanelItem } from "src/app/shared/components/map/map-layer-panel/map-layer-panel.component";
+import { MapLayerStyleLayer, outlineStyleLayers } from "src/app/shared/components/map/map-layer-styles";
+import { MAP_PIN_HEIGHT } from "src/app/shared/components/map/map-marker/map-marker.component";
+import { MapPinClick, MapPointClusterLayerComponent } from "src/app/shared/components/map/map-point-cluster-layer/map-point-cluster-layer.component";
+import { MapPolygonEditorComponent } from "src/app/shared/components/map/map-polygon-editor/map-polygon-editor.component";
+import { MapReferenceLayerKey, MapReferenceLayersComponent } from "src/app/shared/components/map/map-reference-layers/map-reference-layers.component";
+import { treatmentBMPPinLabel } from "src/app/shared/components/map/map-treatment-bmp-popup";
+import { NeptuneMaplibreMapComponent, ORANGE_COUNTY_BOUNDS } from "src/app/shared/components/map/neptune-maplibre-map/neptune-maplibre-map.component";
+
+/** Set on the map while a click places the BMP; scss/components/_maplibre.scss turns the pointer into a crosshair. */
+const PLACING_POINT_CLASS = "map-placing-point";
 
 @Component({
     selector: "delineations",
@@ -44,47 +49,40 @@ import { OverlayMode } from "src/app/shared/components/leaflet/layers/generic-wm
         PageHeaderComponent,
         WorkflowBodyComponent,
         AlertDisplayComponent,
-        NeptuneMapComponent,
-        RegionalSubbasinsLayerComponent,
-        DelineationsLayerComponent,
-        JurisdictionsLayerComponent,
-        WqmpsLayerComponent,
-        StormwaterNetworkLayerComponent,
-        InventoriedBMPsLayerComponent,
+        NeptuneMaplibreMapComponent,
+        MapLayerPanelComponent,
+        MapGeojsonLayerComponent,
+        MapPointClusterLayerComponent,
+        MapPolygonEditorComponent,
+        MapReferenceLayersComponent,
     ],
 })
 export class DelineationsComponent implements OnInit {
-    public OverlayMode = OverlayMode;
-    @ViewChild("mapContainer") mapContainer: ElementRef;
-    public mapIsReady: boolean = false;
+    private readonly injector = inject(Injector);
 
-    public drawMapClicked: boolean = false;
+    // The map is drawn with MapLibre from layers the API serves (NPT-1165).
+    private readonly mapHost = viewChild(NeptuneMaplibreMapComponent);
+    private readonly mapElement = viewChild(NeptuneMaplibreMapComponent, { read: ElementRef });
+    private readonly polygonEditor = viewChild(MapPolygonEditorComponent);
+
     public delineations: DelineationUpsertDto[];
     private readonly delineationsSubject = new BehaviorSubject<DelineationUpsertDto[]>([]);
     public readonly delineations$ = this.delineationsSubject.asObservable();
+    /**
+     * The delineations as the map draws them. A delineation is edited in place (its shape redrawn, traced
+     * or deleted), which the map only sees when this is given the list again: see `delineationsChanged`.
+     */
+    private readonly delineationsForMap = signal<DelineationUpsertDto[]>([]);
     private originalDelineations: string;
-    public zoomMapToDefaultExtent: boolean = true;
     public mapHeight: string = "750px";
-    public defaultFitBoundsOptions?: L.FitBoundsOptions = null;
-    public onEachFeatureCallback?: (feature, layer) => void;
 
-    @Output()
-    public afterSetControl: EventEmitter<L.Control.Layers> = new EventEmitter();
+    /** Where the map is: the project when it opens, then the selected BMP's delineation. */
+    public readonly mapBounds = signal<MapBounds | null>(null);
+    /** Room for a pin that sits on the top edge of the box: a pin is drawn above its point. */
+    public readonly mapBoundsPadding = { top: 50 + MAP_PIN_HEIGHT, bottom: 50, left: 50, right: 50 };
 
-    @Output()
-    public afterLoadMap: EventEmitter<L.LeafletEvent> = new EventEmitter();
-
-    @Output()
-    public onMapMoveEnd: EventEmitter<L.LeafletEvent> = new EventEmitter();
-
-    public map: L.Map;
-    public featureLayer: any;
-    public delineationFeatureGroup: L.FeatureGroup = new L.FeatureGroup();
-    public layerControl: L.Control.Layers;
-    public boundingBox$: Observable<BoundingBoxDto>;
     private squareMetersToAcreDivisor: number = 4047;
     public selectedListItem: number;
-    public selectedObjectMarker: L.Layer;
     public selectedDelineation: DelineationUpsertDto;
     public selectedTreatmentBMP: TreatmentBMPDisplayDto;
     private readonly selectedTreatmentBMPSubject = new BehaviorSubject<TreatmentBMPDisplayDto | null>(null);
@@ -93,26 +91,74 @@ export class DelineationsComponent implements OnInit {
         map((bmp) => bmp?.TreatmentBMPID ?? null),
         distinctUntilChanged()
     );
-    public treatmentBMPsLayer: L.GeoJSON<any>;
-    public selectedListItemDetails: { [key: string]: any } = {};
-    private delineationDefaultStyle = {
-        color: "blue",
-        fillOpacity: 0.2,
-        opacity: 0,
-    };
-    private delineationSelectedStyle = {
-        color: "yellow",
-        fillOpacity: 0.2,
-        opacity: 1,
-    };
+    /** The selected BMP, for the map: its pin is drawn in the selected colour, and its delineation is the one that can be drawn or reshaped. */
+    public readonly selectedPinID = signal<number | null>(null);
+
+    /** The project's BMPs that have a position, one pin each. Rebuilt whenever one is moved. */
+    public readonly treatmentBMPPins = signal<GeoJSON.FeatureCollection>({ type: "FeatureCollection", features: [] });
+    public readonly treatmentBMPPinLabel = treatmentBMPPinLabel;
+
+    private readonly delineationShapes = computed(() => delineationShapes(this.delineationsForMap()));
+    /** The delineations of the BMPs that are not selected. A click on one selects its BMP. */
+    public readonly otherDelineations = computed<GeoJSON.FeatureCollection>(() => {
+        const selectedID = this.selectedPinID();
+        return { type: "FeatureCollection", features: this.delineationShapes().features.filter((x) => x.properties?.["TreatmentBMPID"] != selectedID) };
+    });
+    /** The selected BMP's delineation, which the drawing tool shows and edits; null when it has none. */
+    public readonly selectedGeometry = computed<MapDrawGeometry | null>(() => {
+        const selectedID = this.selectedPinID();
+        const geometry = selectedID == null ? null : this.delineationShapes().features.find((x) => x.properties?.["TreatmentBMPID"] == selectedID)?.geometry;
+        return geometry?.type === "Polygon" || geometry?.type === "MultiPolygon" ? geometry : null;
+    });
+    /** A selected BMP with no delineation is gone to by its pin. */
+    public readonly goToSelectedPin = computed(() => this.selectedPinID() != null && this.selectedGeometry() === null);
+    // Blue with no outline, as before, for the delineations at rest; yellow for the selected one.
+    public readonly delineationStyleLayers: MapLayerStyleLayer[] = [{ id: "fill", type: "fill", paint: { "fill-color": "#0000ff", "fill-opacity": 0.2 } }];
+    public readonly selectedDelineationStyleLayers = outlineStyleLayers("#ffff00", 3, 0.2);
+
+    public readonly projectBMPsOn = signal(true);
+    public readonly projectDelineationsOn = signal(true);
+    /** Every reference layer starts switched off here; the project's own BMPs and delineations are what the page is about. */
+    public readonly referenceLayersStartOn: readonly MapReferenceLayerKey[] = [];
+    private readonly referenceLayers = viewChild(MapReferenceLayersComponent);
+    public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => [
+        { key: "projectBMPs", title: "Project BMPs", visible: this.projectBMPsOn(), legend: [] },
+        { key: "projectDelineations", title: "Project Delineations", visible: this.projectDelineationsOn(), legend: [] },
+        ...(this.referenceLayers()?.panelItems() ?? []),
+    ]);
+
+    public setMapLayerOn(change: MapLayerPanelChange): void {
+        if (change.key === "projectBMPs") {
+            this.projectBMPsOn.set(change.visible);
+        } else if (change.key === "projectDelineations") {
+            this.projectDelineationsOn.set(change.visible);
+        } else {
+            this.referenceLayers()?.setVisible(change);
+        }
+    }
+
     @Input() projectID!: number;
     public customRichTextTypeID = NeptunePageTypeEnum.HippocampDelineations;
 
-    public isPerformingDrawAction: boolean = false;
     private newDelineationID: number = -1;
+    private readonly beforeDrawing = new DelineationsBeforeDrawing();
     private readonly isLoadingSubmitSubject = new BehaviorSubject<boolean>(false);
     public readonly isLoadingSubmit$ = this.isLoadingSubmitSubject.asObservable();
-    public isEditingLocation = false;
+    // A signal behind a plain property: while it is on, a click on the map places the selected BMP, the
+    // map's pointer is a crosshair, and the drawing tool is put away.
+    private readonly editingLocation = signal(false);
+    public get isEditingLocation(): boolean {
+        return this.editingLocation();
+    }
+    public set isEditingLocation(value: boolean) {
+        this.editingLocation.set(value);
+    }
+    /** Whether the drawing tool is offered: a BMP is selected and its location is not being edited. */
+    public readonly canDrawDelineation = computed(() => this.selectedPinID() != null && !this.editingLocation());
+    /** True while a new delineation is being drawn and isn't a shape yet; picking another BMP waits until it is. */
+    public get isPerformingDrawAction(): boolean {
+        return this.polygonEditor()?.mode() === "drawing";
+    }
 
     public projectTreatmentBMPs: Array<TreatmentBMPDisplayDto>;
     private readonly projectTreatmentBMPsSubject = new BehaviorSubject<TreatmentBMPDisplayDto[]>([]);
@@ -125,24 +171,43 @@ export class DelineationsComponent implements OnInit {
         private router: Router,
         private alertService: AlertService,
         private projectWorkflowProgressService: ProjectWorkflowProgressService,
-        private projectService: ProjectService,
-        private leafletHelperService: LeafletHelperService
-    ) {}
+        private projectService: ProjectService
+    ) {
+        effect((onCleanup) => {
+            const map = this.mapHost()?.map();
+            if (!map || !isMapUsable(map)) {
+                return;
+            }
+            map.on("click", this.onMapClick);
+            onCleanup(() => {
+                if (isMapUsable(map)) {
+                    map.off("click", this.onMapClick);
+                }
+            });
+        });
+
+        effect(() => {
+            const map = this.mapHost()?.map();
+            const isPlacing = this.editingLocation();
+            if (map && isMapUsable(map)) {
+                map.getCanvasContainer().classList.toggle(PLACING_POINT_CLASS, isPlacing);
+            }
+        });
+    }
 
     public ngOnInit(): void {
-        this.boundingBox$ = this.projectService.getBoundingBoxByProjectIDProject(this.projectID);
-    }
-
-    canExit() {
-        let currentDelineations = JSON.stringify(this.mapDelineationsToGeoJson(this.delineations));
-        return this.originalDelineations == currentDelineations;
-    }
-
-    // 2. Map Setup & Control
-    public handleMapReady(event: NeptuneMapInitEvent): void {
-        this.map = event.map;
-        this.layerControl = event.layerControl;
-        this.mapIsReady = true;
+        this.projectService
+            .getBoundingBoxByProjectIDProject(this.projectID)
+            .pipe(
+                map((boundingBox) => boundsOfBoundingBox(boundingBox) ?? ORANGE_COUNTY_BOUNDS),
+                catchError(() => of(ORANGE_COUNTY_BOUNDS))
+            )
+            .subscribe((bounds) => {
+                // A BMP selected before the box arrived keeps the map.
+                if (!this.mapBounds()) {
+                    this.mapBounds.set(bounds);
+                }
+            });
 
         if (this.projectID) {
             forkJoin({
@@ -156,324 +221,194 @@ export class DelineationsComponent implements OnInit {
                 }
                 if (treatmentBMPs.length == 0) {
                     this.router.navigateByUrl(`/planning/projects/edit/${this.projectID}`);
+                    return;
                 }
 
                 this.projectTreatmentBMPs = treatmentBMPs;
                 this.projectTreatmentBMPsSubject.next(this.projectTreatmentBMPs);
                 this.delineations = delineations;
-                this.delineationsSubject.next(this.delineations ?? []);
+                this.delineationsChanged();
                 this.originalDelineations = JSON.stringify(this.mapDelineationsToGeoJson(this.delineations));
 
-                this.initializeMap();
+                this.updateTreatmentBMPsLayer();
+                this.selectFeatureImpl(this.projectTreatmentBMPs[0].TreatmentBMPID);
             });
         }
-
-        this.registerClickEvents();
     }
 
-    public initializeMap(): void {
-        this.delineationFeatureGroup.addTo(this.map);
-        this.resetDelineationFeatureGroups();
-
-        const treatmentBMPsGeoJson = this.mapTreatmentBMPsToGeoJson(this.projectTreatmentBMPs);
-        this.treatmentBMPsLayer = new L.GeoJSON(treatmentBMPsGeoJson as any, {
-            pointToLayer: (feature, latlng) => {
-                return L.marker(latlng, { icon: MarkerHelper.treatmentBMPMarker });
-            },
-        });
-        this.selectTreatmentBMP(this.projectTreatmentBMPs[0].TreatmentBMPID);
-        this.treatmentBMPsLayer.addTo(this.map);
-        this.setControl();
-        this.selectFeatureImpl(this.selectedTreatmentBMP.TreatmentBMPID);
+    canExit() {
+        let currentDelineations = JSON.stringify(this.mapDelineationsToGeoJson(this.delineations));
+        return this.originalDelineations == currentDelineations;
     }
 
-    public setControl(): void {
-        // Only keep global pm:create for new delineations
-        this.map
-            .on("pm:create", (event: { shape: PM.SUPPORTED_SHAPES; layer: L.Polygon & { toGeoJSON: () => GeoJSON.Feature } }) => {
-                this.isPerformingDrawAction = false;
-                const layer = event.layer;
-                var delineationUpsertDto = this.delineations.find((x) => this.selectedTreatmentBMP.TreatmentBMPID == x.TreatmentBMPID);
-                if (delineationUpsertDto == null) {
-                    delineationUpsertDto = new DelineationUpsertDto({
-                        DelineationID: this.newDelineationID,
-                        TreatmentBMPID: this.selectedTreatmentBMP.TreatmentBMPID,
-                    });
-                    this.delineations = this.delineations.concat(delineationUpsertDto);
-                    this.delineationsSubject.next(this.delineations);
-                    this.newDelineationID--;
-                }
-                delineationUpsertDto.DelineationTypeID = DelineationTypeEnum.Distributed;
-                const geometry = layer.toGeoJSON();
-                geometry.properties = {
-                    TreatmentBMPID: this.selectedTreatmentBMP.TreatmentBMPID,
-                    DelineationID: this.newDelineationID,
-                };
-                delineationUpsertDto.Geometry = JSON.stringify(geometry);
-                delineationUpsertDto.DelineationArea = this.calculateAcreage(layer.toGeoJSON());
-                // Remove the drawn layer to prevent duplicates
-                if (layer && layer.remove) {
-                    layer.remove();
-                }
-                this.resetDelineationFeatureGroups();
-                this.delineationsSubject.next(this.delineations);
-
-                this.selectFeatureImpl(this.selectedTreatmentBMP.TreatmentBMPID, true);
-            })
-            .on("pm:globaleditmodetoggled", (e: any) => {
-                if (e.enabled) {
-                    // When global edit mode is enabled, only allow editing for the selected delineation
-                    this.delineationFeatureGroup.eachLayer((layer: L.Path & { feature?: GeoJSON.Feature }) => {
-                        if (this.selectedDelineation == null || this.selectedDelineation.TreatmentBMPID != layer.feature.properties.TreatmentBMPID) {
-                            if (layer.pm) layer.pm.disable();
-                        } else {
-                            if (layer.pm) layer.pm.enable();
-                        }
-                    });
-                    return;
-                }
-                // Edit mode was just exited, user is done editing
-                // Sync delineation data with edited layers
-                this.getFullyQualifiedJSONGeometryForDelineations(this.delineations);
-                this.resetDelineationFeatureGroups();
-                if (this.selectedTreatmentBMP) {
-                    this.selectFeatureImpl(this.selectedTreatmentBMP.TreatmentBMPID);
-                }
-            })
-            .on("pm:globalremovalmodetoggled", (e: any) => {
-                if (e.enabled) {
-                    var delineationUpsertDto = this.delineations.find((x) => this.selectedTreatmentBMP.TreatmentBMPID == x.TreatmentBMPID);
-                    delineationUpsertDto.Geometry = null;
-                    delineationUpsertDto.DelineationArea = null;
-                    delineationUpsertDto.DelineationTypeID = null;
-                    this.resetDelineationFeatureGroups();
-                    this.map.pm.toggleGlobalRemovalMode();
-                }
-                // Delete mode was just exited, user is done editing
-                // Sync delineation data with edited layers
-                this.getFullyQualifiedJSONGeometryForDelineations(this.delineations);
-                this.resetDelineationFeatureGroups();
-                if (this.selectedTreatmentBMP) {
-                    this.selectFeatureImpl(this.selectedTreatmentBMP.TreatmentBMPID);
-                }
-            });
-        this.addOrRemoveGeomanControl(true);
-        this.afterSetControl.emit(this.layerControl);
-    }
-
-    // 3. Data Mapping & Layer Management
-    private mapTreatmentBMPsToGeoJson(treatmentBMPs: TreatmentBMPDisplayDto[]) {
-        return this.mapToFeatureCollection(
-            treatmentBMPs,
-            (x) => ({ type: "Point", coordinates: [x.Longitude ?? 0, x.Latitude ?? 0] }),
-            (x) => ({
-                TreatmentBMPID: x.TreatmentBMPID,
-                TreatmentBMPName: x.TreatmentBMPName,
-                TreatmentBMPTypeName: x.TreatmentBMPTypeName,
-                Latitude: x.Latitude,
-                Longitude: x.Longitude,
-            })
-        );
-    }
+    // 2. Data Mapping & Layer Management
 
     private mapDelineationsToGeoJson(delineations: DelineationUpsertDto[]) {
         return delineations.filter((x) => x.Geometry != null).map((x) => JSON.parse(x.Geometry));
     }
 
-    public addFeatureCollectionToFeatureGroup(featureJsons: any, featureGroup: L.FeatureGroup) {
-        if (!featureJsons || featureJsons.length == 0) {
-            return;
-        }
-        L.geoJson(featureJsons, {
-            onEachFeature: (feature, layer) => {
-                this.addLayersToFeatureGroup(layer, featureGroup);
-                layer.on("click", (e) => {
-                    if (this.isEditingLocation || this.map.pm.globalRemovalModeEnabled() || this.map.pm.globalEditModeEnabled()) {
-                        return;
-                    }
-                    this.selectFeatureImpl(feature.properties.TreatmentBMPID);
-                });
-                // Attach Geoman events per-layer
-                layer.on("pm:edit", (event) => {
-                    const editedLayer = event.layer as L.Path & { feature?: GeoJSON.Feature; toGeoJSON: () => GeoJSON.Feature };
-                    var delineationUpsertDto = this.delineations.find((x) => editedLayer.feature.properties.TreatmentBMPID == x.TreatmentBMPID);
-                    // Always set delineation type to distributed when edited
-                    delineationUpsertDto.DelineationTypeID = DelineationTypeEnum.Distributed;
-                    this.selectedDelineation.DelineationTypeID = DelineationTypeEnum.Distributed;
-                    delineationUpsertDto.Geometry = JSON.stringify(editedLayer.toGeoJSON());
-                    delineationUpsertDto.DelineationArea = this.calculateAcreage(editedLayer.toGeoJSON());
-                });
-            },
-        });
-    }
-
-    private addLayersToFeatureGroup(layer: any, featureGroup: L.FeatureGroup) {
-        if (layer.getLayers) {
-            layer.getLayers().forEach((l) => {
-                featureGroup.addLayer(l);
-            });
-        } else {
-            featureGroup.addLayer(layer);
+    /** Tell the table and the map that the delineation list, or a delineation in it, has changed. */
+    private delineationsChanged(): void {
+        this.delineations = [...(this.delineations ?? [])];
+        this.delineationsSubject.next(this.delineations);
+        this.delineationsForMap.set(this.delineations);
+        if (this.selectedTreatmentBMP) {
+            this.selectedDelineation = this.delineations.find((x) => x.TreatmentBMPID == this.selectedTreatmentBMP.TreatmentBMPID);
         }
     }
 
-    private resetDelineationFeatureGroups() {
-        this.delineationFeatureGroup.clearLayers();
-        this.addFeatureCollectionToFeatureGroup(this.mapDelineationsToGeoJson(this.delineations), this.delineationFeatureGroup);
+    /** Redraw the pins from the BMPs as they now stand: a BMP moved by a click on the map is edited in place. */
+    public updateTreatmentBMPsLayer() {
+        this.treatmentBMPPins.set(treatmentBMPPins(this.projectTreatmentBMPs ?? []));
     }
 
     public toggleIsEditingLocation() {
         if (this.isEditingLocation) {
             this.save();
+        } else {
+            // The drawing tool is put away while the BMP is being placed; what was drawn so far is kept.
+            this.polygonEditor()?.finish();
         }
         this.isEditingLocation = !this.isEditingLocation;
-        document.querySelector(".leaflet-interactive").setAttribute("style", "cursor: crosshair");
-        this.updateTreatmentBMPsLayer();
-        this.isEditingLocation ? this.addOrRemoveGeomanControl(false) : this.addOrRemoveGeomanControl(true);
     }
 
-    // 4. Selection & Interaction
+    // 3. Selection & Interaction
 
-    public selectFeatureImpl(treatmentBMPID: number, skipDrawCheck: boolean = false) {
-        if (this.isPerformingGeomanAction(skipDrawCheck)) {
+    /**
+     * Select a BMP: its row, its pin and its delineation. While a new delineation is half drawn the
+     * selection stays where it is; one being reshaped is left as it stands and the selection moves.
+     */
+    public selectFeatureImpl(treatmentBMPID: number) {
+        const editor = this.polygonEditor();
+        if (editor?.mode() === "drawing") {
             return;
         }
-
-        let hasFlownToSelectedObject = false;
-
-        this.map.pm.removeControls();
-
-        if (this.selectedListItem) {
-            this.selectedListItem = null;
+        if (treatmentBMPID !== this.selectedTreatmentBMP?.TreatmentBMPID) {
+            editor?.finish();
         }
 
-        if (this.selectedDelineation) {
-            this.selectedDelineation = null;
-        }
-
+        this.selectedListItem = treatmentBMPID;
+        this.selectedTreatmentBMP = this.projectTreatmentBMPs.find((x) => x.TreatmentBMPID == treatmentBMPID);
         this.selectedDelineation = this.delineations?.find((x) => x.TreatmentBMPID == treatmentBMPID);
-        this.delineationFeatureGroup.eachLayer((layer: L.Polygon) => {
-            const isSelected = this.selectedDelineation != null && this.selectedDelineation.TreatmentBMPID == layer.feature.properties.TreatmentBMPID;
-            // Only enable edit mode if global edit mode is active
-            const shouldEdit = isSelected && this.map.pm.globalEditModeEnabled();
-            this.setLayerEditState(layer, isSelected ? this.delineationSelectedStyle : this.delineationDefaultStyle, shouldEdit);
-            if (isSelected) {
-                layer.bringToFront();
-                this.map.flyToBounds(layer.getBounds(), { padding: new L.Point(50, 50) });
-                hasFlownToSelectedObject = true;
-            }
-        });
-
-        this.selectedListItem = treatmentBMPID;
-        this.selectedTreatmentBMP = this.projectTreatmentBMPs.find((x) => x.TreatmentBMPID == treatmentBMPID);
         this.selectedTreatmentBMPSubject.next(this.selectedTreatmentBMP ?? null);
-        this.treatmentBMPsLayer?.eachLayer((layer: L.Marker) => {
-            if (this.selectedTreatmentBMP == null || this.selectedTreatmentBMP.TreatmentBMPID != layer.feature.properties.TreatmentBMPID) {
-                layer.setIcon(MarkerHelper.treatmentBMPMarker).setZIndexOffset(1000);
-                return;
-            }
-            layer.setIcon(MarkerHelper.selectedMarker);
-            layer.setZIndexOffset(10000);
-            if (!hasFlownToSelectedObject) {
-                this.map.flyTo(layer.getLatLng(), 18);
-            }
-        });
-        this.addOrRemoveGeomanControl(true);
+        this.selectedPinID.set(this.selectedTreatmentBMP?.TreatmentBMPID ?? null);
 
-        if (this.drawMapClicked) {
-            if (this.isEditingLocation) {
-                return;
-            }
-            if (this.selectedDelineation?.Geometry != null) {
-                this.map.pm.toggleGlobalEditMode();
-            } else {
-                this.map.pm.enableDraw("Polygon");
-            }
-            this.scrollMapIntoView();
+        // The map goes to the BMP's delineation; one without a delineation is gone to by its pin.
+        const delineationBounds = boundsOfGeoJSON(this.selectedGeometry());
+        if (delineationBounds) {
+            this.mapBounds.set(delineationBounds);
         }
-        this.drawMapClicked = false;
     }
 
-    public registerClickEvents(): void {
-        this.map.on("click", (event: L.LeafletMouseEvent) => {
-            if (!this.isEditingLocation || this.isPerformingGeomanAction()) {
-                return;
-            }
-            if (this.selectedObjectMarker) {
-                this.map.removeLayer(this.selectedObjectMarker);
-            }
-            this.selectedObjectMarker = L.marker(event.latlng, { icon: MarkerHelper.selectedMarker, zIndexOffset: 1000 });
-
-            this.selectedObjectMarker.addTo(this.map);
-
-            this.selectedTreatmentBMP.Latitude = event.latlng.lat;
-            this.selectedTreatmentBMP.Longitude = event.latlng.lng;
-            this.selectedTreatmentBMPSubject.next(this.selectedTreatmentBMP);
-            this.projectTreatmentBMPsSubject.next(this.projectTreatmentBMPs);
-            this.updateTreatmentBMPsLayer();
-        });
+    public onTreatmentBMPPinClick(click: MapPinClick): void {
+        // While a BMP is being placed, a click is for placing it.
+        if (this.isEditingLocation) {
+            return;
+        }
+        this.selectFeatureImpl(Number(click.id));
     }
 
-    public selectTreatmentBMP(treatmentBMPID: number) {
-        this.isEditingLocation = false;
-        this.selectTreatmentBMPImpl(treatmentBMPID);
+    public onDelineationClick(click: MapGeojsonFeatureClick): void {
+        // While a BMP is being placed or a delineation is being drawn or reshaped, a click on the map is for that.
+        if (this.isEditingLocation || this.polygonEditor()?.isWorking()) {
+            return;
+        }
+        const treatmentBMPID = Number(click.properties["TreatmentBMPID"]);
+        if (Number.isFinite(treatmentBMPID)) {
+            this.selectFeatureImpl(treatmentBMPID);
+        }
+    }
+
+    /** While "Edit Location" is on, a click on the map puts the selected BMP there. */
+    private readonly onMapClick = (event: MapMouseEvent): void => {
+        if (!this.isEditingLocation || !this.selectedTreatmentBMP || this.mapHost()?.isTracingDrainageArea()) {
+            return;
+        }
+        // A click on a pin is not a click on the map.
+        const target = event.originalEvent?.target as Element | null;
+        if (target && !target.classList?.contains("maplibregl-canvas")) {
+            return;
+        }
+        this.selectedTreatmentBMP.Latitude = event.lngLat.lat;
+        this.selectedTreatmentBMP.Longitude = event.lngLat.lng;
+        this.selectedTreatmentBMPSubject.next(this.selectedTreatmentBMP);
+        this.projectTreatmentBMPsSubject.next(this.projectTreatmentBMPs);
         this.updateTreatmentBMPsLayer();
-    }
-
-    private selectTreatmentBMPImpl(treatmentBMPID: number) {
-        this.clearSelectedItem();
-
-        this.selectedListItem = treatmentBMPID;
-        let selectedNumber = null;
-        let selectedAttributes = null;
-        this.selectedTreatmentBMP = this.projectTreatmentBMPs.find((x) => x.TreatmentBMPID == treatmentBMPID);
-        this.selectedTreatmentBMPSubject.next(this.selectedTreatmentBMP ?? null);
-        selectedAttributes = [
-            `<strong>Type:</strong> ${this.selectedTreatmentBMP.TreatmentBMPTypeName}`,
-            `<strong>Latitude:</strong> ${this.selectedTreatmentBMP.Latitude}`,
-            `<strong>Longitude:</strong> ${this.selectedTreatmentBMP.Longitude}`,
-        ];
-
-        if (this.selectedTreatmentBMP && this.selectedTreatmentBMP.Latitude && this.selectedTreatmentBMP.Longitude) {
-            this.selectedListItemDetails.title = `${selectedNumber}`;
-            this.selectedListItemDetails.attributes = selectedAttributes;
-        }
-    }
+    };
 
     scrollMapIntoView(): void {
-        let mapElement = document.getElementById(this.mapContainer["mapID"]);
-        if (mapElement) {
-            mapElement.scrollIntoView({ behavior: "smooth", block: "center" });
-        }
+        (this.mapElement()?.nativeElement as HTMLElement | undefined)?.scrollIntoView({ behavior: "smooth", block: "center" });
     }
 
-    // 5. Delineation Actions
-    public drawDelineationForTreatmentBMP(treatmentBMPID: number) {
-        this.drawMapClicked = true;
+    // 4. Delineation Actions
 
-        let delineationForTreatmentBMP = this.delineations.find((x) => x.TreatmentBMPID == treatmentBMPID);
-        if (delineationForTreatmentBMP) {
-            this.selectFeatureImpl(treatmentBMPID);
+    /** "Draw on Map": select the BMP and open the drawing tool on it, to reshape its delineation or draw one. */
+    public drawDelineationForTreatmentBMP(treatmentBMPID: number) {
+        this.selectFeatureImpl(treatmentBMPID);
+        if (this.selectedTreatmentBMP?.TreatmentBMPID !== treatmentBMPID) {
             return;
         }
-
-        var newDelineation = new DelineationUpsertDto({
-            DelineationTypeID: DelineationTypeEnum.Distributed,
-            TreatmentBMPID: treatmentBMPID,
-        });
-
-        this.delineations = this.delineations.concat(newDelineation);
-        this.delineationsSubject.next(this.delineations);
-        this.selectFeatureImpl(treatmentBMPID);
+        // The drawing tool goes with the "Project Delineations" layer; asking to draw switches the layer back on.
+        this.projectDelineationsOn.set(true);
+        this.scrollMapIntoView();
+        // The drawing tool learns of the newly selected BMP's shape when the page next draws; it is opened after that.
+        afterNextRender(
+            () => {
+                const editor = this.polygonEditor();
+                if (!editor || this.isEditingLocation || editor.isWorking()) {
+                    return;
+                }
+                if (this.selectedGeometry()) {
+                    editor.startEdit();
+                } else {
+                    editor.startDraw();
+                }
+            },
+            { injector: this.injector }
+        );
     }
 
-    public getFullyQualifiedJSONGeometryForDelineations(delineations: DelineationUpsertDto[]) {
-        //We need a fully qualified geojson string and above we are just getting the geometry
-        //Possible can remove the update above if we are always going to do it here
-        this.delineationFeatureGroup.eachLayer((layer: L.Path & { feature?: GeoJSON.Feature; toGeoJSON: () => GeoJSON.Feature }) => {
-            var delineationUpsertDto = delineations.find((x) => x.TreatmentBMPID == layer.feature.properties.TreatmentBMPID);
-            delineationUpsertDto.Geometry = JSON.stringify(layer.toGeoJSON());
-        });
+    /**
+     * The drawing tool changed the selected BMP's delineation: a shape drawn or reshaped makes it a
+     * distributed delineation with that shape; a deleted shape leaves the BMP without one. An edit that
+     * moves nothing never gets here, and one that is undone leaves the delineation as it was.
+     */
+    public onSelectedGeometryChange(geometry: MapDrawGeometry | null): void {
+        const treatmentBMPID = this.selectedTreatmentBMP?.TreatmentBMPID;
+        if (treatmentBMPID == null) {
+            return;
+        }
+        let delineationUpsertDto = this.delineations.find((x) => x.TreatmentBMPID == treatmentBMPID);
+        if (geometry && delineationUpsertDto) {
+            // "Undo Changes" gives back the shape the edit began with: the delineation is what it was then, type and all.
+            if (this.beforeDrawing.restore(geometry, delineationUpsertDto)) {
+                this.delineationsChanged();
+                return;
+            }
+            this.beforeDrawing.remember(this.selectedGeometry(), delineationUpsertDto);
+        }
+        if (!geometry) {
+            if (delineationUpsertDto) {
+                delineationUpsertDto.Geometry = null;
+                delineationUpsertDto.DelineationArea = null;
+                delineationUpsertDto.DelineationTypeID = null;
+                this.delineationsChanged();
+            }
+            return;
+        }
+        if (delineationUpsertDto == null) {
+            delineationUpsertDto = new DelineationUpsertDto({
+                DelineationID: this.newDelineationID,
+                TreatmentBMPID: treatmentBMPID,
+            });
+            this.delineations = this.delineations.concat(delineationUpsertDto);
+            this.newDelineationID--;
+        }
+        const feature: GeoJSON.Feature = { type: "Feature", geometry, properties: { TreatmentBMPID: treatmentBMPID, DelineationID: delineationUpsertDto.DelineationID } };
+        delineationUpsertDto.DelineationTypeID = DelineationTypeEnum.Distributed;
+        delineationUpsertDto.Geometry = JSON.stringify(feature);
+        delineationUpsertDto.DelineationArea = this.calculateAcreage(feature);
+        this.delineationsChanged();
     }
 
     public getUpstreamRSBCatchmentForTreatmentBMP(treatmentBMPID: number) {
@@ -484,21 +419,20 @@ export class DelineationsComponent implements OnInit {
                     TreatmentBMPID: treatmentBMPID,
                 });
                 this.delineations = this.delineations.concat(currentDelineationForTreatmentBMP);
-                this.delineationsSubject.next(this.delineations);
             }
             currentDelineationForTreatmentBMP.DelineationTypeID = DelineationTypeEnum.Centralized;
             currentDelineationForTreatmentBMP.Geometry = result.GeometryGeoJSON;
             currentDelineationForTreatmentBMP.DelineationArea = result.Area;
-            this.resetDelineationFeatureGroups();
-            this.delineationsSubject.next(this.delineations);
-            this.selectFeatureImpl(this.selectedTreatmentBMP.TreatmentBMPID);
+            this.delineationsChanged();
+            if (this.selectedTreatmentBMP) {
+                this.selectFeatureImpl(this.selectedTreatmentBMP.TreatmentBMPID);
+            }
         });
     }
 
     public save(continueToNextStep?: boolean) {
         this.isLoadingSubmitSubject.next(true);
         this.alertService.clearAlerts();
-        this.getFullyQualifiedJSONGeometryForDelineations(this.delineations);
         var updatedDelineations = this.delineations.filter((x) => x.Geometry != null);
         forkJoin({
             delineations: this.projectService.mergeDelineationsForProjectProject(this.projectID, updatedDelineations),
@@ -510,9 +444,8 @@ export class DelineationsComponent implements OnInit {
                 this.projectWorkflowProgressService.updateProgress(this.projectID);
                 this.projectService.listDelineationsByProjectIDProject(this.projectID).subscribe((delineations) => {
                     this.delineations = delineations;
-                    this.delineationsSubject.next(this.delineations ?? []);
+                    this.delineationsChanged();
                     this.originalDelineations = JSON.stringify(this.mapDelineationsToGeoJson(this.delineations));
-                    this.resetDelineationFeatureGroups();
                     this.selectFeatureImpl(this.selectedTreatmentBMP.TreatmentBMPID);
 
                     if (continueToNextStep) {
@@ -532,35 +465,13 @@ export class DelineationsComponent implements OnInit {
         });
     }
 
-    // 6. Utility & State
-    // --- Helper Functions ---
-    private setLayerEditState(layer: any, style: any, editable: boolean) {
-        layer.setStyle(style);
-        if (layer.pm) {
-            editable ? layer.pm.enable() : layer.pm.disable();
-        }
-    }
+    // 5. Utility & State
 
     private calculateAcreage(geoJson: any): number {
         return +(turf.area(geoJson) / this.squareMetersToAcreDivisor).toFixed(2);
     }
 
-    private mapToFeatureCollection(items: any[], geometryMapper: (item: any) => any, propertiesMapper: (item: any) => any) {
-        return {
-            type: "FeatureCollection",
-            features: items.map((item) => ({
-                type: "Feature",
-                geometry: geometryMapper(item),
-                properties: propertiesMapper(item),
-            })),
-        };
-    }
-    public isPerformingGeomanAction(skipDrawCheck: boolean = false): boolean {
-        //MP 10/1/25 - Added skipDrawCheck because the global draw mode remains enabled momentarily after drawing a shape is complete
-        return (this.map?.pm?.globalDrawModeEnabled() && !skipDrawCheck) || this.map?.pm?.globalEditModeEnabled() || this.map?.pm?.globalRemovalModeEnabled();
-    }
-
-    // 7. Getters
+    // 6. Getters
     public treatmentBMPHasDelineationGeometry(treatmentBMPID: number) {
         return this.delineations?.find((x) => x.TreatmentBMPID == treatmentBMPID)?.Geometry;
     }
@@ -579,58 +490,5 @@ export class DelineationsComponent implements OnInit {
 
     public treatmentBMPHasDelineation(treatmentBMPID: number) {
         return this.delineations?.find((x) => x.TreatmentBMPID == treatmentBMPID) != null;
-    }
-
-    public updateTreatmentBMPsLayer() {
-        if (this.treatmentBMPsLayer) {
-            this.map.removeLayer(this.treatmentBMPsLayer);
-            this.treatmentBMPsLayer = null;
-        }
-        const treatmentBMPsGeoJson = this.mapTreatmentBMPsToGeoJson(this.projectTreatmentBMPs);
-        this.treatmentBMPsLayer = new L.GeoJSON(treatmentBMPsGeoJson as any, {
-            pointToLayer: (feature, latlng) => {
-                if (feature.properties.TreatmentBMPID == this.selectedTreatmentBMP?.TreatmentBMPID) {
-                    return L.marker(latlng, { icon: MarkerHelper.selectedMarker });
-                }
-                return L.marker(latlng, { icon: MarkerHelper.treatmentBMPMarker });
-            },
-            onEachFeature: (feature, layer: L.Marker) => {
-                if (this.selectedTreatmentBMP != null) {
-                    if (layer.feature.properties.TreatmentBMPID != this.selectedTreatmentBMP.TreatmentBMPID) {
-                        return;
-                    }
-                    this.map.flyTo(layer.getLatLng(), 18);
-                }
-            },
-        });
-        this.treatmentBMPsLayer.addTo(this.map);
-        this.treatmentBMPsLayer.on("click", (event: L.LeafletEvent) => {
-            if (this.isEditingLocation) {
-                return;
-            }
-            this.selectFeatureImpl(event.propagatedFrom.feature.properties.TreatmentBMPID);
-        });
-    }
-
-    public addOrRemoveGeomanControl(turnOn: boolean) {
-        if (turnOn) {
-            // Show delete only if selected TreatmentBMP has a delineation
-            const bmpSelected = !!this.selectedTreatmentBMP;
-            const hasDelineation = bmpSelected && !!(this.selectedDelineation && this.selectedDelineation.Geometry);
-            this.leafletHelperService.setupGeomanControls(this.map, !hasDelineation, hasDelineation, hasDelineation, "Delineation");
-            return;
-        }
-        this.map.pm.removeControls();
-    }
-
-    private clearSelectedItem() {
-        if (this.selectedListItem) {
-            this.selectedListItem = null;
-            this.selectedListItemDetails = {};
-            if (this.selectedObjectMarker) {
-                this.map.removeLayer(this.selectedObjectMarker);
-            }
-            this.selectedObjectMarker = null;
-        }
     }
 }

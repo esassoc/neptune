@@ -8,57 +8,78 @@
       To move an observation, click the pencil icon and then either drag the marker or click a new location on the map.
     </p>
     <div class="mb-3" style="display: flex; align-items: center">
-      <button class="btn btn-primary btn-sm mr-2" [disabled]="!mapIsReady() || isLoadingSubmit || isAddingObservation || isEditingLocation" (click)="goToCurrentLocation()">Record Observation at Current Location</button>
-      <button class="btn btn-primary btn-sm mr-2" [disabled]="!mapIsReady() || isLoadingSubmit || isAddingObservation || isEditingLocation" (click)="addObservationMarker()">
-        {{ isAddingObservation ? "Click the map to place observation..." : "Add an Observation by clicking the map" }}
+      <button class="btn btn-primary btn-sm mr-2" [disabled]="!mapIsReady() || isLoadingSubmit() || isAddingObservation() || isEditingLocation()" (click)="goToCurrentLocation()">Record Observation at Current Location</button>
+      <button class="btn btn-primary btn-sm mr-2" [disabled]="!mapIsReady() || isLoadingSubmit() || isAddingObservation() || isEditingLocation()" (click)="addObservationMarker()">
+        {{ isAddingObservation() ? "Click the map to place observation..." : "Add an Observation by clicking the map" }}
       </button>
-      @if (isAddingObservation || isEditingLocation) {
-        <button class="btn btn-primary-outline btn-sm" style="margin-left: auto" (click)="cancelEditMode()">{{ isEditingLocation ? "Done Editing" : "Cancel Edit" }}</button>
+      @if (isAddingObservation() || isEditingLocation()) {
+        <button class="btn btn-primary-outline btn-sm" style="margin-left: auto" (click)="cancelEditMode()">{{ isEditingLocation() ? "Done Editing" : "Cancel Edit" }}</button>
+      }
+    </div>
+    <!-- Always in the page, so a screen reader announces the message when it appears. -->
+    <div role="status">
+      @if (locationMessage(); as message) {
+        <p class="location-message">{{ message }}</p>
       }
     </div>
     @if (onlandVisualTrashAssessmentObservations$ | async) {
-      <neptune-map (onMapLoad)="handleMapReady($event, onlandVisualTrashAssessment)" mapHeight="600px" [showLegend]="true">
-        @if (mapIsReady()) {
-          <land-use-block-layer [displayOnLoad]="true" [map]="map" [layerControl]="layerControl" [sortOrder]="10"></land-use-block-layer>
-        }
-        @if (mapIsReady()) {
-          <parcel-layer [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="15" styles="parcel_alt"></parcel-layer>
-        }
-        @if (mapIsReady() && onlandVisualTrashAssessment.OnlandVisualTrashAssessmentAreaID) {
-          <ovta-area-layer
-            [displayOnLoad]="true"
-            [map]="map"
-            [layerControl]="layerControl"
-            [sortOrder]="10"
-            [interactive]="false"
-          [ovtaID]="onlandVisualTrashAssessment.OnlandVisualTrashAssessmentID"></ovta-area-layer>
-        }
-        @if (mapIsReady()) {
-          <transect-line-layer
-            #transectLineLayer
-            [displayOnLoad]="true"
-            [map]="map"
-            [layerControl]="layerControl"
-            [sortOrder]="25"
-            [interactive]="false"
-          [ovtaID]="onlandVisualTrashAssessment.OnlandVisualTrashAssessmentID"></transect-line-layer>
-        }
-      </neptune-map>
+      @let layersOn = mapLayersOn();
+      <neptune-maplibre-map #observationsMap height="600px" [bounds]="mapBounds()" [boundsPadding]="50">
+        <map-layer-panel mapTopRight [map]="observationsMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+      </neptune-maplibre-map>
+
+      <!-- The layers draw on the map above; none renders anything here. A higher sortOrder is drawn on top. -->
+      <map-layer
+        #landUseBlocksLayer
+        [map]="observationsMap.map()"
+        [layerKey]="MapLayerKey.LandUseBlocks"
+        styleVariant="landUseBlock"
+        [visible]="layersOn.landUseBlocks"
+        [sortOrder]="10"></map-layer>
+      <!-- Every parcel outlined, and over them the parcels a Water Quality Management Plan covers. -->
+      <map-layer #parcelsLayer [map]="observationsMap.map()" [layerKey]="MapLayerKey.Parcels" styleVariant="parcel" [visible]="layersOn.parcels" [sortOrder]="15"></map-layer>
+      <map-layer
+        #parcelsWithPlansLayer
+        [map]="observationsMap.map()"
+        [layerKey]="MapLayerKey.ParcelsWithWaterQualityManagementPlans"
+        styleVariant="parcelWithWqmp"
+        [visible]="layersOn.parcels"
+        [sortOrder]="16"></map-layer>
+      <!-- The area being assessed and the transect the saved observations make. -->
+      <map-ovta-area-layer
+        [map]="observationsMap.map()"
+        [assessmentID]="onlandVisualTrashAssessment.OnlandVisualTrashAssessmentID"
+        [areaVisible]="layersOn.area"
+        [transectVisible]="layersOn.transect"
+        [sortOrder]="20"></map-ovta-area-layer>
+      <!-- Every observation keeps a pin of its own at every zoom. The one being moved has a pin that can be dragged instead. -->
+      <map-point-cluster-layer
+        [map]="observationsMap.map()"
+        [data]="pins()"
+        [cluster]="false"
+        pinColor="violet"
+        selectedPinColor="selected"
+        pluralNoun="observations"
+        [pinLabel]="pinLabel"
+        [idProperty]="observationIDProperty"
+        [selectedID]="selectedObservationID()"
+        [sortOrder]="100"
+        (pinClick)="onPinClick($event)"></map-point-cluster-layer>
     }
     <form [formGroup]="formGroup">
       @for (control of formGroup.controls.Observations.controls; track control; let i = $index) {
         <ng-container formArrayName="Observations">
-          @if (selectedOnlandVisualTrashAssessmentObservationID === control.controls.OnlandVisualTrashAssessmentObservationID.value) {
+          @if (selectedObservationID() === control.controls.OnlandVisualTrashAssessmentObservationID.value) {
             <div class="card">
               <div class="card-header" style="display: flex; justify-content: space-between; align-items: center">
                 <span class="card-title">Selected Observation</span>
                 <div style="display: flex; gap: 0.5rem">
-                  @if (isEditingLocation) {
+                  @if (isEditingLocation()) {
                     <button type="button" class="btn btn-sm btn-primary-outline" (click)="cancelEditMode()">Done Editing</button>
                   } @else {
-                    <button type="button" class="btn btn-sm btn-primary-outline" [disabled]="isAddingObservation" (click)="editObservationLocation(i)">Edit</button>
+                    <button type="button" class="btn btn-sm btn-primary-outline" [disabled]="isAddingObservation()" (click)="editObservationLocation(i)">Edit</button>
                   }
-                  <button type="button" class="btn-delete-row" [disabled]="isEditingLocation || isAddingObservation" (click)="deleteObservation(i)">Delete</button>
+                  <button type="button" class="btn-delete-row" [disabled]="isEditingLocation() || isAddingObservation()" (click)="deleteObservation(i)">Delete</button>
                 </div>
               </div>
               <div class="card-body grid-12">
@@ -89,6 +110,6 @@
   </workflow-body>
 }
 <div class="page-footer">
-  <button class="btn btn-primary" (click)="save()" [disabled]="isLoadingSubmit">Save</button>
-  <button class="btn btn-primary-outline ml-auto" (click)="save(true)" [disabled]="isLoadingSubmit">Save & Continue</button>
+  <button class="btn btn-primary" (click)="save()" [disabled]="isLoadingSubmit()">Save</button>
+  <button class="btn btn-primary-outline ml-auto" (click)="save(true)" [disabled]="isLoadingSubmit()">Save & Continue</button>
 </div>

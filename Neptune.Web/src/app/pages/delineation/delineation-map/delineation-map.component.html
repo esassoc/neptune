@@ -114,22 +114,72 @@
         </div>
 
         <div class="g-col-9">
-            @if (boundingBox$ | async; as boundingBox) {
-                <neptune-map (onMapLoad)="handleMapReady($event)" [mapHeight]="mapHeight" [showLegend]="true" [boundingBox]="boundingBox">
-                    @if (mapIsReady) {
-                        <regional-subbasins-layer [mode]="OverlayMode.ReferenceOnly" [map]="map" [layerControl]="layerControl" [sortOrder]="10"></regional-subbasins-layer>
-                        <stormwater-network-layer [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="20"></stormwater-network-layer>
-                        <jurisdictions-layer [mode]="OverlayMode.ReferenceOnly" [displayOnLoad]="true" [map]="map" [layerControl]="layerControl" [sortOrder]="30"></jurisdictions-layer>
-                        <wqmps-layer [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="40"></wqmps-layer>
-                        <!-- NPT-981 r2: two separate layers so the layer-control surfaces both as
-                             toggleable overlays and the WMS / WFS filter is correctly per-status.
-                             (selected) on each layer emits the clicked DelineationID; the parent
-                             matches it to the local BMP cache to populate the side panel. -->
-                        <delineations-layer [delineationStatus]="'Verified'" [displayOnLoad]="true" [map]="map" [layerControl]="layerControl" [sortOrder]="50" (selected)="onDelineationSelected($event)"></delineations-layer>
-                        <delineations-layer [delineationStatus]="'Provisional'" [displayOnLoad]="true" [map]="map" [layerControl]="layerControl" [sortOrder]="51" (selected)="onDelineationSelected($event)"></delineations-layer>
-                        <parcels-layer [mode]="OverlayMode.ReferenceOnly" [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="60"></parcels-layer>
-                    }
-                </neptune-map>
+            @if (mapBounds$ | async; as mapBounds) {
+                @let layersOn = mapLayersOn();
+                <neptune-maplibre-map #delineationMap [height]="mapHeight" [bounds]="mapBounds">
+                    <map-layer-panel mapTopRight [map]="delineationMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+                    <!-- A distributed delineation being drawn or reshaped. Its buttons show only while that is going on;
+                         Save and Cancel are in the panel beside the map. -->
+                    <map-polygon-editor
+                        [map]="delineationMap.map()"
+                        [(geometry)]="draftGeometry"
+                        noun="Delineation"
+                        [enabled]="mode === 'editingDistributed'"
+                        [canDelete]="false"
+                        [sortOrder]="80"></map-polygon-editor>
+                    <map-zoom-hint [map]="delineationMap.map()" [minZoom]="parcelsMinZoom()" message="Zoom in to see parcels" [active]="layersOn.parcels"></map-zoom-hint>
+                </neptune-maplibre-map>
+
+                <!-- The layers draw on the map above; none renders anything here. A higher sortOrder is drawn on top. -->
+                <map-reference-layers [map]="delineationMap.map()" [layers]="referenceLayerKeys"></map-reference-layers>
+                <!-- NPT-981 r2: two separate layers so the layer panel lists Verified and Provisional as
+                     switches of their own. A click on either reports the delineations under it; the page
+                     matches them to its BMP list to populate the side panel. -->
+                <map-layer
+                    #verifiedLayer
+                    [map]="delineationMap.map()"
+                    [layerKey]="MapLayerKey.Delineations"
+                    styleVariant="delineation"
+                    [filter]="verifiedFilter"
+                    [interactive]="true"
+                    [visible]="layersOn.verifiedDelineations"
+                    [sortOrder]="50"
+                    (featureClick)="onDelineationClick($event)"></map-layer>
+                <map-layer
+                    #provisionalLayer
+                    [map]="delineationMap.map()"
+                    [layerKey]="MapLayerKey.Delineations"
+                    styleVariant="delineation"
+                    [filter]="provisionalFilter"
+                    [interactive]="true"
+                    [visible]="layersOn.provisionalDelineations"
+                    [sortOrder]="51"
+                    (featureClick)="onDelineationClick($event)"></map-layer>
+                <map-layer
+                    #parcelsLayer
+                    [map]="delineationMap.map()"
+                    [layerKey]="MapLayerKey.Parcels"
+                    styleVariant="parcel"
+                    [visible]="layersOn.parcels"
+                    [sortOrder]="60"></map-layer>
+                <!-- The selected BMP's delineation, in yellow. It takes no clicks, so a click inside it still
+                     reaches the map (placing the BMP during Edit Location) and the delineation layers. -->
+                <map-geojson-layer [map]="delineationMap.map()" [data]="selectedDelineationShape()" [styleLayers]="selectedDelineationStyleLayers" [sortOrder]="70"></map-geojson-layer>
+                <!-- The upstream catchment traced for a centralized delineation, shown as it is until saved or cancelled. -->
+                <map-geojson-layer [map]="delineationMap.map()" [data]="tracedShape()" [styleLayers]="draftStyleLayers" [sortOrder]="75"></map-geojson-layer>
+                <!-- The BMPs. A click on a pin selects the BMP, and the page takes the map to it. -->
+                <map-point-cluster-layer
+                    [map]="delineationMap.map()"
+                    [data]="bmpPins()"
+                    pinColor="orange"
+                    pluralNoun="BMPs"
+                    [pinLabel]="treatmentBMPPinLabel"
+                    idProperty="TreatmentBMPID"
+                    [selectedID]="selectedTreatmentBMPID()"
+                    selectedPinColor="selected"
+                    [visible]="layersOn.treatmentBMPs"
+                    [sortOrder]="100"
+                    (pinClick)="onTreatmentBMPPinClick($event)"></map-point-cluster-layer>
             }
             @if (initData$ | async) {}
         </div>

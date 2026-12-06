@@ -1,24 +1,21 @@
-import { ApplicationRef, Component, ComponentRef, OnInit, ViewChild } from "@angular/core";
-import * as L from "leaflet";
+import { Component, ComponentRef, computed, effect, OnInit, signal, ViewChild, viewChild } from "@angular/core";
+import type { MapMouseEvent } from "maplibre-gl";
 import { Router } from "@angular/router";
 import { Input } from "@angular/core";
 import { ProjectService } from "src/app/shared/generated/api/project.service";
 import { NeptunePageTypeEnum } from "src/app/shared/generated/enum/neptune-page-type-enum";
-import { BehaviorSubject, distinctUntilChanged, forkJoin, map, Observable } from "rxjs";
+import { BehaviorSubject, catchError, distinctUntilChanged, forkJoin, map, Observable, of } from "rxjs";
 import { TreatmentBMPService } from "src/app/shared/generated/api/treatment-bmp.service";
 import { FieldDefinitionTypeEnum } from "src/app/shared/generated/enum/field-definition-type-enum";
 import { TreatmentBMPModelingTypeEnum } from "src/app/shared/generated/enum/treatment-b-m-p-modeling-type-enum";
-import { BoundingBoxDto } from "src/app/shared/generated/model/bounding-box-dto";
 import { DelineationUpsertDto } from "src/app/shared/generated/model/delineation-upsert-dto";
 import { ProjectUpsertDto } from "src/app/shared/generated/model/project-upsert-dto";
 import { TreatmentBMPTypeWithModelingAttributesDto } from "src/app/shared/generated/model/treatment-bmp-type-with-modeling-attributes-dto";
 import { TreatmentBMPUpsertDto } from "src/app/shared/generated/model/treatment-bmp-upsert-dto";
-import { MarkerHelper } from "src/app/shared/helpers/marker-helper";
 import { Alert } from "src/app/shared/models/alert";
 import { AlertContext } from "src/app/shared/models/enums/alert-context.enum";
 import { AlertService } from "src/app/shared/services/alert.service";
-import { CustomCompileService } from "src/app/shared/services/custom-compile.service";
-import { ProjectDto, TreatmentBMPDisplayDto } from "src/app/shared/generated/model/models";
+import { ProjectDto } from "src/app/shared/generated/model/models";
 import { FieldDefinitionComponent } from "src/app/shared/components/field-definition/field-definition.component";
 import { FormsModule } from "@angular/forms";
 import { CustomRichTextComponent } from "src/app/shared/components/custom-rich-text/custom-rich-text.component";
@@ -30,14 +27,15 @@ import { ModalService, ModalSizeEnum, ModalThemeEnum } from "src/app/shared/serv
 import { ModalComponent } from "src/app/shared/components/modal/modal.component";
 import { ConfirmOptions } from "src/app/shared/services/confirm/confirm-options";
 import { ConfirmService } from "src/app/shared/services/confirm/confirm.service";
-import { DelineationsLayerComponent } from "src/app/shared/components/leaflet/layers/delineations-layer/delineations-layer.component";
-import { JurisdictionsLayerComponent } from "src/app/shared/components/leaflet/layers/jurisdictions-layer/jurisdictions-layer.component";
-import { RegionalSubbasinsLayerComponent } from "src/app/shared/components/leaflet/layers/regional-subbasins-layer/regional-subbasins-layer.component";
-import { StormwaterNetworkLayerComponent } from "src/app/shared/components/leaflet/layers/stormwater-network-layer/stormwater-network-layer.component";
-import { WqmpsLayerComponent } from "src/app/shared/components/leaflet/layers/wqmps-layer/wqmps-layer.component";
-import { NeptuneMapComponent, NeptuneMapInitEvent } from "src/app/shared/components/leaflet/neptune-map/neptune-map.component";
+import { treatmentBMPPins } from "src/app/pages/planning-module/planning-map/planning-map-shapes";
+import { boundsOfBoundingBox, MapBounds } from "src/app/shared/components/map/map-bounds";
+import { isMapUsable } from "src/app/shared/components/map/map-layer-order";
+import { MapLayerPanelChange, MapLayerPanelComponent, MapLayerPanelItem } from "src/app/shared/components/map/map-layer-panel/map-layer-panel.component";
+import { MapPinClick, MapPointClusterLayerComponent } from "src/app/shared/components/map/map-point-cluster-layer/map-point-cluster-layer.component";
+import { MapReferenceLayerKey, MapReferenceLayersComponent } from "src/app/shared/components/map/map-reference-layers/map-reference-layers.component";
+import { treatmentBMPPinLabel } from "src/app/shared/components/map/map-treatment-bmp-popup";
+import { NeptuneMaplibreMapComponent, ORANGE_COUNTY_BOUNDS } from "src/app/shared/components/map/neptune-maplibre-map/neptune-maplibre-map.component";
 import { ProjectWorkflowProgressService } from "src/app/shared/services/project-workflow-progress.service";
-import { InventoriedBMPsLayerComponent } from "src/app/shared/components/leaflet/layers/inventoried-bmps-layer/inventoried-bmps-layer.component";
 import { TreatmentBMPTypeService } from "src/app/shared/generated/api/treatment-bmp-type.service";
 import { CustomAttributeTypePurposeEnum } from "src/app/shared/generated/enum/custom-attribute-type-purpose-enum";
 import { CustomAttributeTypeDto } from "src/app/shared/generated/model/custom-attribute-type-dto";
@@ -46,7 +44,9 @@ import { CustomAttributeUpsertDto } from "src/app/shared/generated/model/custom-
 import { TreatmentBMPTypeCustomAttributeTypeDto } from "src/app/shared/generated/model/treatment-bmp-type-custom-attribute-type-dto";
 import { TreatmentBMPTypeCustomAttributeTypeService } from "src/app/shared/generated/api/treatment-bmp-type-custom-attribute-type.service";
 import { PopperDirective } from "src/app/shared/directives/popper.directive";
-import { OverlayMode } from "src/app/shared/components/leaflet/layers/generic-wms-wfs-layer/overlay-mode.enum";
+
+/** Set on the map while a click places the BMP; scss/components/_maplibre.scss turns the pointer into a crosshair. */
+const PLACING_POINT_CLASS = "map-placing-point";
 
 @Component({
     selector: "treatment-bmps",
@@ -60,51 +60,56 @@ import { OverlayMode } from "src/app/shared/components/leaflet/layers/generic-wm
         PageHeaderComponent,
         WorkflowBodyComponent,
         AlertDisplayComponent,
-        NeptuneMapComponent,
-        RegionalSubbasinsLayerComponent,
-        DelineationsLayerComponent,
-        JurisdictionsLayerComponent,
-        WqmpsLayerComponent,
-        StormwaterNetworkLayerComponent,
-        InventoriedBMPsLayerComponent,
+        NeptuneMaplibreMapComponent,
+        MapLayerPanelComponent,
+        MapPointClusterLayerComponent,
+        MapReferenceLayersComponent,
         PopperDirective,
         CommonModule,
     ],
 })
 export class TreatmentBmpsComponent implements OnInit {
-    public OverlayMode = OverlayMode;
     @Input() projectID!: number;
     public customRichTextTypeID = NeptunePageTypeEnum.HippocampTreatmentBMPs;
-
-    public mapIsReady: boolean = false;
 
     @ViewChild("editTreatmentBMPTypeModal") editTreatmentBMPTypeModal;
     private editTreatmentBMPTypeModalComponent: ComponentRef<ModalComponent>;
 
-    private zoomOnSelection: boolean = false;
+    // The map is drawn with MapLibre from layers the API serves (NPT-1165).
+    private readonly mapHost = viewChild(NeptuneMaplibreMapComponent);
+    /** Where the map opens: the project. */
+    public mapBounds$: Observable<MapBounds>;
+    /** The project's BMPs that have a position, one pin each. Rebuilt whenever a BMP is added, moved or removed. */
+    public readonly treatmentBMPPins = signal<GeoJSON.FeatureCollection>({ type: "FeatureCollection", features: [] });
+    /** The selected BMP, whose pin is drawn in the selected colour. */
+    public readonly selectedPinID = signal<number | null>(null);
+    public readonly treatmentBMPPinLabel = treatmentBMPPinLabel;
+    public readonly projectBMPsOn = signal(true);
+    /** Every reference layer starts switched off here; the project's own BMPs are what the page is about. */
+    public readonly referenceLayersStartOn: readonly MapReferenceLayerKey[] = [];
+    private readonly referenceLayers = viewChild(MapReferenceLayersComponent);
+    public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => [
+        { key: "projectBMPs", title: "Project BMPs", visible: this.projectBMPsOn(), legend: [] },
+        ...(this.referenceLayers()?.panelItems() ?? []),
+    ]);
 
-    public mapID: string = "treatmentBMPMap";
-    public visibleTreatmentBMPStyle: string = "treatmentBMP_purple_outline_only";
+    public setMapLayerOn(change: MapLayerPanelChange): void {
+        if (change.key === "projectBMPs") {
+            this.projectBMPsOn.set(change.visible);
+            return;
+        }
+        this.referenceLayers()?.setVisible(change);
+    }
+
     public projectTreatmentBMPs: Array<TreatmentBMPUpsertDto> = [];
     private readonly projectTreatmentBMPsSubject = new BehaviorSubject<Array<TreatmentBMPUpsertDto>>([]);
     public readonly projectTreatmentBMPs$ = this.projectTreatmentBMPsSubject.asObservable();
     public project: ProjectUpsertDto = new ProjectUpsertDto();
     private originalTreatmentBMPs: string;
     private originalDoesNotIncludeTreatmentBMPs: boolean;
-    public selectedTreatmentBMPStyle: string = "treatmentBMP_yellow";
-    public zoomMapToDefaultExtent: boolean = true;
     public mapHeight: string = "750px";
-    public defaultFitBoundsOptions?: L.FitBoundsOptions = null;
-    public onEachFeatureCallback?: (feature, layer) => void;
 
-    public component: any;
-    public map: L.Map;
-    public featureLayer: any;
-    public layerControl: L.Control.Layers;
-    public boundingBox$: Observable<BoundingBoxDto>;
     public selectedListItem: number;
-    public selectedListItemDetails: { [key: string]: any } = {};
-    public selectedObjectMarker: L.Layer;
     public selectedTreatmentBMP: TreatmentBMPUpsertDto;
     private readonly selectedTreatmentBMPSubject = new BehaviorSubject<TreatmentBMPUpsertDto | null>(null);
     public readonly selectedTreatmentBMP$ = this.selectedTreatmentBMPSubject.asObservable();
@@ -113,7 +118,6 @@ export class TreatmentBmpsComponent implements OnInit {
         distinctUntilChanged()
     );
     public selectedTreatmentBMPType: number;
-    public treatmentBMPsLayer: L.GeoJSON<any>;
     public newTreatmentBMPType: TreatmentBMPTypeWithModelingAttributesDto;
 
     public treatmentBMPModelingTypeEnum = TreatmentBMPModelingTypeEnum;
@@ -122,7 +126,15 @@ export class TreatmentBmpsComponent implements OnInit {
     public newTreatmentBMPIndex = -1;
     private readonly isLoadingSubmitSubject = new BehaviorSubject<boolean>(false);
     public readonly isLoadingSubmit$ = this.isLoadingSubmitSubject.asObservable();
-    public isEditingLocation = false;
+    // A signal behind a plain property: while it is on, a click on the map places the selected BMP, and
+    // the map's pointer is a crosshair.
+    private readonly editingLocation = signal(false);
+    public get isEditingLocation(): boolean {
+        return this.editingLocation();
+    }
+    public set isEditingLocation(value: boolean) {
+        this.editingLocation.set(value);
+    }
 
     public delineations: DelineationUpsertDto[];
     public treatmentBMPTypeCustomAttributeTypes: TreatmentBMPTypeCustomAttributeTypeDto[];
@@ -131,15 +143,34 @@ export class TreatmentBmpsComponent implements OnInit {
         private projectService: ProjectService,
         private treatmentBMPService: TreatmentBMPService,
         private treatmentBMPTypeService: TreatmentBMPTypeService,
-        private appRef: ApplicationRef,
-        private compileService: CustomCompileService,
         private modalService: ModalService,
         private alertService: AlertService,
         private projectWorkflowProgressService: ProjectWorkflowProgressService,
         private router: Router,
         private confirmService: ConfirmService,
         private treatmentBMPTypeCustomAttributeTypeService: TreatmentBMPTypeCustomAttributeTypeService
-    ) {}
+    ) {
+        effect((onCleanup) => {
+            const map = this.mapHost()?.map();
+            if (!map || !isMapUsable(map)) {
+                return;
+            }
+            map.on("click", this.onMapClick);
+            onCleanup(() => {
+                if (isMapUsable(map)) {
+                    map.off("click", this.onMapClick);
+                }
+            });
+        });
+
+        effect(() => {
+            const map = this.mapHost()?.map();
+            const isPlacing = this.editingLocation();
+            if (map && isMapUsable(map)) {
+                map.getCanvasContainer().classList.toggle(PLACING_POINT_CLASS, isPlacing);
+            }
+        });
+    }
 
     canExit() {
         if (this.projectID) {
@@ -149,14 +180,10 @@ export class TreatmentBmpsComponent implements OnInit {
     }
 
     public ngOnInit(): void {
-        this.boundingBox$ = this.projectService.getBoundingBoxByProjectIDProject(this.projectID);
-        this.compileService.configure(this.appRef);
-    }
-
-    public handleMapReady(event: NeptuneMapInitEvent): void {
-        this.map = event.map;
-        this.layerControl = event.layerControl;
-        this.mapIsReady = true;
+        this.mapBounds$ = this.projectService.getBoundingBoxByProjectIDProject(this.projectID).pipe(
+            map((boundingBox) => boundsOfBoundingBox(boundingBox) ?? ORANGE_COUNTY_BOUNDS),
+            catchError(() => of(ORANGE_COUNTY_BOUNDS))
+        );
 
         if (this.projectID) {
             this.projectService.getProject(this.projectID).subscribe((project) => {
@@ -186,8 +213,6 @@ export class TreatmentBmpsComponent implements OnInit {
                 }
             });
         }
-
-        this.registerClickEvents();
     }
 
     private mapProjectDtoToProject(project: ProjectDto) {
@@ -210,82 +235,39 @@ export class TreatmentBmpsComponent implements OnInit {
         }
     }
 
+    /**
+     * Redraw the pins from the list as it now stands. The BMPs are edited in place (a new one added, one
+     * moved by a click on the map), which the map only sees when the pins are rebuilt. A BMP with no
+     * position yet has no pin.
+     */
     public updateTreatmentBMPsLayer() {
-        if (this.treatmentBMPsLayer) {
-            this.map.removeLayer(this.treatmentBMPsLayer);
-            this.treatmentBMPsLayer = null;
+        this.treatmentBMPPins.set(treatmentBMPPins(this.projectTreatmentBMPs));
+        this.selectedPinID.set(this.selectedTreatmentBMP?.TreatmentBMPID ?? null);
+    }
+
+    public onTreatmentBMPPinClick(click: MapPinClick): void {
+        // While a BMP is being placed, a click is for placing it.
+        if (this.isEditingLocation) {
+            return;
         }
-
-        let hasFlownToSelectedObject = false;
-
-        const treatmentBMPsGeoJson = this.mapTreatmentBMPsToGeoJson(this.projectTreatmentBMPs);
-        this.treatmentBMPsLayer = new L.GeoJSON(treatmentBMPsGeoJson as any, {
-            pointToLayer: (feature, latlng) => {
-                return L.marker(latlng, { icon: MarkerHelper.treatmentBMPMarker });
-            },
-            filter: (feature) => {
-                return this.selectedTreatmentBMP == null || feature.properties.TreatmentBMPID != this.selectedTreatmentBMP.TreatmentBMPID;
-            },
-            onEachFeature: (feature, layer: L.Marker) => {
-                if (this.selectedTreatmentBMP != null && this.zoomOnSelection && !hasFlownToSelectedObject) {
-                    if (layer.feature.properties.TreatmentBMPID != this.selectedTreatmentBMP.TreatmentBMPID) {
-                        return;
-                    }
-                    this.map.flyTo(layer.getLatLng(), 18);
-                }
-            },
-        });
-        this.treatmentBMPsLayer.addTo(this.map);
-
-        this.treatmentBMPsLayer.on("click", (event: L.LeafletEvent) => {
-            if (this.isEditingLocation) {
-                return;
-            }
-            this.selectTreatmentBMP(event.propagatedFrom.feature.properties.TreatmentBMPID);
-        });
+        this.selectTreatmentBMP(Number(click.id));
     }
 
-    private mapTreatmentBMPsToGeoJson(treatmentBMPs: TreatmentBMPDisplayDto[]) {
-        return {
-            type: "FeatureCollection",
-            features: treatmentBMPs.map((x) => {
-                let treatmentBMPGeoJson = {
-                    type: "Feature",
-                    geometry: {
-                        type: "Point",
-                        coordinates: [x.Longitude ?? 0, x.Latitude ?? 0],
-                    },
-                    properties: {
-                        TreatmentBMPID: x.TreatmentBMPID,
-                        TreatmentBMPName: x.TreatmentBMPName,
-                        TreatmentBMPTypeName: x.TreatmentBMPTypeName,
-                        Latitude: x.Latitude,
-                        Longitude: x.Longitude,
-                    },
-                };
-                return treatmentBMPGeoJson;
-            }),
-        };
-    }
-
-    public registerClickEvents(): void {
-        this.map.on("click", (event: L.LeafletMouseEvent) => {
-            if (!this.isEditingLocation) {
-                return;
-            }
-            if (this.selectedObjectMarker) {
-                this.map.removeLayer(this.selectedObjectMarker);
-            }
-            this.selectedObjectMarker = L.marker(event.latlng, { icon: MarkerHelper.selectedMarker, zIndexOffset: 1000 });
-
-            this.selectedObjectMarker.addTo(this.map);
-
-            this.selectedTreatmentBMP.Latitude = event.latlng.lat;
-            this.selectedTreatmentBMP.Longitude = event.latlng.lng;
-            this.selectedTreatmentBMPSubject.next(this.selectedTreatmentBMP);
-            this.updateTreatmentBMPsLayer();
-        });
-    }
+    /** While "Edit Location" is on, a click on the map puts the selected BMP there. */
+    private readonly onMapClick = (event: MapMouseEvent): void => {
+        if (!this.isEditingLocation || !this.selectedTreatmentBMP || this.mapHost()?.isTracingDrainageArea()) {
+            return;
+        }
+        // A click on a pin is not a click on the map.
+        const target = event.originalEvent?.target as Element | null;
+        if (target && !target.classList?.contains("maplibregl-canvas")) {
+            return;
+        }
+        this.selectedTreatmentBMP.Latitude = event.lngLat.lat;
+        this.selectedTreatmentBMP.Longitude = event.lngLat.lng;
+        this.selectedTreatmentBMPSubject.next(this.selectedTreatmentBMP);
+        this.updateTreatmentBMPsLayer();
+    };
 
     public selectTreatmentBMP(treatmentBMPID: number) {
         this.isEditingLocation = false;
@@ -297,29 +279,11 @@ export class TreatmentBmpsComponent implements OnInit {
         this.clearSelectedItem();
 
         this.selectedListItem = treatmentBMPID;
-        let selectedNumber = null;
-        let selectedAttributes = null;
         this.selectedTreatmentBMP = this.projectTreatmentBMPs.find((x) => x.TreatmentBMPID == treatmentBMPID);
         this.selectedTreatmentBMPSubject.next(this.selectedTreatmentBMP ?? null);
 
         if (!this.selectedTreatmentBMP) {
             return;
-        }
-        selectedAttributes = [
-            `<strong>Type:</strong> ${this.selectedTreatmentBMP.TreatmentBMPTypeName}`,
-            `<strong>Latitude:</strong> ${this.selectedTreatmentBMP.Latitude}`,
-            `<strong>Longitude:</strong> ${this.selectedTreatmentBMP.Longitude}`,
-        ];
-
-        if (this.selectedTreatmentBMP && this.selectedTreatmentBMP.Latitude && this.selectedTreatmentBMP.Longitude) {
-            this.selectedObjectMarker = L.marker(
-                { lat: this.selectedTreatmentBMP.Latitude, lng: this.selectedTreatmentBMP.Longitude },
-                { icon: MarkerHelper.selectedMarker, zIndexOffset: 1000 }
-            );
-
-            this.selectedObjectMarker.addTo(this.map);
-            this.selectedListItemDetails.title = `${selectedNumber}`;
-            this.selectedListItemDetails.attributes = selectedAttributes;
         }
 
         if (this.selectedTreatmentBMP.TreatmentBMPTypeID != null) {
@@ -433,6 +397,7 @@ export class TreatmentBmpsComponent implements OnInit {
                 this.projectTreatmentBMPsSubject.next(this.projectTreatmentBMPs);
                 this.selectedTreatmentBMP = null;
                 this.clearSelectedItem();
+                this.updateTreatmentBMPsLayer();
                 if (this.projectTreatmentBMPs.length > 0) {
                     this.selectTreatmentBMP(this.projectTreatmentBMPs[0].TreatmentBMPID);
                 }
@@ -453,11 +418,6 @@ export class TreatmentBmpsComponent implements OnInit {
     private clearSelectedItem() {
         if (this.selectedListItem) {
             this.selectedListItem = null;
-            this.selectedListItemDetails = {};
-            if (this.selectedObjectMarker) {
-                this.map.removeLayer(this.selectedObjectMarker);
-            }
-            this.selectedObjectMarker = null;
         }
 
         this.selectedTreatmentBMPSubject.next(null);
@@ -516,6 +476,7 @@ export class TreatmentBmpsComponent implements OnInit {
                                 this.projectTreatmentBMPsSubject.next(this.projectTreatmentBMPs);
                                 this.originalTreatmentBMPs = JSON.stringify(treatmentBMPs);
                                 this.originalDoesNotIncludeTreatmentBMPs = this.project.DoesNotIncludeTreatmentBMPs;
+                                this.updateTreatmentBMPsLayer();
                                 if (this.projectTreatmentBMPs.length > 0) {
                                     this.selectTreatmentBMP(this.projectTreatmentBMPs[0].TreatmentBMPID);
                                 }

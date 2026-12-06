@@ -31,3 +31,12 @@ GRANT SELECT ON [dbo].[vGeoServerLandUseBlock] TO [MapLayerReader];
 GO
 
 GRANT SELECT ON [dbo].[vGeoServerOnlandVisualTrashAssessmentArea] TO [MapLayerReader];
+GO
+
+GRANT SELECT ON [dbo].[vGeoServerTrashGeneratingUnit] TO [MapLayerReader];
+GO
+
+GRANT SELECT ON [dbo].[vGeoServerOCTAPrioritization] TO [MapLayerReader];
+GO
+
+GRANT SELECT ON [dbo].[vMapLayerParcelWithWaterQualityManagementPlan] TO [MapLayerReader];

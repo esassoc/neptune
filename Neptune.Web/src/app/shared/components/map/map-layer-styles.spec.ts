@@ -1,16 +1,21 @@
-import { StyleSpecification, validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
+import { expression, StyleSpecification, validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import { describe, expect, it } from "vitest";
 
 import {
     CLICK_TARGET_LAYER_ID,
+    CURRENT_LOAD_CLASSES,
     DELINEATION_RULES,
     getMapLayerStyle,
     keepIDsFilter,
     LAND_USE_BLOCK_RULES,
+    LOAD_DELTA_CLASSES,
     OVTA_SCORE_RULES,
+    PERMIT_TYPE_RULES,
     listMapLayerStyles,
     MapLayerStyleDefinition,
     REGIONAL_SUBBASIN_MIN_ZOOM,
+    TRASH_AREA_RULES,
+    TRASH_CAPTURE_STATUS_RULES,
     toLayerSpecifications,
     withClickTarget,
 } from "src/app/shared/components/map/map-layer-styles";
@@ -127,6 +132,104 @@ describe("map layer styles", () => {
         const blocks = getMapLayerStyle(MapLayerKey.LandUseBlocks, "landUseBlock");
         const filtered = { ...blocks, layers: toLayerSpecifications(blocks, "test", "test-source", "test-layer", keepIDsFilter("StormwaterJurisdictionID", [3, 9])) };
         expect(validateStyleMin({ version: 8, sources: { "test-source": { type: "vector", tiles: ["https://example.test/{z}/{x}/{y}.pbf"] } }, layers: filtered.layers }).map((error) => error.message)).toEqual([]);
+    });
+
+    /** What a paint expression gives for a shape with these attributes. */
+    function evaluate(paintValue: unknown, properties: Record<string, unknown>): unknown {
+        // The second argument only names where the expression sits in a style, for error messages.
+        const parsed = expression.createExpression(paintValue, "layers[0].paint.fill-color");
+        if (parsed.result !== "success") {
+            throw new Error(parsed.value.map((error) => error.message).join("; "));
+        }
+        return parsed.value.evaluate({ zoom: 12 }, { type: 3, properties } as any);
+    }
+
+    function fillColorOf(layerKey: MapLayerKey, styleVariant: string): unknown {
+        const fill = getMapLayerStyle(layerKey, styleVariant).layers.find((layer) => layer.type === "fill");
+        return (fill.paint as Record<string, unknown>)["fill-color"];
+    }
+
+    it("colours a trash generating unit by the first area rule that fits, score A over partial capture", () => {
+        const color = fillColorOf(MapLayerKey.TrashGeneratingUnits, "areaBased");
+        const unit = (isPriorityLandUse: number, trashCaptureStatus: string, assessmentScore: string) =>
+            evaluate(color, { IsPriorityLandUse: isPriorityLandUse, TrashCaptureStatus: trashCaptureStatus, AssessmentScore: assessmentScore });
+
+        expect(unit(1, "Full", "A")).toBe("#006400");
+        expect(unit(1, "Partial", "A")).toBe("#5ce600");
+        expect(unit(1, "Partial", "B")).toBe("#b3ffbb");
+        expect(unit(1, "None", "NotProvided")).toBe("#e487ff");
+        expect(unit(1, "NotProvided", "C")).toBe("#e487ff");
+        expect(unit(0, "Full", "A")).toBe("#2171b5");
+        expect(unit(0, "Partial", "NotProvided")).toBe("#d2b48c");
+        // An alternative land use unit is not lifted by a score of A.
+        expect(unit(0, "None", "A")).toBe("#d2d2d2");
+        expect(TRASH_AREA_RULES.map((rule) => rule.label)).toContain("PLU: OVTA Score A");
+    });
+
+    it("puts every current loading rate in a class, with each boundary in the lower class", () => {
+        const color = fillColorOf(MapLayerKey.TrashGeneratingUnits, "currentLoad");
+        const rate = (value: number | string) => evaluate(color, { CurrentLoadingRate: value });
+        const colors = CURRENT_LOAD_CLASSES.map((loadClass) => loadClass.color);
+
+        expect(rate(0)).toBe(colors[0]);
+        // The GeoServer style drew nothing between 0 and 0.1.
+        expect(rate(0.05)).toBe(colors[1]);
+        expect(rate(2.5)).toBe(colors[1]);
+        expect(rate(2.6)).toBe(colors[2]);
+        expect(rate(7.5)).toBe(colors[2]);
+        expect(rate(30)).toBe(colors[3]);
+        expect(rate(30.5)).toBe(colors[4]);
+        // A rate that arrives as text is read as the number it is.
+        expect(rate("7.5")).toBe(colors[2]);
+    });
+
+    it("classes a change in loading rate as the old style did, and fills its gaps", () => {
+        const color = fillColorOf(MapLayerKey.TrashGeneratingUnits, "loadDelta");
+        const delta = (value: number) => evaluate(color, { LoadingRateDelta: value });
+        const colors = LOAD_DELTA_CLASSES.map((loadClass) => loadClass.color);
+
+        expect(delta(-45)).toBe(colors[0]);
+        // -30, -7.5 and -2.5 themselves sit in the smaller reduction, as in the GeoServer style.
+        expect(delta(-30)).toBe(colors[1]);
+        expect(delta(-7.5)).toBe(colors[2]);
+        expect(delta(-2.5)).toBe(colors[3]);
+        expect(delta(-0.5)).toBe(colors[3]);
+        expect(delta(0)).toBe(colors[4]);
+        // The GeoServer style's "0.1 to 2.5 addition" rule could never match.
+        expect(delta(0.05)).toBe(colors[5]);
+        expect(delta(2.5)).toBe(colors[5]);
+        expect(delta(7.5)).toBe(colors[6]);
+        expect(delta(30)).toBe(colors[7]);
+        expect(delta(31)).toBe(colors[8]);
+    });
+
+    it("leaves a unit with no loading rate undrawn", () => {
+        for (const styleVariant of ["currentLoad", "loadDelta"]) {
+            for (const layer of getMapLayerStyle(MapLayerKey.TrashGeneratingUnits, styleVariant).layers) {
+                expect(JSON.stringify(layer.filter), `${styleVariant} ${layer.id}`).toContain('"has"');
+            }
+        }
+    });
+
+    it("colours the OVTA areas by whichever of their three scores is asked for", () => {
+        const scores = { Score: "A", BaselineScore: "C", ProgressScore: null };
+        const lineColor = (styleVariant: string) =>
+            evaluate((getMapLayerStyle(MapLayerKey.OnlandVisualTrashAssessmentAreas, styleVariant).layers.find((layer) => layer.type === "line").paint as any)["line-color"], scores);
+        const colorOf = (score: string | null) => OVTA_SCORE_RULES.find((rule) => rule.score === score).color;
+
+        expect(lineColor("ovtaScore")).toBe(colorOf("A"));
+        expect(lineColor("ovtaBaselineScore")).toBe(colorOf("C"));
+        expect(lineColor("ovtaProgressScore")).toBe(colorOf(null));
+    });
+
+    it("fills land use blocks by permit type and WQMPs by trash capture status", () => {
+        const permitColor = fillColorOf(MapLayerKey.LandUseBlocks, "permitType");
+        expect(evaluate(permitColor, { PermitTypeID: 1 })).toBe(PERMIT_TYPE_RULES[0].color);
+        expect(evaluate(permitColor, { PermitTypeID: 6 })).toBe(PERMIT_TYPE_RULES[5].color);
+
+        const captureColor = fillColorOf(MapLayerKey.WaterQualityManagementPlans, "wqmpTrashCaptureStatus");
+        expect(evaluate(captureColor, { TrashCaptureStatusTypeID: 1 })).toBe(TRASH_CAPTURE_STATUS_RULES[0].color);
+        expect(evaluate(captureColor, { TrashCaptureStatusTypeID: 4 })).toBe(TRASH_CAPTURE_STATUS_RULES[3].color);
     });
 
     it("has a verified-only delineation style, which neither draws nor lists provisional ones", () => {

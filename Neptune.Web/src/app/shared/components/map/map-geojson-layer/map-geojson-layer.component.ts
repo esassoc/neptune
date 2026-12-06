@@ -40,6 +40,13 @@ export class MapGeojsonLayerComponent {
     public readonly interactive = input(false);
 
     public readonly featureClick = output<MapGeojsonFeatureClick>();
+    /**
+     * The property that tells one shape from another, for `featureHover`: the pointer moving from one
+     * shape straight onto its neighbour is then reported. Null treats every shape as the same one.
+     */
+    public readonly hoverKey = input<string | null>(null);
+    /** For an interactive layer: the shape the pointer has moved onto, or null when it has moved off. */
+    public readonly featureHover = output<MapGeojsonFeatureClick | null>();
 
     private readonly instanceNumber = nextInstanceNumber++;
     private readonly sourceID = `map-geojson-${this.instanceNumber}`;
@@ -47,6 +54,8 @@ export class MapGeojsonLayerComponent {
     private attachedMap: MapLibreMap | null = null;
     private layerIDs: string[] = [];
     private isOverFeature = false;
+    /** The `hoverKey` value of the shape under the pointer; null when it is over none. */
+    private hoveredShape: string | null = null;
 
     constructor() {
         effect((onCleanup) => {
@@ -103,6 +112,7 @@ export class MapGeojsonLayerComponent {
         rememberStyleLayers(map, layerIDs, this.sortOrder());
         map.on("click", this.onMapClick);
         map.on("mousemove", this.onMapMouseMove);
+        map.on("mouseout", this.onMapMouseOut);
         this.isAttached.set(true);
     }
 
@@ -132,10 +142,28 @@ export class MapGeojsonLayerComponent {
         if (!map) {
             return;
         }
-        const isOver = this.takesClicks() && map.queryRenderedFeatures(event.point, { layers: this.layerIDs }).length > 0;
+        const feature = this.takesClicks() ? map.queryRenderedFeatures(event.point, { layers: this.layerIDs })[0] : undefined;
+        const isOver = !!feature;
         if (isOver !== this.isOverFeature) {
             this.isOverFeature = isOver;
             map.getCanvas().style.cursor = isOver ? "pointer" : "";
+        }
+
+        // Which shape the pointer is over, told apart by `hoverKey`; without one, any shape is the same shape.
+        const properties = (feature?.properties ?? {}) as Record<string, unknown>;
+        const hoverKey = this.hoverKey();
+        const over = !feature ? null : hoverKey ? String(properties[hoverKey] ?? "") : "";
+        if (over !== this.hoveredShape) {
+            this.hoveredShape = over;
+            this.featureHover.emit(feature ? { properties, lngLat: event.lngLat } : null);
+        }
+    };
+
+    /** The pointer left the map altogether. */
+    private readonly onMapMouseOut = (): void => {
+        if (this.hoveredShape !== null) {
+            this.hoveredShape = null;
+            this.featureHover.emit(null);
         }
     };
 
@@ -155,6 +183,8 @@ export class MapGeojsonLayerComponent {
         }
         map.off("click", this.onMapClick);
         map.off("mousemove", this.onMapMouseMove);
+        map.off("mouseout", this.onMapMouseOut);
+        this.hoveredShape = null;
         if (this.isOverFeature) {
             map.getCanvas().style.cursor = "";
             this.isOverFeature = false;

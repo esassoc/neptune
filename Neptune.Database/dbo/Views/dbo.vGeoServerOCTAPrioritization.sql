@@ -15,4 +15,6 @@ Select
 	o.PC_TSS_PCT,
 	o.PC_VOL_PCT
 From dbo.OCTAPrioritization o
+-- A shape SQL Server calls invalid makes every spatial test on the layer fail, so it is left out.
+Where o.OCTAPrioritizationGeometry4326.STIsValid() = 1
 GO

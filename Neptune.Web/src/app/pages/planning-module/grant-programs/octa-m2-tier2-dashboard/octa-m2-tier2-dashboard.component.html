@@ -16,8 +16,7 @@
                             [(ngModel)]="selectedPrioritizationMetric"
                             [items]="prioritizationMetrics"
                             bindLabel="key"
-                            [clearable]="false"
-                            (change)="applyPrioritizationMetricOverlay()">
+                            [clearable]="false">
                         </ng-select>
 
                         @if (selectedPrioritizationMetric != PrioritizationMetric.NoMetric) {
@@ -134,17 +133,33 @@
             </div>
         </div>
         <div class="g-col-9">
-            @if (boundingBox$ | async; as boundingBox) {
-            <neptune-map (onMapLoad)="handleMapReady($event)" [mapHeight]="mapHeight" [showLegend]="false" [boundingBox]="boundingBox">
-                @if (mapIsReady) {
-                <regional-subbasins-layer [mode]="OverlayMode.ReferenceOnly" [map]="map" [layerControl]="layerControl" [sortOrder]="10"></regional-subbasins-layer>
-                <stormwater-network-layer [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="20"></stormwater-network-layer>
-                <jurisdictions-layer [mode]="OverlayMode.ReferenceOnly" [map]="map" [layerControl]="layerControl" [sortOrder]="30"></jurisdictions-layer>
-                <wqmps-layer [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="40"></wqmps-layer>
-                <delineations-layer [isAnalyzedInModelingModule]="true" [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="50"></delineations-layer>
-                <inventoried-bmps-layer [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="60"></inventoried-bmps-layer>
-                }
-            </neptune-map>
+            @if (mapBounds(); as bounds) {
+            <neptune-maplibre-map #dashboardMap [height]="mapHeight" [bounds]="bounds" [boundsPadding]="50">
+                <map-layer-panel mapTopRight [map]="dashboardMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+            </neptune-maplibre-map>
+
+            <!-- The layers draw on the map above; none renders anything here. A higher sortOrder is drawn on top. -->
+            <!-- The chosen prioritization metric, under everything else. -->
+            @if (prioritizationStyleVariant(); as styleVariant) {
+            <map-layer [map]="dashboardMap.map()" [layerKey]="MapLayerKey.OCTAPrioritizations" [styleVariant]="styleVariant" [sortOrder]="1"></map-layer>
+            }
+            <map-reference-layers [map]="dashboardMap.map()" [startOn]="referenceLayersStartOn"></map-reference-layers>
+            <!-- The selected project's delineations. -->
+            <map-geojson-layer [map]="dashboardMap.map()" [data]="projectDelineations()" [styleLayers]="projectDelineationStyleLayers" [sortOrder]="70"></map-geojson-layer>
+            <!-- The BMPs of the projects shared with the grant program. A click on one selects it and its project. -->
+            <map-point-cluster-layer
+                [map]="dashboardMap.map()"
+                [data]="treatmentBMPPins()"
+                pinColor="violet"
+                pluralNoun="BMPs"
+                [pinLabel]="treatmentBMPPinLabel"
+                [cluster]="false"
+                idProperty="TreatmentBMPID"
+                [selectedID]="selectedTreatmentBMPID()"
+                selectedPinColor="red"
+                [visible]="projectBMPsOn()"
+                [sortOrder]="100"
+                (pinClick)="onTreatmentBMPPinClick($event)"></map-point-cluster-layer>
             } @if (octaM2Tier2MapInitData$ | async) {
             <neptune-grid
                 height="700px"

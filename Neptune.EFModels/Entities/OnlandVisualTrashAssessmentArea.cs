@@ -22,8 +22,10 @@ public partial class OnlandVisualTrashAssessmentArea
             .Where(x => x.OnlandVisualTrashAssessmentAreaID == OnlandVisualTrashAssessmentAreaID).ExecuteDeleteAsync();
         await dbContext.OnlandVisualTrashAssessmentAreas
             .Where(x => x.OnlandVisualTrashAssessmentAreaID == OnlandVisualTrashAssessmentAreaID).ExecuteDeleteAsync();
-        // ExecuteDelete bypasses the change tracker, so the map isn't told by MapLayerChangeInterceptor.
+        // ExecuteDelete bypasses the change tracker, so the map isn't told by MapLayerChangeInterceptor. The
+        // trash generating units that were in the area lose its scores.
         await MapLayerVersionBumps.BumpAsync(dbContext, MapLayerVersionBumps.OnlandVisualTrashAssessmentAreas);
+        await MapLayerVersionBumps.BumpAsync(dbContext, MapLayerVersionBumps.TrashGeneratingUnits);
     }
 
     public string GetGeometry4326GeoJson()

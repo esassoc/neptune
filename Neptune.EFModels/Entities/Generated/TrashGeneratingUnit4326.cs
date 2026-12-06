@@ -32,6 +32,20 @@ public partial class TrashGeneratingUnit4326
 
     public int? TrashGeneratingUnitID { get; set; }
 
+    public double? MapShapeArea { get; set; }
+
+    public double? MapShapeMinX { get; set; }
+
+    public double? MapShapeMinY { get; set; }
+
+    public double? MapShapeMaxX { get; set; }
+
+    public double? MapShapeMaxY { get; set; }
+
+    public double? MapShapeCornerX { get; set; }
+
+    public double? MapShapeCornerY { get; set; }
+
     [ForeignKey("LandUseBlockID")]
     [InverseProperty("TrashGeneratingUnit4326s")]
     public virtual LandUseBlock? LandUseBlock { get; set; }

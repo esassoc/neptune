@@ -5994,6 +5994,47 @@
         }
       }
     },
+    "/parcels/{parcelID}": {
+      "get": {
+        "tags": [
+          "Parcel"
+        ],
+        "operationId": "Get_Parcel",
+        "parameters": [
+          {
+            "name": "parcelID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParcelDisplayDto"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParcelDisplayDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParcelDisplayDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/parcels/lookup-by-numbers": {
       "post": {
         "tags": [
@@ -18366,7 +18407,10 @@
           "WaterQualityManagementPlans",
           "LoadGeneratingUnits",
           "LandUseBlocks",
-          "OnlandVisualTrashAssessmentAreas"
+          "OnlandVisualTrashAssessmentAreas",
+          "TrashGeneratingUnits",
+          "OCTAPrioritizations",
+          "ParcelsWithWaterQualityManagementPlans"
         ],
         "type": "string"
       },

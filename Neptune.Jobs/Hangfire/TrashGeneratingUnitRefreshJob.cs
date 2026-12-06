@@ -2,6 +2,7 @@
 using Microsoft.Extensions.Logging;
 using Neptune.Common.Services;
 using Neptune.Common.Services.GDAL;
+using Neptune.EFModels.Entities;
 
 namespace Neptune.Jobs.Hangfire;
 
@@ -9,11 +10,13 @@ public class TrashGeneratingUnitRefreshJob
 {
     private readonly ILogger<TrashGeneratingUnitRefreshJob> _logger;
     private readonly OverlayAPIService _overlayApiService;
+    private readonly NeptuneDbContext _dbContext;
 
-    public TrashGeneratingUnitRefreshJob(ILogger<TrashGeneratingUnitRefreshJob> logger, OverlayAPIService overlayApiService)
+    public TrashGeneratingUnitRefreshJob(ILogger<TrashGeneratingUnitRefreshJob> logger, OverlayAPIService overlayApiService, NeptuneDbContext dbContext)
     {
         _logger = logger;
         _overlayApiService = overlayApiService;
+        _dbContext = dbContext;
     }
 
     // DisableConcurrentExecution: the nightly 22:30 scheduled refresh and any manually-enqueued run must not
@@ -24,6 +27,15 @@ public class TrashGeneratingUnitRefreshJob
     [DisableConcurrentExecution(timeoutInSeconds: 3600)]
     public async Task RunJob()
     {
-        await _overlayApiService.GenerateTGUs(new GenerateTrashGeneratingUnitRequestDto());
+        try
+        {
+            await _overlayApiService.GenerateTGUs(new GenerateTrashGeneratingUnitRequestDto());
+        }
+        finally
+        {
+            // NPT-1165: the overlay service writes the units in its own process, so this is where the map
+            // learns they changed. Raising the version after a failed run costs one redraw of the same units.
+            await MapLayerVersionBumps.BumpAsync(_dbContext, MapLayerVersionBumps.TrashGeneratingUnits);
+        }
     }
 }

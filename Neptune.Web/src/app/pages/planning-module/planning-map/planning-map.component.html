@@ -12,13 +12,7 @@
                 </div>
                 <div class="card-body-dropdown" #filterBodyLocation>
                     <div class="dropdown-container">
-                        <ng-select
-                            [(ngModel)]="selectedPrioritizationMetric"
-                            [items]="prioritizationMetrics"
-                            bindLabel="key"
-                            [clearable]="false"
-                            (change)="applyPrioritizationMetricOverlay()">
-                        </ng-select>
+                        <ng-select [(ngModel)]="selectedPrioritizationMetric" [items]="prioritizationMetrics" bindLabel="key" [clearable]="false"> </ng-select>
 
                         @if (selectedPrioritizationMetric != PrioritizationMetric.NoMetric) {
                         <div class="choropleth mt-2">
@@ -54,72 +48,75 @@
                 </div>
             </div>
 
+            @let project = selectedProject();
+            @let treatmentBMP = selectedTreatmentBMP();
+            @let delineation = selectedDelineation();
             <div class="card mt-3">
                 <div class="card-header">
-                    <h3 class="card-title">@if (selectedProject) { Selected Project } @else { Select a Project }</h3>
+                    <h3 class="card-title">@if (project) { Selected Project } @else { Select a Project }</h3>
                 </div>
-                @if (selectedProject) {
+                @if (project) {
                 <div class="card-body">
                     <div class="flex-between">
                         <div class="content-section">Project</div>
                         <div class="flex-end">
-                            <a [routerLink]="['/planning/projects', selectedProject.ProjectID]" class="btn btn-sm btn-primary ml-auto">View Project Details</a>
+                            <a [routerLink]="['/planning/projects', project.ProjectID]" class="btn btn-sm btn-primary ml-auto">View Project Details</a>
                         </div>
                     </div>
                     <dl class="grid-12 mt-3 key-value-list">
                         <dt class="g-col-4">Name</dt>
                         <dd class="g-col-8">
-                            {{ selectedProject.ProjectName }}
+                            {{ project.ProjectName }}
                         </dd>
                         <dt class="g-col-4">Jurisdiction</dt>
                         <dd class="g-col-8">
-                            {{ selectedProject.StormwaterJurisdiction.StormwaterJurisdictionName }}
+                            {{ project.StormwaterJurisdiction.StormwaterJurisdictionName }}
                         </dd>
                     </dl>
-                    @if (selectedTreatmentBMP != null) {
+                    @if (treatmentBMP != null) {
                     <hr />
                     <div class="content-section">Selected BMP</div>
                     <dl class="grid-12 mt-2 key-value-list">
                         <dt class="g-col-4">Name</dt>
                         <dd class="g-col-8">
-                            {{ selectedTreatmentBMP.TreatmentBMPName }}
+                            {{ treatmentBMP.TreatmentBMPName }}
                         </dd>
                         <dt class="g-col-4">
                             <field-definition fieldDefinitionType="TreatmentBMPType" [labelOverride]="'Type'"> </field-definition>
                         </dt>
                         <dd class="g-col-8">
-                            {{ selectedTreatmentBMP.TreatmentBMPTypeName }}
+                            {{ treatmentBMP.TreatmentBMPTypeName }}
                         </dd>
                         <dt class="g-col-4">Status</dt>
                         <dd class="g-col-8">
-                            {{ selectedProject.ProjectStatus.ProjectStatusDisplayName }}
+                            {{ project.ProjectStatus.ProjectStatusDisplayName }}
                         </dd>
-                        @if (selectedDelineation != null) {
+                        @if (delineation != null) {
                         <strong>Delineation</strong>
                         <dt class="g-col-4">
                             <field-definition fieldDefinitionType="Area"></field-definition>
                         </dt>
-                        <dd class="g-col-8">{{ selectedDelineation.DelineationArea }} ac</dd>
+                        <dd class="g-col-8">{{ delineation.DelineationArea }} ac</dd>
                         <dt class="g-col-4">
                             <field-definition fieldDefinitionType="DelineationType" [labelOverride]="'Type'"></field-definition>
                         </dt>
                         <dd class="g-col-8">
-                            {{ selectedDelineation.DelineationTypeName }}
+                            {{ delineation.DelineationTypeName }}
                         </dd>
                         }
                     </dl>
-                    } @if (relatedTreatmentBMPs.length != 0) {
+                    } @if (relatedTreatmentBMPs().length != 0) {
                     <hr />
                     <div class="content-section">Other BMPs</div>
                     <dl class="grid-12 mt-2 key-value-list">
-                        @for (bmp of getRelatedBMPsToShow(); track bmp) {
+                        @for (bmp of otherTreatmentBMPs(); track bmp.TreatmentBMPID) {
                         <dt class="g-col-4 mb-1">
                             <button class="btn btn-primary btn-sm" (click)="selectTreatmentBMPImpl(bmp.TreatmentBMPID)">Select</button>
                         </dt>
                         <dd class="g-col-8 mb-1">
                             {{ bmp.TreatmentBMPName }}
                         </dd>
-                        } @if (getRelatedBMPsToShow().length == 0) {
+                        } @if (otherTreatmentBMPs().length == 0) {
                         <div class="col font-italic">There are no other BMPs associated with this project.</div>
                         }
                     </dl>
@@ -134,22 +131,34 @@
             </div>
         </div>
         <div class="g-col-9">
-            @if (boundingBox$ | async; as boundingBox) {
-            <neptune-map (onMapLoad)="handleMapReady($event)" [mapHeight]="mapHeight" [showLegend]="true" [boundingBox]="boundingBox">
-                @if (mapIsReady) {
-                <regional-subbasins-layer [mode]="OverlayMode.ReferenceOnly" [map]="map" [layerControl]="layerControl" [sortOrder]="10"></regional-subbasins-layer>
+            @if (mapBounds(); as bounds) {
+            <neptune-maplibre-map #planningMap [height]="mapHeight" [bounds]="bounds" [boundsPadding]="50">
+                <map-layer-panel mapTopRight [map]="planningMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+            </neptune-maplibre-map>
 
-                <stormwater-network-layer [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="20"></stormwater-network-layer>
-
-                <jurisdictions-layer [mode]="OverlayMode.ReferenceOnly" [displayOnLoad]="true" [map]="map" [layerControl]="layerControl" [sortOrder]="30"></jurisdictions-layer>
-
-                <wqmps-layer [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="40"></wqmps-layer>
-
-                <delineations-layer [isAnalyzedInModelingModule]="true" [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="50"></delineations-layer>
-
-                <inventoried-bmps-layer [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="60"></inventoried-bmps-layer>
-                }
-            </neptune-map>
+            <!-- The layers draw on the map above; none renders anything here. A higher sortOrder is drawn on top. -->
+            <!-- The chosen prioritization metric, under everything else. -->
+            @if (prioritizationStyleVariant(); as styleVariant) {
+            <map-layer [map]="planningMap.map()" [layerKey]="MapLayerKey.OCTAPrioritizations" [styleVariant]="styleVariant" [sortOrder]="1"></map-layer>
+            }
+            <map-reference-layers [map]="planningMap.map()"></map-reference-layers>
+            <!-- The selected project's delineations, the selected BMP's own in yellow. -->
+            <map-geojson-layer [map]="planningMap.map()" [data]="projectDelineations()" [styleLayers]="projectDelineationStyleLayers" [sortOrder]="70"></map-geojson-layer>
+            <map-geojson-layer [map]="planningMap.map()" [data]="selectedDelineationShape()" [styleLayers]="selectedDelineationStyleLayers" [sortOrder]="75"></map-geojson-layer>
+            <!-- The planned projects' BMPs. A click on one selects it and its project. -->
+            <map-point-cluster-layer
+                [map]="planningMap.map()"
+                [data]="treatmentBMPPins()"
+                pinColor="violet"
+                pluralNoun="BMPs"
+                [pinLabel]="treatmentBMPPinLabel"
+                [cluster]="false"
+                idProperty="TreatmentBMPID"
+                [selectedID]="selectedTreatmentBMPID()"
+                selectedPinColor="red"
+                [visible]="projectBMPsOn()"
+                [sortOrder]="100"
+                (pinClick)="onTreatmentBMPPinClick($event)"></map-point-cluster-layer>
             } @if (planningMapInitData$ | async) {
             <neptune-grid
                 height="700px"

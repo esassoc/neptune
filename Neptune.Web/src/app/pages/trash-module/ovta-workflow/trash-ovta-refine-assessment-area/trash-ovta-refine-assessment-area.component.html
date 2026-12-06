@@ -3,30 +3,54 @@
 <workflow-body>
     <app-alert-display #alertAnchor></app-alert-display>
     <div class="copy copy-2 mb-3">
-        You may click or tap the edit button (<icon icon="GeomanEdit"></icon>) on the map below to adjust the Assessment Area's vertices. You may drag vertices to move them, click
-        or tap existing vertices to create possible additional vertices near them, click or tap the slightly transparent vertices to create new vertices, or right-click to delete
-        them. Note that it may be necessary to zoom the map to see individual vertices that are close together (e.g. there may be many closely-placed vertices along curves). If a
-        new area needs to be drawn, you may delete (<icon icon="GeomanDelete"></icon>) the existing area and draw (<icon icon="GeomanPolygon"></icon>) a new one. You may click the
-        "Reset Map Zoom" button to zoom back out to the entire Assessment Area.
-        <p class="mt-2">
-            Note that the Assessment Area's edges must not intersect each other. If the Assessment Area contains any edges that intersect each other, you will not be able to save
-            the Assessment Area
-        </p>
+        You may click or tap "Edit Assessment Area" on the map below to adjust the Assessment Area's vertices. You may drag vertices to move them, drag the smaller points
+        midway between vertices to create new vertices, or right-click a vertex to delete it. Note that it may be necessary to zoom the map to see individual vertices that are
+        close together (e.g. there may be many closely-placed vertices along curves). If a new area needs to be drawn, you may click "Delete Assessment Area" to remove the
+        existing area and "Add Assessment Area" to draw a new one.
+        <p class="mt-2">Note that the Assessment Area's edges must not intersect each other. The map will not let you place a vertex where it would make them cross.</p>
     </div>
-    @if (onlandVisualTrashAssessmentArea$ | async; as onlandVisualTrashAssessmentArea) {
-    <neptune-map
-        (onMapLoad)="handleMapReady($event, onlandVisualTrashAssessmentArea)"
-        (onLegendControlReady)="handleLegendControlReady($event)"
-        mapHeight="600px"
-        [showLegend]="true">
-        @if (mapIsReady) {
-        <land-use-block-layer [displayOnLoad]="true" [map]="map" [layerControl]="layerControl" [sortOrder]="10"></land-use-block-layer>
-        <parcel-layer [displayOnLoad]="true" [map]="map" [layerControl]="layerControl" [sortOrder]="20" styles="parcel_alt"></parcel-layer>
-        <ovta-observation-layer [displayOnLoad]="true" [map]="map" [layerControl]="layerControl" [sortOrder]="30" [ovtaID]="onlandVisualTrashAssessmentID"></ovta-observation-layer>
-        <transect-line-layer [displayOnLoad]="true" [map]="map" [layerControl]="layerControl" [sortOrder]="25" [ovtaID]="onlandVisualTrashAssessmentID"></transect-line-layer>
-        }
-    </neptune-map>
-    }
+    <!-- The map waits for the area and for the observations, which are where it opens. -->
+    @if (onlandVisualTrashAssessmentArea$ | async) { @if (observationPins(); as pins) {
+    @let layersOn = mapLayersOn();
+    <neptune-maplibre-map #areaMap height="600px" [bounds]="mapBounds()" [boundsPadding]="50">
+        <map-layer-panel mapTopRight [map]="areaMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+        <!-- The Assessment Area, with the buttons to reshape, delete and draw it. -->
+        <map-polygon-editor [map]="areaMap.map()" [(geometry)]="areaGeometry" noun="Assessment Area" [sortOrder]="40"></map-polygon-editor>
+    </neptune-maplibre-map>
+
+    <!-- The layers draw on the map above; none renders anything here. A higher sortOrder is drawn on top. -->
+    <map-layer
+        #landUseBlocksLayer
+        [map]="areaMap.map()"
+        [layerKey]="MapLayerKey.LandUseBlocks"
+        styleVariant="landUseBlock"
+        [visible]="layersOn.landUseBlocks"
+        [sortOrder]="10"></map-layer>
+    <!-- Every parcel outlined, and over them the parcels a Water Quality Management Plan covers. -->
+    <map-layer #parcelsLayer [map]="areaMap.map()" [layerKey]="MapLayerKey.Parcels" styleVariant="parcel" [visible]="layersOn.parcels" [sortOrder]="20"></map-layer>
+    <map-layer
+        #parcelsWithPlansLayer
+        [map]="areaMap.map()"
+        [layerKey]="MapLayerKey.ParcelsWithWaterQualityManagementPlans"
+        styleVariant="parcelWithWqmp"
+        [visible]="layersOn.parcels"
+        [sortOrder]="21"></map-layer>
+    <!-- The transect the observations make. The area itself is the editor's, above. -->
+    <map-ovta-area-layer
+        [map]="areaMap.map()"
+        [assessmentID]="onlandVisualTrashAssessmentID"
+        [areaVisible]="false"
+        [transectVisible]="layersOn.transect"
+        [sortOrder]="25"></map-ovta-area-layer>
+    <map-point-cluster-layer
+        [map]="areaMap.map()"
+        [data]="pins"
+        [cluster]="false"
+        pinColor="violet"
+        pluralNoun="observations"
+        [visible]="layersOn.observations"
+        [sortOrder]="30"></map-point-cluster-layer>
+    } }
 </workflow-body>
 }
 <div class="page-footer">

@@ -411,64 +411,84 @@
                                 (change)="onOvtaMapScoreTypeChange($any($event))"></btn-group-radio-input>
                         </div>
                     }
-                    @if (boundingBox$ | async; as boundingBox) {
-                        <neptune-map (onMapLoad)="handleMapReady($event)" mapHeight="1000px" [showLegend]="true" [boundingBox]="boundingBox">
-                            @if (selectedStormwaterJurisdictionId$ | async; as selectedJurisdictionId) {
-                                @if (mapIsReady) {
-                                    <land-use-block-layer [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="10"></land-use-block-layer>
-                                }
-                                @if (mapIsReady) {
-                                    <delineations-layer [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="20"></delineations-layer>
-                                }
-                                @if (mapIsReady) {
-                                    <wqmps-trash-capture-layer [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="40"></wqmps-trash-capture-layer>
-                                }
-                                @if (mapIsReady) {
-                                    <jurisdictions-layer [displayOnLoad]="true" [map]="map" [layerControl]="layerControl" [sortOrder]="50"></jurisdictions-layer>
-                                }
-                                @if (mapIsReady) {
-                                    <regional-subbasins-layer [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="60"></regional-subbasins-layer>
-                                }
-                                @if (mapIsReady) {
-                                    <permit-type-layer [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="70"></permit-type-layer>
-                                }
-                                @if (mapIsReady && currentResultType == "Area-Based Results") {
-                                    <trash-generating-unit-layer
-                                        [displayOnLoad]="true"
-                                        [map]="map"
-                                        [layerControl]="layerControl"
-                                        [sortOrder]="1"
-                                        [selectedJurisdictionID]="selectedJurisdictionId"></trash-generating-unit-layer>
-                                }
-                                @if (mapIsReady && currentResultType == "Current Net Loading Rate With Controls") {
-                                    <trash-generating-unit-loads-layer
-                                        [displayOnLoad]="true"
-                                        [map]="map"
-                                        [layerControl]="layerControl"
-                                        [sortOrder]="1"
-                                        [style]="'current_load'"
-                                        [selectedJurisdictionID]="selectedJurisdictionId"></trash-generating-unit-loads-layer>
-                                }
-                                @if (mapIsReady && currentResultType == "Net Change In Trash Loading Rate With Controls") {
-                                    <trash-generating-unit-loads-layer
-                                        [displayOnLoad]="true"
-                                        [map]="map"
-                                        [layerControl]="layerControl"
-                                        [sortOrder]="1"
-                                        [style]="'delta_load'"
-                                        [selectedJurisdictionID]="selectedJurisdictionId"></trash-generating-unit-loads-layer>
-                                }
-                                @if (mapIsReady && currentResultType == "OVTA-Based Results") {
-                                    <ovta-areas-layer
-                                        [displayOnLoad]="true"
-                                        [map]="map"
-                                        [layerControl]="layerControl"
-                                        [sortOrder]="1"
-                                        [scoreType]="ovtaMapScoreType"
-                                        [selectedJurisdictionID]="selectedJurisdictionId"></ovta-areas-layer>
-                                }
-                            }
-                        </neptune-map>
+                    @if (mapBounds$ | async; as mapBounds) {
+                        @let layersOn = mapLayersOn();
+                        <neptune-maplibre-map #trashMap height="1000px" [bounds]="mapBounds">
+                            <map-layer-panel mapTopRight [map]="trashMap.map()" [items]="mapLayerItems()" [startOpen]="true" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+                        </neptune-maplibre-map>
+
+                        <!-- The layers draw on the map above; none renders anything here. A higher sortOrder is drawn on top. -->
+                        <!-- What is being viewed: the selected jurisdiction's trash generating units or OVTA areas. -->
+                        @if (resultLayer(); as result) {
+                            <map-layer
+                                #resultMapLayer
+                                [map]="trashMap.map()"
+                                [layerKey]="result.layerKey"
+                                [styleVariant]="result.styleVariant"
+                                [filter]="resultLayerFilter()"
+                                [visible]="layersOn.result"
+                                [sortOrder]="1"></map-layer>
+                        }
+                        <map-layer
+                            #landUseBlocksLayer
+                            [map]="trashMap.map()"
+                            [layerKey]="MapLayerKey.LandUseBlocks"
+                            styleVariant="landUseBlock"
+                            [visible]="layersOn.landUseBlocks"
+                            [sortOrder]="10"></map-layer>
+                        <map-layer
+                            #delineationsLayer
+                            [map]="trashMap.map()"
+                            [layerKey]="MapLayerKey.Delineations"
+                            styleVariant="delineationVerified"
+                            [visible]="layersOn.delineations"
+                            [sortOrder]="20"></map-layer>
+                        <map-layer
+                            #wqmpsLayer
+                            [map]="trashMap.map()"
+                            [layerKey]="MapLayerKey.WaterQualityManagementPlans"
+                            styleVariant="wqmpTrashCaptureStatus"
+                            [visible]="layersOn.wqmps"
+                            [sortOrder]="40"></map-layer>
+                        <map-layer
+                            #jurisdictionsLayer
+                            [map]="trashMap.map()"
+                            [layerKey]="MapLayerKey.Jurisdictions"
+                            styleVariant="jurisdictionOrange"
+                            [visible]="layersOn.jurisdictions"
+                            [sortOrder]="50"></map-layer>
+                        <map-layer
+                            #regionalSubbasinsLayer
+                            [map]="trashMap.map()"
+                            [layerKey]="MapLayerKey.RegionalSubbasins"
+                            styleVariant="regionalSubbasin"
+                            [visible]="layersOn.regionalSubbasins"
+                            [sortOrder]="60"></map-layer>
+                        <map-layer
+                            #permitTypesLayer
+                            [map]="trashMap.map()"
+                            [layerKey]="MapLayerKey.LandUseBlocks"
+                            styleVariant="permitType"
+                            [visible]="layersOn.permitTypes"
+                            [sortOrder]="70"></map-layer>
+                        <!-- The selected jurisdiction, outlined heavily. -->
+                        <map-layer-features
+                            [map]="trashMap.map()"
+                            [layerKey]="MapLayerKey.Jurisdictions"
+                            [ids]="mapJurisdictionIDs()"
+                            [styleLayers]="selectedJurisdictionStyleLayers"
+                            [sortOrder]="90"></map-layer-features>
+                        <!-- The unit the last click landed on, whose details are in the Selected Feature card. -->
+                        <map-geojson-layer [map]="trashMap.map()" [data]="selectedUnit()" [styleLayers]="selectedUnitStyleLayers" [sortOrder]="95"></map-geojson-layer>
+                        <map-point-cluster-layer
+                            [map]="trashMap.map()"
+                            [data]="treatmentBMPs$ | async"
+                            [pinColorFor]="treatmentBMPPinColor"
+                            pluralNoun="BMPs"
+                            [pinLabel]="treatmentBMPPinLabel"
+                            [popupContent]="treatmentBMPPopupContent"
+                            [visible]="layersOn.treatmentBMPs"
+                            [sortOrder]="100"></map-point-cluster-layer>
                     }
                 </div>
             </div>

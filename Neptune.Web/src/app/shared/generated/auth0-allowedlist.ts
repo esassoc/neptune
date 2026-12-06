@@ -151,6 +151,7 @@ const SECURED_REGEX: RegexMap = {
     new RegExp("^/organizations/[^/]+$"),
     new RegExp("^/organizations/[^/]+/funding-sources$"),
     new RegExp("^/organizations/[^/]+/users$"),
+    new RegExp("^/parcels/[^/]+$"),
     new RegExp("^/project-documents/[^/]+$"),
     new RegExp("^/projects/[^/]+$"),
     new RegExp("^/projects/[^/]+/attachments$"),
