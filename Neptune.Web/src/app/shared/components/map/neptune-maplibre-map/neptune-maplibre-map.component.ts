@@ -109,6 +109,8 @@ export class NeptuneMaplibreMapComponent implements AfterViewInit, OnDestroy {
      */
     public readonly boundsPadding = input<number | PaddingOptions>(20);
     public readonly initialBasemap = input<BasemapKey>("terrain");
+    /** The Aerial / Street / Terrain picker in the map's top right corner. A small map has no room for it. */
+    public readonly showBasemapPicker = input(true);
     /** The "Search locations" box above the map. */
     public readonly showLocationSearch = input(true);
     /** "View Drainage Areas" in the map's bottom right corner, for someone signed in. A small map has no room for it. */
@@ -151,9 +153,18 @@ export class NeptuneMaplibreMapComponent implements AfterViewInit, OnDestroy {
                 return;
             }
             this.shownBounds = bounds;
-            untracked(() => this.moveItself(map, () => map.fitBounds(bounds as LngLatBoundsLike, { padding: this.boundsPadding(), animate: false })));
+            untracked(() => this.moveItself(map, () => map.fitBounds(bounds as LngLatBoundsLike, { ...this.boundsFit(), animate: false })));
             this.isOnOpeningView = true;
         });
+    }
+
+    /**
+     * How `bounds` is fitted. A box around one point, or around nothing wider than a few feet, would
+     * otherwise put the map at its closest zoom, where the basemap is a blur; the fit stops at the
+     * basemap's last real level.
+     */
+    private boundsFit(): { padding: number | PaddingOptions; maxZoom: number } {
+        return { padding: this.boundsPadding(), maxZoom: BASEMAP_MAX_NATIVE_ZOOM };
     }
 
     private moveItself(map: MapLibreMap, move: () => void): void {
@@ -171,7 +182,7 @@ export class NeptuneMaplibreMapComponent implements AfterViewInit, OnDestroy {
             map.resize();
             // A hidden map has no size to fit a box to; it is fitted when it is shown again.
             if (this.isOnOpeningView && this.shownBounds && container.clientWidth > 0 && container.clientHeight > 0) {
-                map.fitBounds(this.shownBounds as LngLatBoundsLike, { padding: this.boundsPadding(), animate: false });
+                map.fitBounds(this.shownBounds as LngLatBoundsLike, { ...this.boundsFit(), animate: false });
             }
         });
     }
@@ -192,7 +203,7 @@ export class NeptuneMaplibreMapComponent implements AfterViewInit, OnDestroy {
                 container,
                 style: buildBasemapStyle(this.activeBasemap()),
                 bounds: this.shownBounds as LngLatBoundsLike,
-                fitBoundsOptions: { padding: this.boundsPadding() },
+                fitBoundsOptions: this.boundsFit(),
                 maxZoom: MAX_ZOOM,
                 attributionControl: { compact: true },
                 // North stays up, as on the Leaflet maps.

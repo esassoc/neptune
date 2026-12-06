@@ -294,27 +294,297 @@ export const OVTA_SCORE_RULES: readonly OvtaScoreRule[] = [
 const OVTA_NOT_ASSESSED = OVTA_SCORE_RULES.find((rule) => rule.score === null)!;
 const OVTA_SCORED_RULES = OVTA_SCORE_RULES.filter((rule) => rule.score !== null);
 
-/** `match` on the area's score, giving `valueFor(rule)`; anything else, and no score at all, is "Not Assessed". */
-function byOvtaScore(valueFor: (rule: OvtaScoreRule) => string): ExpressionSpecification {
+/** `match` on one of the area's scores, giving `valueFor(rule)`; anything else, and no score at all, is "Not Assessed". */
+function byOvtaScore(scoreAttribute: string, valueFor: (rule: OvtaScoreRule) => string): ExpressionSpecification {
     return [
         "match",
-        ["coalesce", ["get", "Score"], ""],
+        ["coalesce", ["get", scoreAttribute], ""],
         ...OVTA_SCORED_RULES.flatMap((rule) => [rule.score, valueFor(rule)]),
         valueFor(OVTA_NOT_ASSESSED),
     ] as unknown as ExpressionSpecification;
 }
 
-const OVTA_SCORE_COLOR = byOvtaScore((rule) => rule.color);
+/**
+ * The OVTA areas coloured by one of their three scores (ovta_score.sld, ovta_baseline_score.sld and
+ * ovta_progress_score.sld are the same style reading a different attribute).
+ */
+function ovtaScoreStyle(scoreAttribute: string): MapLayerStyleDefinition {
+    const color = byOvtaScore(scoreAttribute, (rule) => rule.color);
+    return {
+        title: "OVTA Areas",
+        layers: [
+            { id: "fill", type: "fill", filter: IS_NOT_POINT, paint: { "fill-pattern": byOvtaScore(scoreAttribute, (rule) => hatchPatternID(rule.color, 16, 3)) } },
+            { id: "line", type: "line", filter: IS_NOT_POINT, paint: { "line-color": color, "line-width": 1 } },
+            // When zoomed out, an area too small to see arrives as a single point; it is drawn as a dot.
+            { id: "dot", type: "circle", filter: IS_POINT, paint: { "circle-color": color, "circle-radius": 2, "circle-opacity": 0.8 } },
+        ],
+        legend: OVTA_SCORE_RULES.map((rule) => ({ label: rule.label, hatch: rule.color, stroke: rule.color })),
+    };
+}
 
-const OVTA_SCORE_STYLE: MapLayerStyleDefinition = {
-    title: "OVTA Areas",
+/** The score of the area's most recently completed assessment. */
+const OVTA_SCORE_STYLE = ovtaScoreStyle("Score");
+const OVTA_BASELINE_SCORE_STYLE = ovtaScoreStyle("BaselineScore");
+const OVTA_PROGRESS_SCORE_STYLE = ovtaScoreStyle("ProgressScore");
+
+/**
+ * The areas as a plain blue wash with no outline, for the map where one is picked to reassess: there the
+ * question is where the areas are, not how they scored.
+ */
+const OVTA_AREA_PLAIN_COLOR = "#0000ff";
+const OVTA_AREA_PLAIN_FILL_OPACITY = 0.2;
+
+const OVTA_AREA_PLAIN_STYLE: MapLayerStyleDefinition = {
+    title: "Assessment Areas",
     layers: [
-        { id: "fill", type: "fill", filter: IS_NOT_POINT, paint: { "fill-pattern": byOvtaScore((rule) => hatchPatternID(rule.color, 16, 3)) } },
-        { id: "line", type: "line", filter: IS_NOT_POINT, paint: { "line-color": OVTA_SCORE_COLOR, "line-width": 1 } },
+        { id: "fill", type: "fill", filter: IS_NOT_POINT, paint: { "fill-color": OVTA_AREA_PLAIN_COLOR, "fill-opacity": OVTA_AREA_PLAIN_FILL_OPACITY } },
         // When zoomed out, an area too small to see arrives as a single point; it is drawn as a dot.
-        { id: "dot", type: "circle", filter: IS_POINT, paint: { "circle-color": OVTA_SCORE_COLOR, "circle-radius": 2, "circle-opacity": 0.8 } },
+        { id: "dot", type: "circle", filter: IS_POINT, paint: { "circle-color": OVTA_AREA_PLAIN_COLOR, "circle-radius": 2, "circle-opacity": 0.5 } },
     ],
-    legend: OVTA_SCORE_RULES.map((rule) => ({ label: rule.label, hatch: rule.color, stroke: rule.color })),
+    legend: [{ label: "Assessment Area", fill: withOpacity(OVTA_AREA_PLAIN_COLOR, OVTA_AREA_PLAIN_FILL_OPACITY) }],
+};
+
+// ---------------------------------------------------------------------------------------------------------
+// permit_type (from permit_type.sld): the land use blocks filled by permit type, with no outline. The
+// colours are the SLD's defaults; nothing in the app ever overrode them.
+// ---------------------------------------------------------------------------------------------------------
+
+interface PermitTypeRule {
+    permitTypeID: number;
+    label: string;
+    color: string;
+}
+
+export const PERMIT_TYPE_RULES: readonly PermitTypeRule[] = [
+    { permitTypeID: 1, label: "Phase I MS4", color: "#e69f00" },
+    { permitTypeID: 2, label: "Phase II MS4", color: "#56b4e9" },
+    { permitTypeID: 3, label: "IGP", color: "#009e73" },
+    { permitTypeID: 4, label: "Individual Permit", color: "#f0e442" },
+    { permitTypeID: 5, label: "CalTrans MS4", color: "#0072b2" },
+    { permitTypeID: 6, label: "Other", color: "#cc79a7" },
+];
+
+const PERMIT_TYPE_FILL_OPACITY = 0.7;
+
+/** `match` on the block's permit type. A type with no rule is drawn clear. */
+const PERMIT_TYPE_COLOR = [
+    "match",
+    ["get", "PermitTypeID"],
+    ...PERMIT_TYPE_RULES.flatMap((rule) => [rule.permitTypeID, rule.color]),
+    "rgba(0, 0, 0, 0)",
+] as unknown as ExpressionSpecification;
+
+const PERMIT_TYPE_STYLE: MapLayerStyleDefinition = {
+    title: "Permit Types",
+    layers: [
+        { id: "fill", type: "fill", filter: IS_NOT_POINT, paint: { "fill-color": PERMIT_TYPE_COLOR, "fill-opacity": PERMIT_TYPE_FILL_OPACITY } },
+        { id: "dot", type: "circle", filter: IS_POINT, paint: { "circle-color": PERMIT_TYPE_COLOR, "circle-radius": 2, "circle-opacity": PERMIT_TYPE_FILL_OPACITY } },
+    ],
+    legend: PERMIT_TYPE_RULES.map((rule) => ({ label: rule.label, fill: withOpacity(rule.color, PERMIT_TYPE_FILL_OPACITY) })),
+};
+
+// ---------------------------------------------------------------------------------------------------------
+// wqmp_trash_capture_status (from wqmp_trash_capture_status.sld): each plan filled in the colour of its
+// trash capture status, with no outline. GeoServer read the colour from the row; the tiles carry the
+// status id, and the colours here are the TrashCaptureStatusType lookup table's.
+// ---------------------------------------------------------------------------------------------------------
+
+interface TrashCaptureStatusRule {
+    trashCaptureStatusTypeID: number;
+    label: string;
+    color: string;
+}
+
+export const TRASH_CAPTURE_STATUS_RULES: readonly TrashCaptureStatusRule[] = [
+    { trashCaptureStatusTypeID: 1, label: "Full Trash Capture", color: "#e83521" },
+    { trashCaptureStatusTypeID: 2, label: "Partial Trash Capture", color: "#5289ff" },
+    { trashCaptureStatusTypeID: 3, label: "No Trash Capture", color: "#3d3d3e" },
+    { trashCaptureStatusTypeID: 4, label: "None Provided", color: "#878688" },
+];
+
+const WQMP_TRASH_CAPTURE_FILL_OPACITY = 0.35;
+
+const WQMP_TRASH_CAPTURE_COLOR = [
+    "match",
+    ["get", "TrashCaptureStatusTypeID"],
+    ...TRASH_CAPTURE_STATUS_RULES.flatMap((rule) => [rule.trashCaptureStatusTypeID, rule.color]),
+    "rgba(0, 0, 0, 0)",
+] as unknown as ExpressionSpecification;
+
+const WQMP_TRASH_CAPTURE_STATUS_STYLE: MapLayerStyleDefinition = {
+    title: "WQMPs",
+    layers: [
+        { id: "fill", type: "fill", filter: IS_NOT_POINT, paint: { "fill-color": WQMP_TRASH_CAPTURE_COLOR, "fill-opacity": WQMP_TRASH_CAPTURE_FILL_OPACITY } },
+        // When zoomed out, a plan too small to see arrives as a single point; it is drawn as a dot.
+        { id: "dot", type: "circle", filter: IS_POINT, paint: { "circle-color": WQMP_TRASH_CAPTURE_COLOR, "circle-radius": 2, "circle-opacity": 0.8 } },
+    ],
+    legend: TRASH_CAPTURE_STATUS_RULES.map((rule) => ({ label: rule.label, fill: withOpacity(rule.color, WQMP_TRASH_CAPTURE_FILL_OPACITY) })),
+};
+
+// ---------------------------------------------------------------------------------------------------------
+// tgu_style (from tgu_style.sld): the trash generating units of the Area-Based Results, filled by whether
+// the unit is priority land use (PLU) or alternative land use (ALU), and how its trash is dealt with.
+//
+// The SLD's rules overlap: a PLU unit with partial capture in an area scored A matched two rules and was
+// painted twice, the "score A" green on top. The rules here are in the order that reproduces what was on
+// top, and each unit takes the first that matches.
+// ---------------------------------------------------------------------------------------------------------
+
+interface TrashAreaRule {
+    label: string;
+    color: string;
+    opacity: number;
+    /** The units the rule colours. Null is "every unit no earlier rule took". */
+    condition: ExpressionSpecification | null;
+}
+
+const IS_PRIORITY_LAND_USE = ["==", ["to-number", ["get", "IsPriorityLandUse"], 0], 1] as unknown as ExpressionSpecification;
+const trashCaptureIs = (status: string) => ["==", ["get", "TrashCaptureStatus"], status] as unknown as ExpressionSpecification;
+const HAS_SCORE_A = ["==", ["get", "AssessmentScore"], "A"] as unknown as ExpressionSpecification;
+const both = (first: ExpressionSpecification, second: ExpressionSpecification) => ["all", first, second] as unknown as ExpressionSpecification;
+
+export const TRASH_AREA_RULES: readonly TrashAreaRule[] = [
+    { label: "PLU: Full Trash Capture", color: "#006400", opacity: 0.8, condition: both(IS_PRIORITY_LAND_USE, trashCaptureIs("Full")) },
+    { label: "PLU: OVTA Score A", color: "#5ce600", opacity: 0.7, condition: both(IS_PRIORITY_LAND_USE, HAS_SCORE_A) },
+    { label: "PLU: Partial Capture", color: "#b3ffbb", opacity: 0.8, condition: both(IS_PRIORITY_LAND_USE, trashCaptureIs("Partial")) },
+    { label: "PLU: Untreated", color: "#e487ff", opacity: 0.7, condition: IS_PRIORITY_LAND_USE },
+    { label: "ALU: Full Trash Capture", color: "#2171b5", opacity: 0.7, condition: trashCaptureIs("Full") },
+    { label: "ALU: Partial Capture", color: "#d2b48c", opacity: 0.7, condition: trashCaptureIs("Partial") },
+    { label: "ALU: Untreated", color: "#d2d2d2", opacity: 0.7, condition: null },
+];
+
+/** `case` over the rules in order; the rule with no condition is the fallback. */
+function byTrashAreaRule<T extends string | number>(valueFor: (rule: TrashAreaRule) => T): ExpressionSpecification {
+    const conditional = TRASH_AREA_RULES.filter((rule) => rule.condition !== null);
+    const fallback = TRASH_AREA_RULES.find((rule) => rule.condition === null)!;
+    return ["case", ...conditional.flatMap((rule) => [rule.condition, valueFor(rule)]), valueFor(fallback)] as unknown as ExpressionSpecification;
+}
+
+const TRASH_AREA_COLOR = byTrashAreaRule((rule) => rule.color);
+const TRASH_AREA_OPACITY = byTrashAreaRule((rule) => rule.opacity);
+
+const TRASH_AREA_STYLE: MapLayerStyleDefinition = {
+    title: "Area-Based Results",
+    layers: [
+        { id: "fill", type: "fill", filter: IS_NOT_POINT, paint: { "fill-color": TRASH_AREA_COLOR, "fill-opacity": TRASH_AREA_OPACITY } },
+        // When zoomed out, a unit too small to see arrives as a single point; it is drawn as a dot.
+        { id: "dot", type: "circle", filter: IS_POINT, paint: { "circle-color": TRASH_AREA_COLOR, "circle-radius": 2, "circle-opacity": TRASH_AREA_OPACITY } },
+    ],
+    legend: TRASH_AREA_RULES.map((rule) => ({ label: rule.label, fill: withOpacity(rule.color, rule.opacity) })),
+};
+
+// ---------------------------------------------------------------------------------------------------------
+// current_load and delta_load (from the SLDs of those names): the trash generating units filled by a
+// loading rate in gallons per acre per year, in classes. A unit with no rate is not drawn.
+//
+// Both SLDs left a gap just above zero: a rate between 0 and 0.1 matched no rule, and delta_load's
+// "0.1 to 2.5" rule was written so that nothing could match it. Here every rate has a class.
+// ---------------------------------------------------------------------------------------------------------
+
+interface LoadClass {
+    label: string;
+    color: string;
+    /** The class holds rates up to and including this; null is "everything above the class before". */
+    upTo: number | null;
+}
+
+/** Classes in rising order, as a `step` on the attribute: each `upTo` is the last rate of its class. */
+function byLoadClass(attribute: string, classes: readonly LoadClass[]): ExpressionSpecification {
+    // `step` moves to the next output at "input >= stop", and a class ends at "rate <= upTo", so each stop
+    // sits a hair above the class's last rate. Rates come in steps far coarser than that.
+    const justAbove = (value: number) => value + 1e-9;
+    const stops = classes.slice(0, -1).flatMap((loadClass, index) => [justAbove(loadClass.upTo!), classes[index + 1].color]);
+    return ["step", ["to-number", ["get", attribute], 0], classes[0].color, ...stops] as unknown as ExpressionSpecification;
+}
+
+function loadStyle(title: string, attribute: string, classes: readonly LoadClass[]): MapLayerStyleDefinition {
+    const color = byLoadClass(attribute, classes);
+    const hasRate = ["has", attribute] as unknown as FilterSpecification;
+    return {
+        title,
+        layers: [
+            { id: "fill", type: "fill", filter: ["all", IS_NOT_POINT, hasRate] as unknown as FilterSpecification, paint: { "fill-color": color, "fill-opacity": 1 } },
+            // When zoomed out, a unit too small to see arrives as a single point; it is drawn as a dot.
+            { id: "dot", type: "circle", filter: ["all", IS_POINT, hasRate] as unknown as FilterSpecification, paint: { "circle-color": color, "circle-radius": 2 } },
+        ],
+        legend: classes.map((loadClass) => ({ label: loadClass.label, fill: loadClass.color })),
+    };
+}
+
+export const CURRENT_LOAD_CLASSES: readonly LoadClass[] = [
+    { label: "0", color: "#fee5d9", upTo: 0 },
+    { label: "0.1 to 2.5", color: "#fcbba1", upTo: 2.5 },
+    { label: "2.6 to 7.5", color: "#ef3b2c", upTo: 7.5 },
+    { label: "7.6 to 30", color: "#cb181d", upTo: 30 },
+    { label: "Greater than 30", color: "#99000d", upTo: null },
+];
+
+/** Reductions are below zero. The SLD put -30, -7.5 and -2.5 themselves in the class above each. */
+export const LOAD_DELTA_CLASSES: readonly LoadClass[] = [
+    { label: "More than 30 reduction", color: "#084594", upTo: -30 - 1e-6 },
+    { label: "7.6 to 30 reduction", color: "#2171b5", upTo: -7.5 - 1e-6 },
+    { label: "2.6 to 7.5 reduction", color: "#6baed6", upTo: -2.5 - 1e-6 },
+    { label: "0.1 to 2.5 reduction", color: "#c6dbef", upTo: -1e-6 },
+    { label: "0 (no change)", color: "#fee5d9", upTo: 0 },
+    { label: "0.1 to 2.5 addition", color: "#fcbba1", upTo: 2.5 },
+    { label: "2.6 to 7.5 addition", color: "#ef3b2c", upTo: 7.5 },
+    { label: "7.6 to 30 addition", color: "#cb181d", upTo: 30 },
+    { label: "Greater than 30 addition", color: "#99000d", upTo: null },
+];
+
+const CURRENT_LOAD_STYLE = loadStyle("Current Net Loading Rate (gal/ac/yr)", "CurrentLoadingRate", CURRENT_LOAD_CLASSES);
+const LOAD_DELTA_STYLE = loadStyle("Net Change in Trash Loading Rate (gal/ac/yr)", "LoadingRateDelta", LOAD_DELTA_CLASSES);
+
+// ---------------------------------------------------------------------------------------------------------
+// OCTA prioritization (from the four GeoServer styles prioritization_metric_*.sld): the catchments coloured
+// by one of four scores, each in eight classes on the same dark-purple-to-yellow ramp. A score exactly on a
+// boundary takes the class above it, as it did where the SLD's "between" rules overlapped.
+// ---------------------------------------------------------------------------------------------------------
+
+export const PRIORITIZATION_COLORS: readonly string[] = ["#440154", "#453781", "#33638D", "#238A8D", "#29AF7F", "#73D055", "#DCE319", "#FDE725"];
+const PRIORITIZATION_FILL_OPACITY = 0.75;
+const PRIORITIZATION_OUTLINE_COLOR = "#E9E9E9";
+
+/** `bounds` are the nine edges of the eight classes, lowest first. */
+function prioritizationStyle(title: string, attribute: string, bounds: readonly number[]): MapLayerStyleDefinition {
+    const stops = PRIORITIZATION_COLORS.slice(1).flatMap((color, index) => [bounds[index + 1], color]);
+    const color = ["step", ["to-number", ["get", attribute], 0], PRIORITIZATION_COLORS[0], ...stops] as unknown as ExpressionSpecification;
+    return {
+        title,
+        layers: [
+            { id: "fill", type: "fill", paint: { "fill-color": color, "fill-opacity": PRIORITIZATION_FILL_OPACITY } },
+            { id: "line", type: "line", paint: { "line-color": PRIORITIZATION_OUTLINE_COLOR, "line-width": 1 } },
+        ],
+        legend: PRIORITIZATION_COLORS.map((fill, index) => ({ label: `${bounds[index]} - ${bounds[index + 1]}`, fill: withOpacity(fill, PRIORITIZATION_FILL_OPACITY) })),
+    };
+}
+
+const TRANSPORTATION_NEXUS_SCORE_STYLE = prioritizationStyle("Transportation Nexus Score", "TransportationNexusScore", [0, 1, 2, 3, 3.5, 4, 4.5, 4.75, 5]);
+const LAND_USE_BASED_WATER_QUALITY_NEED_SCORE_STYLE = prioritizationStyle(
+    "Land Use Based Water Quality Need Score",
+    "LandUseBasedWaterQualityNeedScore",
+    [0, 5, 10, 15, 19, 22, 25, 28, 30]
+);
+const RECEIVING_WATER_SCORE_STYLE = prioritizationStyle("Receiving Water Score", "ReceivingWaterScore", [0, 2, 4, 6, 7, 8, 9, 9.5, 10]);
+const STRATEGICALLY_EFFECTIVE_AREA_SCORE_STYLE = prioritizationStyle("Strategically Effective Area Score", "StrategicallyEffectiveAreaScore", [0, 10, 20, 25, 30, 35, 38, 42, 45]);
+
+// ---------------------------------------------------------------------------------------------------------
+// parcels with a Water Quality Management Plan (from the first rule of the GeoServer style parcel_alt.sld):
+// pink over a grey outline. Its second rule, a parcel with no plan, is the Parcels layer's own style, so a
+// page that wants both draws both layers.
+// ---------------------------------------------------------------------------------------------------------
+
+const PARCEL_WITH_WQMP_FILL_COLOR = "#ff6ba9";
+const PARCEL_WITH_WQMP_FILL_OPACITY = 0.7;
+const PARCEL_WITH_WQMP_OUTLINE_COLOR = "#999999";
+
+const PARCEL_WITH_WQMP_STYLE: MapLayerStyleDefinition = {
+    title: "Parcels with a WQMP",
+    layers: [
+        { id: "fill", type: "fill", paint: { "fill-color": PARCEL_WITH_WQMP_FILL_COLOR, "fill-opacity": PARCEL_WITH_WQMP_FILL_OPACITY } },
+        { id: "line", type: "line", paint: { "line-color": PARCEL_WITH_WQMP_OUTLINE_COLOR, "line-width": 1, "line-opacity": 0.85 } },
+    ],
+    legend: [{ label: "Parcel with a WQMP", fill: withOpacity(PARCEL_WITH_WQMP_FILL_COLOR, PARCEL_WITH_WQMP_FILL_OPACITY), stroke: PARCEL_WITH_WQMP_OUTLINE_COLOR }],
 };
 
 // ---------------------------------------------------------------------------------------------------------
@@ -325,10 +595,23 @@ export const MAP_LAYER_STYLES = {
     [MapLayerKey.Delineations]: { delineation: DELINEATION_STYLE, delineationVerified: DELINEATION_VERIFIED_STYLE },
     [MapLayerKey.RegionalSubbasins]: { regionalSubbasin: REGIONAL_SUBBASIN_STYLE },
     [MapLayerKey.Jurisdictions]: { jurisdictionOrange: JURISDICTION_ORANGE_STYLE },
-    [MapLayerKey.WaterQualityManagementPlans]: { wqmp: WQMP_STYLE },
+    [MapLayerKey.WaterQualityManagementPlans]: { wqmp: WQMP_STYLE, wqmpTrashCaptureStatus: WQMP_TRASH_CAPTURE_STATUS_STYLE },
     [MapLayerKey.LoadGeneratingUnits]: { loadGeneratingUnit: LOAD_GENERATING_UNIT_STYLE },
-    [MapLayerKey.LandUseBlocks]: { landUseBlock: LAND_USE_BLOCK_STYLE },
-    [MapLayerKey.OnlandVisualTrashAssessmentAreas]: { ovtaScore: OVTA_SCORE_STYLE },
+    [MapLayerKey.LandUseBlocks]: { landUseBlock: LAND_USE_BLOCK_STYLE, permitType: PERMIT_TYPE_STYLE },
+    [MapLayerKey.OnlandVisualTrashAssessmentAreas]: {
+        ovtaScore: OVTA_SCORE_STYLE,
+        ovtaBaselineScore: OVTA_BASELINE_SCORE_STYLE,
+        ovtaProgressScore: OVTA_PROGRESS_SCORE_STYLE,
+        ovtaAreaPlain: OVTA_AREA_PLAIN_STYLE,
+    },
+    [MapLayerKey.TrashGeneratingUnits]: { areaBased: TRASH_AREA_STYLE, currentLoad: CURRENT_LOAD_STYLE, loadDelta: LOAD_DELTA_STYLE },
+    [MapLayerKey.OCTAPrioritizations]: {
+        transportationNexusScore: TRANSPORTATION_NEXUS_SCORE_STYLE,
+        landUseBasedWaterQualityNeedScore: LAND_USE_BASED_WATER_QUALITY_NEED_SCORE_STYLE,
+        receivingWaterScore: RECEIVING_WATER_SCORE_STYLE,
+        strategicallyEffectiveAreaScore: STRATEGICALLY_EFFECTIVE_AREA_SCORE_STYLE,
+    },
+    [MapLayerKey.ParcelsWithWaterQualityManagementPlans]: { parcelWithWqmp: PARCEL_WITH_WQMP_STYLE },
 } satisfies Record<MapLayerKey, Record<string, MapLayerStyleDefinition>>;
 
 export function getMapLayerStyle(layerKey: MapLayerKey, styleVariant: string): MapLayerStyleDefinition | null {

@@ -1,0 +1,56 @@
+<!-- The shape between edits. While it is being drawn or edited the drawing tool draws it instead. -->
+<map-geojson-layer
+    [map]="map()"
+    [data]="shapeAtRest()"
+    [styleLayers]="styleLayers()"
+    [sortOrder]="sortOrder()"
+    [interactive]="enabled() && editOnClick()"
+    (featureClick)="startEdit()"></map-geojson-layer>
+
+@if (enabled()) {
+    <div class="polygon-editor" role="group" [attr.aria-label]="noun() + ' drawing tools'">
+        <div class="polygon-editor__buttons">
+            @switch (mode()) {
+                @case ("idle") {
+                    @if (geometry()) {
+                        <button type="button" class="polygon-editor__button" (click)="startEdit()"><i class="fa fa-pencil" aria-hidden="true"></i> Edit {{ noun() }}</button>
+                        @if (canDelete()) {
+                            <button type="button" class="polygon-editor__button" (click)="remove()"><i class="fa fa-trash" aria-hidden="true"></i> Delete {{ noun() }}</button>
+                        }
+                    } @else {
+                        <button type="button" class="polygon-editor__button" (click)="startDraw()"><i class="fa fa-plus" aria-hidden="true"></i> Add {{ noun() }}</button>
+                    }
+                }
+                @case ("drawing") {
+                    <button type="button" class="polygon-editor__button" (click)="cancel()">Cancel</button>
+                }
+                @case ("editing") {
+                    <button type="button" class="polygon-editor__button polygon-editor__button--primary" (click)="finish()">Done</button>
+                    <button type="button" class="polygon-editor__button" (click)="cancel()">Undo Changes</button>
+                    @if (canDelete()) {
+                        <button type="button" class="polygon-editor__button" (click)="remove()"><i class="fa fa-trash" aria-hidden="true"></i> Delete {{ noun() }}</button>
+                    }
+                }
+            }
+        </div>
+        <!-- Always in the page, so a screen reader announces the note when it changes. -->
+        <div role="status">
+            @switch (mode()) {
+                @case ("drawing") {
+                    <span class="polygon-editor__note">Click the map to add corners. Click the first corner again, or press Enter, to finish.</span>
+                }
+                @case ("editing") {
+                    <span class="polygon-editor__note">
+                        Drag a corner to move it, drag a midpoint to add a corner, right-click a corner to delete it.
+                        @if (hasSeveralOutlines()) {
+                            Click another part of the shape, or a hole in it, to edit that one's corners.
+                        }
+                    </span>
+                }
+            }
+            @if (error(); as message) {
+                <span class="polygon-editor__note polygon-editor__note--error">{{ message }}</span>
+            }
+        </div>
+    </div>
+}

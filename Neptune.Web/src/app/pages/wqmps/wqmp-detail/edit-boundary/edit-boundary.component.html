@@ -5,13 +5,11 @@
         </div>
     </ng-template>
     <div class="copy copy-2">
-        The boundary's vertices are displayed and ready to edit. You may drag vertices to move them, click
-        or tap existing vertices to create possible additional vertices near them, click or tap the slightly transparent vertices to create new vertices, or right-click to delete
-        them. If a new boundary needs to be drawn, you may delete (<icon icon="GeomanDelete"></icon>) the existing boundary and draw (<icon icon="GeomanPolygon"></icon>) a new one.
-        Click the boundary polygon or the edit button (<icon icon="GeomanEdit"></icon>) to re-enter edit mode if you have exited it.
-        <p class="mt-2">
-            Note that the boundary's edges must not intersect each other. If the boundary contains any edges that intersect each other, you will not be able to save.
-        </p>
+        The boundary's corners are displayed and ready to edit. You may drag a corner to move it, drag one of the smaller points between two corners to add a corner there, or
+        right-click a corner to delete it. If a new boundary needs to be drawn, choose <strong>Delete WQMP Boundary</strong> on the map and then
+        <strong>Add WQMP Boundary</strong> to draw a new one. Click the boundary or choose <strong>Edit WQMP Boundary</strong> to bring the corners back if you have finished
+        editing.
+        <p class="mt-2">Note that the boundary's edges must not cross each other. The map will not let a corner be placed where they would.</p>
     </div>
 </page-header>
 
@@ -41,24 +39,55 @@
 
             <!-- Right panel: Map -->
             <div class="g-col-10">
-                <neptune-map [mapHeight]="mapHeight" [showLegend]="false" [boundingBox]="boundingBox" (onMapLoad)="handleMapReady($event, boundaryData)">
-                    @if (mapIsReady) {
-                        <parcel-layer [displayOnLoad]="true" [map]="map" [layerControl]="layerControl"></parcel-layer>
-                        <wqmps-layer [mode]="OverlayMode.ReferenceOnly" [map]="map" [layerControl]="layerControl"></wqmps-layer>
-                        <inventoried-bmps-layer [waterQualityManagementPlanID]="waterQualityManagementPlanID" [verifiedOnly]="false" layerLabel="Treatment BMPs" [displayOnLoad]="true" [map]="map" [layerControl]="layerControl"></inventoried-bmps-layer>
-                    }
-                </neptune-map>
+                @let layersOn = mapLayersOn();
+                <neptune-maplibre-map #boundaryMap [height]="mapHeight" [bounds]="mapBounds" [boundsPadding]="mapBoundsPadding">
+                    <map-layer-panel mapTopRight [map]="boundaryMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+                    <!-- The boundary itself: drawn, reshaped and deleted here, and saved with the button below the map. -->
+                    <map-polygon-editor
+                        [map]="boundaryMap.map()"
+                        [(geometry)]="boundary"
+                        noun="WQMP Boundary"
+                        [editOnLoad]="true"
+                        [editOnClick]="true"
+                        [sortOrder]="40"></map-polygon-editor>
+                    <map-zoom-hint [map]="boundaryMap.map()" [minZoom]="parcelsMinZoom()" message="Zoom in to see parcels" [active]="layersOn.parcels"></map-zoom-hint>
+                </neptune-maplibre-map>
+
+                <!-- The layers draw on the map above; none renders anything here. A higher sortOrder is drawn on top. -->
+                <map-layer
+                    #parcelsLayer
+                    [map]="boundaryMap.map()"
+                    [layerKey]="MapLayerKey.Parcels"
+                    styleVariant="parcel"
+                    [visible]="layersOn.parcels"
+                    [sortOrder]="10"></map-layer>
+                <map-layer
+                    #wqmpsLayer
+                    [map]="boundaryMap.map()"
+                    [layerKey]="MapLayerKey.WaterQualityManagementPlans"
+                    styleVariant="wqmp"
+                    [visible]="layersOn.wqmps"
+                    [sortOrder]="20"></map-layer>
+                <map-point-cluster-layer
+                    [map]="boundaryMap.map()"
+                    [data]="treatmentBMPs$ | async"
+                    pinColor="orange"
+                    pluralNoun="BMPs"
+                    [pinLabel]="treatmentBMPPinLabel"
+                    [popupContent]="treatmentBMPPopupContent"
+                    [visible]="layersOn.treatmentBMPs"
+                    [sortOrder]="50"></map-point-cluster-layer>
             </div>
         </div>
 
         <div class="page-footer">
-            <button class="btn btn-primary" (click)="save()" [disabled]="isLoadingSubmit">
-                @if (isLoadingSubmit) {
+            <button class="btn btn-primary" (click)="save()" [disabled]="isLoadingSubmit()">
+                @if (isLoadingSubmit()) {
                     <span class="fa fa-spinner loading-spinner"></span>
                 }
                 Save
             </button>
-            <button class="btn btn-primary-outline" (click)="cancel()" [disabled]="isLoadingSubmit">Cancel</button>
+            <button class="btn btn-primary-outline" (click)="cancel()" [disabled]="isLoadingSubmit()">Cancel</button>
         </div>
     </div>
 }

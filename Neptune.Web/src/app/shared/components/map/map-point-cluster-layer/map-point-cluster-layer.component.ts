@@ -67,6 +67,11 @@ export class MapPointClusterLayerComponent {
     /** Point features. Null draws nothing and keeps the layer in place for when data arrives. */
     public readonly data = input<GeoJSON.FeatureCollection | null>(null);
     public readonly pinColor = input<MapPinColor>("orange");
+    /**
+     * A pin's colour from its point's properties, for points coloured by something about them (a BMP's
+     * trash capture status). Points sharing a pin take the first one's colour. Null gives every pin `pinColor`.
+     */
+    public readonly pinColorFor = input<((properties: Record<string, unknown>) => MapPinColor) | null>(null);
     /** What a cluster holds, for screen readers: "12 BMPs". */
     public readonly pluralNoun = input("locations");
     /** What a screen reader calls one pin, from the point's properties: a record's name. */
@@ -147,6 +152,7 @@ export class MapPointClusterLayerComponent {
         // A pin is built with these, so a change to any of them rebuilds the pins.
         effect(() => {
             this.pinColor();
+            this.pinColorFor();
             this.pinLabel();
             this.popupContent();
             if (this.isAttached()) {
@@ -184,13 +190,19 @@ export class MapPointClusterLayerComponent {
     /** A pin is in the selected colour, and above its neighbours, while one of its points is the selected record. */
     private paintPin(shown: ShownPin): void {
         const isSelected = pinGroupHoldsID(shown.group, this.idProperty(), this.selectedID());
-        setMapPinColor(shown.image, isSelected ? this.selectedPinColor() : this.pinColor());
+        setMapPinColor(shown.image, isSelected ? this.selectedPinColor() : this.colorOf(shown.group));
         const element = shown.marker.getElement();
         element.style.zIndex = isSelected ? "1" : "";
         // The colour says which pin is the selected record's; this says it to a screen reader.
         if (this.idProperty() && element.getAttribute("role") === "button") {
             element.setAttribute("aria-pressed", String(isSelected));
         }
+    }
+
+    /** The colour of a pin that is not the selected record's. */
+    private colorOf(group: PinGroup): MapPinColor {
+        const colorFor = this.pinColorFor();
+        return colorFor ? colorFor((group.features[0]?.properties ?? {}) as Record<string, unknown>) : this.pinColor();
     }
 
     /** Put the record's point in the middle of the map, close enough that it has a pin of its own. */
@@ -435,7 +447,7 @@ export class MapPointClusterLayerComponent {
         const buildContent = this.popupContent();
         const isSelectable = !!this.idProperty();
         const label = this.describe(group);
-        const image = createMapPinElement(this.pinColor(), buildContent || isSelectable ? "" : label);
+        const image = createMapPinElement(this.colorOf(group), buildContent || isSelectable ? "" : label);
         if (!buildContent && !isSelectable) {
             // Only a picture: nothing happens when it is clicked.
             return { marker: new Marker({ element: image, anchor: "bottom" }).setLngLat(group.coordinates), group, image };

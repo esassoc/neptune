@@ -17,7 +17,10 @@ export const MapLayerKey = {
     WaterQualityManagementPlans: 'WaterQualityManagementPlans',
     LoadGeneratingUnits: 'LoadGeneratingUnits',
     LandUseBlocks: 'LandUseBlocks',
-    OnlandVisualTrashAssessmentAreas: 'OnlandVisualTrashAssessmentAreas'
+    OnlandVisualTrashAssessmentAreas: 'OnlandVisualTrashAssessmentAreas',
+    TrashGeneratingUnits: 'TrashGeneratingUnits',
+    OCTAPrioritizations: 'OCTAPrioritizations',
+    ParcelsWithWaterQualityManagementPlans: 'ParcelsWithWaterQualityManagementPlans'
 } as const;
 export type MapLayerKey = typeof MapLayerKey[keyof typeof MapLayerKey];
 

@@ -1,14 +1,13 @@
-import { Component, ElementRef, signal, ViewChild } from "@angular/core";
-import * as L from "leaflet";
+import { ChangeDetectorRef, Component, computed, DestroyRef, effect, ElementRef, inject, signal, untracked, viewChild, ViewChild } from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { Map as MapLibreMap, MapMouseEvent, Marker } from "maplibre-gl";
 import { PageHeaderComponent } from "../../../../shared/components/page-header/page-header.component";
-import { NeptuneMapComponent, NeptuneMapInitEvent } from "../../../../shared/components/leaflet/neptune-map/neptune-map.component";
 import { AsyncPipe } from "@angular/common";
-import { Observable, switchMap, tap } from "rxjs";
+import { catchError, map, Observable, of, shareReplay, switchMap, tap } from "rxjs";
 import { Router } from "@angular/router";
 import { Input } from "@angular/core";
 import { OnlandVisualTrashAssessmentDetailDto } from "src/app/shared/generated/model/onland-visual-trash-assessment-detail-dto";
 import { OnlandVisualTrashAssessmentService } from "src/app/shared/generated/api/onland-visual-trash-assessment.service";
-import { MarkerHelper } from "src/app/shared/helpers/marker-helper";
 import { FormArray, FormBuilder, FormControl, FormGroup, FormsModule, ReactiveFormsModule } from "@angular/forms";
 import { FormFieldComponent, FormFieldType } from "src/app/shared/components/forms/form-field/form-field.component";
 import { AlertDisplayComponent } from "../../../../shared/components/alert-display/alert-display.component";
@@ -22,49 +21,120 @@ import {
 } from "src/app/shared/generated/model/onland-visual-trash-assessment-observation-with-photo-dto";
 import { fileResourceUrl } from "src/app/shared/helpers/file-resource-url";
 import { OnlandVisualTrashAssessmentObservationService } from "src/app/shared/generated/api/onland-visual-trash-assessment-observation.service";
+import { StormwaterJurisdictionService } from "src/app/shared/generated/api/stormwater-jurisdiction.service";
 import { WorkflowBodyComponent } from "src/app/shared/components/workflow-body/workflow-body.component";
-import { WfsService } from "src/app/shared/services/wfs.service";
-import { LandUseBlockLayerComponent } from "../../../../shared/components/leaflet/layers/land-use-block-layer/land-use-block-layer.component";
-import { ParcelLayerComponent } from "../../../../shared/components/leaflet/layers/parcel-layer/parcel-layer.component";
-import { OvtaAreaLayerComponent } from "../../../../shared/components/leaflet/layers/ovta-area-layer/ovta-area-layer.component";
-import { TransectLineLayerComponent } from "src/app/shared/components/leaflet/layers/transect-line-layer/transect-line-layer.component";
+import { parcelsWithPlansPanelItem } from "src/app/pages/trash-module/ovta-workflow/ovta-workflow-map-layers";
+import { findObservation, observationsExcept } from "src/app/pages/trash-module/ovta-workflow/ovta-workflow-map-rules";
+import { isLocatedObservation, OBSERVATION_ID_PROPERTY, observationPinLabel, observationPins } from "src/app/pages/trash-module/ovtas/observations-map/observation-pins";
+import { boundsOfBoundingBox, boundsOfGeoJSON, boundsOfPoints, MapBounds } from "src/app/shared/components/map/map-bounds";
+import { MapLayerManifestService } from "src/app/shared/components/map/map-layer-manifest.service";
+import { isMapUsable } from "src/app/shared/components/map/map-layer-order";
+import { MapLayerPanelChange, MapLayerPanelComponent, MapLayerPanelItem, panelItemForMapLayer } from "src/app/shared/components/map/map-layer-panel/map-layer-panel.component";
+import { MapLayerComponent } from "src/app/shared/components/map/map-layer/map-layer.component";
+import { createMapPinElement } from "src/app/shared/components/map/map-marker/map-marker.component";
+import {
+    MapOvtaAreaLayerComponent,
+    OVTA_AREA_LAYER_TITLE,
+    OVTA_AREA_LEGEND,
+    OVTA_TRANSECT_LAYER_TITLE,
+    OVTA_TRANSECT_LEGEND,
+} from "src/app/shared/components/map/map-ovta-area-layer/map-ovta-area-layer.component";
+import { MapPinClick, MapPointClusterLayerComponent } from "src/app/shared/components/map/map-point-cluster-layer/map-point-cluster-layer.component";
+import { NeptuneMaplibreMapComponent, ORANGE_COUNTY_BOUNDS } from "src/app/shared/components/map/neptune-maplibre-map/neptune-maplibre-map.component";
+import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
+import { GeolocationFailure, GeolocationService } from "src/app/shared/services/geolocation.service";
+
+/** Set on the map while a click places or moves an observation; scss/components/_maplibre.scss turns the pointer into a crosshair. */
+const PLACING_POINT_CLASS = "map-placing-point";
+/** The zoom the map goes to for the user's own position, unless it is already closer. */
+const CURRENT_LOCATION_ZOOM = 17;
+
+const LOCATION_FAILURE_MESSAGES: Record<GeolocationFailure, string> = {
+    unsupported: "This browser can't give your location. Add the observation by clicking the map instead.",
+    denied: "Location access has been denied. Allow it in the browser's site settings, or add the observation by clicking the map.",
+    unavailable: "Your location couldn't be found. Try again, or add the observation by clicking the map.",
+    timeout: "Finding your location took too long. Try again, or add the observation by clicking the map.",
+};
 
 @Component({
     selector: "trash-ovta-record-observations",
     imports: [
         PageHeaderComponent,
-        NeptuneMapComponent,
+        NeptuneMaplibreMapComponent,
+        MapLayerComponent,
+        MapLayerPanelComponent,
+        MapOvtaAreaLayerComponent,
+        MapPointClusterLayerComponent,
         AsyncPipe,
         FormFieldComponent,
         ReactiveFormsModule,
         FormsModule,
         AlertDisplayComponent,
         WorkflowBodyComponent,
-        LandUseBlockLayerComponent,
-        ParcelLayerComponent,
-        TransectLineLayerComponent,
-        OvtaAreaLayerComponent,
     ],
     templateUrl: "./trash-ovta-record-observations.component.html",
     styleUrl: "./trash-ovta-record-observations.component.scss",
 })
 export class TrashOvtaRecordObservationsComponent {
+    public readonly MapLayerKey = MapLayerKey;
     public FormFieldType = FormFieldType;
-    public map: L.Map;
-    public layerControl: L.Control.Layers;
-    public mapIsReady = signal(false);
-    public isLoadingSubmit = false;
-    public ovtaObservationLayer: L.GeoJSON<any>;
+
+    private readonly destroyRef = inject(DestroyRef);
+    private readonly changeDetectorRef = inject(ChangeDetectorRef);
+    private readonly mapLayerManifestService = inject(MapLayerManifestService);
+    private readonly geolocationService = inject(GeolocationService);
+    private readonly stormwaterJurisdictionService = inject(StormwaterJurisdictionService);
+
+    // The map is drawn with MapLibre from layers the API serves (NPT-1165).
+    private readonly mapHost = viewChild(NeptuneMaplibreMapComponent);
+    private readonly map = computed(() => this.mapHost()?.map() ?? null);
+    public readonly mapIsReady = computed(() => !!this.map());
+    /** Where the map opens: the observations, else the assessment's area, else its jurisdiction. */
+    public readonly mapBounds = signal<MapBounds>(ORANGE_COUNTY_BOUNDS);
+
+    public readonly isLoadingSubmit = signal(false);
     public uploadFormField: FormControl<Blob> = new FormControl<Blob>(null);
     public formGroup: FormGroup<OnlandVisualTrashAssessmentObservationsUpsertDtoCustomForm> = new FormGroup<OnlandVisualTrashAssessmentObservationsUpsertDtoCustomForm>({
         Observations: new FormArray<FormGroup<OnlandVisualTrashAssessmentObservationWithPhotoDtoForm>>([]),
     });
 
-    public selectedOnlandVisualTrashAssessmentObservationID: number;
+    public readonly selectedObservationID = signal<number | null>(null);
     public newObservationIDIndex: number = -1;
-    public isAddingObservation = false;
-    public isEditingLocation = false;
+    /** True while the next click on the map places a new observation. */
+    public readonly isAddingObservation = signal(false);
+    /** True while the selected observation can be dragged, or moved with a click on the map. */
+    public readonly isEditingLocation = signal(false);
     public editingObservationIndex: number = null;
+    /** Why "Record Observation at Current Location" did nothing. */
+    public readonly locationMessage = signal<string | null>(null);
+
+    /** The observation being moved, which has a pin of its own that can be dragged. */
+    private readonly movingObservationID = computed(() => (this.isEditingLocation() ? this.selectedObservationID() : null));
+    /** The observations as pins. The one being moved is left out: its draggable pin stands in for it. */
+    public readonly pins = signal<GeoJSON.FeatureCollection>({ type: "FeatureCollection", features: [] });
+    public readonly observationIDProperty = OBSERVATION_ID_PROPERTY;
+    public readonly pinLabel = (properties: Record<string, unknown>): string => observationPinLabel(this.observationValues(), properties[OBSERVATION_ID_PROPERTY]);
+
+    /** The land use blocks, the area and the transect are on when the map opens; parcels are there to switch on. */
+    public readonly mapLayersOn = signal({ landUseBlocks: true, parcels: false, area: true, transect: true });
+    private readonly landUseBlocksLayer = viewChild<MapLayerComponent>("landUseBlocksLayer");
+    private readonly parcelsLayer = viewChild<MapLayerComponent>("parcelsLayer");
+    private readonly parcelsWithPlansLayer = viewChild<MapLayerComponent>("parcelsWithPlansLayer");
+    // Asked to fetch again after a save, so the map shows the transect the saved observations make.
+    private readonly areaLayer = viewChild(MapOvtaAreaLayerComponent);
+    public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => {
+        const on = this.mapLayersOn();
+        return [
+            { key: "area", title: OVTA_AREA_LAYER_TITLE, visible: on.area, legend: OVTA_AREA_LEGEND, error: this.areaLayer()?.error() ?? null },
+            { key: "transect", title: OVTA_TRANSECT_LAYER_TITLE, visible: on.transect, legend: OVTA_TRANSECT_LEGEND },
+            panelItemForMapLayer("landUseBlocks", MapLayerKey.LandUseBlocks, "landUseBlock", on.landUseBlocks, this.landUseBlocksLayer()),
+            parcelsWithPlansPanelItem("parcels", on.parcels, this.parcelsLayer(), this.parcelsWithPlansLayer()),
+        ];
+    });
+
+    public setMapLayerOn(change: MapLayerPanelChange): void {
+        this.mapLayersOn.update((on) => ({ ...on, [change.key]: change.visible }));
+    }
 
     public onlandVisualTrashAssessmentObservations$: Observable<OnlandVisualTrashAssessmentObservationWithPhotoDto[]>;
 
@@ -72,9 +142,6 @@ export class TrashOvtaRecordObservationsComponent {
 
     @Input() onlandVisualTrashAssessmentID!: number;
 
-    // Template ref used to ask the transect-line layer to re-fetch + redraw after a save so
-    // the map reflects observation edits on the backing assessment without a full page reload.
-    @ViewChild("transectLineLayer") transectLineLayer?: TransectLineLayerComponent;
     @ViewChild("alertAnchor", { read: ElementRef }) alertAnchor?: ElementRef<HTMLElement>;
 
     constructor(
@@ -83,17 +150,79 @@ export class TrashOvtaRecordObservationsComponent {
         private alertService: AlertService,
         private ovtaWorkflowProgressService: OvtaWorkflowProgressService,
         private router: Router,
-        private wfsService: WfsService,
         private formBuilder: FormBuilder
-    ) {}
+    ) {
+        // While adding, the next click on the map places the new observation.
+        effect((onCleanup) => {
+            const map = this.map();
+            if (!map || !this.isAddingObservation() || !isMapUsable(map)) {
+                return;
+            }
+            const onClick = (event: MapMouseEvent): void => {
+                if (!this.isPageClick(event)) {
+                    return;
+                }
+                this.isAddingObservation.set(false);
+                this.addObservation(event.lngLat.lat, event.lngLat.lng);
+            };
+            map.on("click", onClick);
+            map.getCanvasContainer().classList.add(PLACING_POINT_CLASS);
+            onCleanup(() => {
+                if (isMapUsable(map)) {
+                    map.off("click", onClick);
+                    map.getCanvasContainer().classList.remove(PLACING_POINT_CLASS);
+                }
+            });
+        });
+
+        // While an observation is being moved it has a pin that can be dragged, and a click on the map moves it too.
+        effect((onCleanup) => {
+            const map = this.map();
+            const observationID = this.movingObservationID();
+            if (!map || observationID == null || !isMapUsable(map)) {
+                return;
+            }
+            const start = untracked(() => findObservation(this.observationValues(), observationID));
+            let marker: Marker | null = null;
+            const place = (longitude: number, latitude: number): void => {
+                if (marker) {
+                    marker.setLngLat([longitude, latitude]);
+                    return;
+                }
+                marker = this.createDraggablePin(map, longitude, latitude);
+            };
+            if (start && isLocatedObservation(start)) {
+                place(start.Longitude, start.Latitude);
+            }
+            const onClick = (event: MapMouseEvent): void => {
+                if (!this.isPageClick(event)) {
+                    return;
+                }
+                place(event.lngLat.lng, event.lngLat.lat);
+                this.moveEditedObservation(event.lngLat.lat, event.lngLat.lng);
+            };
+            map.on("click", onClick);
+            map.getCanvasContainer().classList.add(PLACING_POINT_CLASS);
+            onCleanup(() => {
+                marker?.remove();
+                if (isMapUsable(map)) {
+                    map.off("click", onClick);
+                    map.getCanvasContainer().classList.remove(PLACING_POINT_CLASS);
+                }
+            });
+        });
+    }
 
     ngOnInit() {
-        this.onlandVisualTrashAssessment$ = this.onlandVisualTrashAssessmentService.getOnlandVisualTrashAssessment(this.onlandVisualTrashAssessmentID);
+        // Shared: the template and the observations below both read the assessment, with one request.
+        this.onlandVisualTrashAssessment$ = this.onlandVisualTrashAssessmentService
+            .getOnlandVisualTrashAssessment(this.onlandVisualTrashAssessmentID)
+            .pipe(shareReplay({ bufferSize: 1, refCount: true }));
         this.onlandVisualTrashAssessmentObservations$ = this.onlandVisualTrashAssessment$.pipe(
             switchMap((onlandVisualTrashAssessment) => {
-                return this.onlandVisualTrashAssessmentObservationService.listByOnlandVisualTrashAssessmentIDOnlandVisualTrashAssessmentObservation(
-                    onlandVisualTrashAssessment.OnlandVisualTrashAssessmentID
-                );
+                return this.onlandVisualTrashAssessmentObservationService
+                    .listByOnlandVisualTrashAssessmentIDOnlandVisualTrashAssessmentObservation(onlandVisualTrashAssessment.OnlandVisualTrashAssessmentID)
+                    .pipe(tap((observations) => this.openMapOn(onlandVisualTrashAssessment, observations)));
             }),
             tap((onlandVisualTrashAssessmentObservations) => {
                 const formArray = this.formGroup.controls.Observations as FormArray;
@@ -112,71 +241,87 @@ export class TrashOvtaRecordObservationsComponent {
                     });
                     formArray.push(observation);
                 });
+                this.refreshPins();
             })
         );
     }
 
-    public handleMapReady(event: NeptuneMapInitEvent, onlandVisualTrashAssessment: OnlandVisualTrashAssessmentDetailDto): void {
-        this.map = event.map;
-        this.layerControl = event.layerControl;
-        this.mapIsReady.set(true);
-        if (this.formGroup.controls.Observations.length > 0) {
-            this.addObservationPointsLayersToMap();
-            this.map.fitBounds(this.ovtaObservationLayer.getBounds());
-        } else if (onlandVisualTrashAssessment.OnlandVisualTrashAssessmentAreaID) {
-            this.wfsService
-                .getGeoserverWFSLayerWithCQLFilter(
-                    "OCStormwater:OnlandVisualTrashAssessmentAreas",
-                    `OnlandVisualTrashAssessmentAreaID = ${onlandVisualTrashAssessment.OnlandVisualTrashAssessmentAreaID}`,
-                    "OnlandVisualTrashAssessmentAreaID"
-                )
-                .subscribe((response) => {
-                    this.map.fitBounds(L.geoJson(response as any).getBounds());
-                });
-        } else {
-            this.wfsService
-                .getGeoserverWFSLayerWithCQLFilter(
-                    "OCStormwater:Jurisdictions",
-                    `StormwaterJurisdictionID = ${onlandVisualTrashAssessment.StormwaterJurisdictionID}`,
-                    "StormwaterJurisdictionID"
-                )
-                .subscribe((response) => {
-                    this.map.fitBounds(L.geoJson(response as any).getBounds());
-                });
+    /** The observations as the form holds them now. */
+    private observationValues(): OnlandVisualTrashAssessmentObservationWithPhotoDto[] {
+        return this.formGroup.controls.Observations.value as OnlandVisualTrashAssessmentObservationWithPhotoDto[];
+    }
+
+    /** Draw the pins again from the form, after an observation was added, moved or deleted. */
+    private refreshPins(): void {
+        this.pins.set(observationPins(observationsExcept(this.observationValues(), this.movingObservationID())));
+    }
+
+    /** Open the map on the observations; with none yet, on the assessment's area; with no area, on its jurisdiction. */
+    private openMapOn(onlandVisualTrashAssessment: OnlandVisualTrashAssessmentDetailDto, observations: OnlandVisualTrashAssessmentObservationWithPhotoDto[]): void {
+        const located = observations.filter(isLocatedObservation).map((observation) => ({ longitude: observation.Longitude, latitude: observation.Latitude }));
+        const observationBounds = boundsOfPoints(located);
+        if (observationBounds) {
+            this.mapBounds.set(observationBounds);
+            return;
         }
+        const bounds$: Observable<MapBounds | null> = onlandVisualTrashAssessment.OnlandVisualTrashAssessmentAreaID
+            ? this.mapLayerManifestService
+                  .getFeatures(MapLayerKey.OnlandVisualTrashAssessmentAreas, [onlandVisualTrashAssessment.OnlandVisualTrashAssessmentAreaID])
+                  .pipe(map((area) => boundsOfGeoJSON(area)))
+            : this.stormwaterJurisdictionService
+                  .getBoundingBoxByJurisdictionIDStormwaterJurisdiction(onlandVisualTrashAssessment.StormwaterJurisdictionID)
+                  .pipe(map((boundingBox) => boundsOfBoundingBox(boundingBox)));
+        bounds$
+            .pipe(
+                catchError(() => of(null)),
+                takeUntilDestroyed(this.destroyRef)
+            )
+            .subscribe((bounds) => {
+                if (bounds) {
+                    this.mapBounds.set(bounds);
+                }
+            });
+    }
+
+    /** Whether a click on the map is this page's to act on: not one for the drainage-area trace, a pin or a popup. */
+    private isPageClick(event: MapMouseEvent): boolean {
+        if (this.mapHost()?.isTracingDrainageArea()) {
+            return false;
+        }
+        const target = event.originalEvent?.target as Element | null;
+        return !target || !!target.classList?.contains("maplibregl-canvas");
+    }
+
+    private createDraggablePin(map: MapLibreMap, longitude: number, latitude: number): Marker {
+        const marker = new Marker({ element: createMapPinElement("selected", "Observation being moved"), anchor: "bottom", draggable: true }).setLngLat([longitude, latitude]).addTo(map);
+        marker.getElement().style.cursor = "grab";
+        marker.on("dragend", () => {
+            const position = marker.getLngLat();
+            this.moveEditedObservation(position.lat, position.lng);
+        });
+        return marker;
     }
 
     public cancelEditMode() {
-        this.map.off("click");
-        this.isAddingObservation = false;
-        this.isEditingLocation = false;
-        this.map.getContainer().style.cursor = "grab";
-        const selectedMarker = this.getSelectedMarker();
-        if (selectedMarker) {
-            selectedMarker.off("dragend");
-            selectedMarker.dragging.disable();
-        }
+        this.isAddingObservation.set(false);
+        this.isEditingLocation.set(false);
+        // The observation that was being moved goes back among the other pins, where it now is.
+        this.refreshPins();
     }
 
     public addObservationMarker() {
-        this.isAddingObservation = true;
-        this.map.getContainer().style.cursor = "crosshair";
-        this.map.on("click", (e: L.LeafletMouseEvent) => {
-            this.addObservation(e.latlng);
-            this.map.off("click");
-            this.isAddingObservation = false;
-            this.map.getContainer().style.cursor = "grab";
-        });
+        this.locationMessage.set(null);
+        this.isAddingObservation.set(true);
     }
 
-    public addObservation(latlng: L.LatLng) {
+    public addObservation(latitude: number, longitude: number) {
         this.uploadFormField.reset();
         let observation = this.formBuilder.group<OnlandVisualTrashAssessmentObservationWithPhotoDto>({
             OnlandVisualTrashAssessmentObservationID: this.newObservationIDIndex,
             OnlandVisualTrashAssessmentID: this.onlandVisualTrashAssessmentID,
             Note: null,
-            Latitude: latlng.lat,
-            Longitude: latlng.lng,
+            Latitude: latitude,
+            Longitude: longitude,
             FileResourceID: null,
             FileResourceGUID: null,
             // Stamp new observations with the client clock at add-time so each one gets a
@@ -186,48 +331,22 @@ export class TrashOvtaRecordObservationsComponent {
         });
         const formArray = this.formGroup.controls.Observations as FormArray;
         formArray.push(observation);
-        this.selectedOnlandVisualTrashAssessmentObservationID = observation.controls.OnlandVisualTrashAssessmentObservationID.value;
-        this.addObservationPointsLayersToMap();
+        this.selectedObservationID.set(observation.controls.OnlandVisualTrashAssessmentObservationID.value);
+        this.refreshPins();
         this.newObservationIDIndex--;
-    }
-
-    public addObservationPointsLayersToMap(): void {
-        if (this.ovtaObservationLayer) {
-            this.map.removeLayer(this.ovtaObservationLayer);
-            this.layerControl.removeLayer(this.ovtaObservationLayer);
-        }
-        const ovtaObservationGeoJSON = this.mapObservationsToGeoJson();
-        this.ovtaObservationLayer = new L.GeoJSON(ovtaObservationGeoJSON as any, {
-            pointToLayer: (feature, latlng) => {
-                return L.marker(latlng, {
-                    icon:
-                        feature.properties.OnlandVisualTrashAssessmentObservationID === this.selectedOnlandVisualTrashAssessmentObservationID
-                            ? MarkerHelper.selectedMarker
-                            : MarkerHelper.treatmentBMPMarker,
-                });
-            },
-            onEachFeature: (feature, layer) => {
-                layer.on("click", (e) => {
-                    this.selectedOnlandVisualTrashAssessmentObservationID = feature.properties.OnlandVisualTrashAssessmentObservationID;
-                    this.selectOnlandVisualTrashAssessmentObservation();
-                });
-            },
-        });
-        this.ovtaObservationLayer["sortOrder"] = 100;
-        this.ovtaObservationLayer.addTo(this.map);
     }
 
     save(andContinue: boolean = false) {
         this.onlandVisualTrashAssessmentObservationService
             .updateObservationsOnlandVisualTrashAssessmentObservation(this.onlandVisualTrashAssessmentID, this.formGroup.value)
             .subscribe(() => {
-                this.isLoadingSubmit = false;
+                this.isLoadingSubmit.set(false);
                 this.alertService.clearAlerts();
                 this.alertService.pushAlert(new Alert("Your observations were successfully updated.", AlertContext.Success));
                 this.ovtaWorkflowProgressService.updateProgress(this.onlandVisualTrashAssessmentID);
                 // Observation edits may have redrawn the area's transect line (when this is
                 // the backing assessment). Ask the layer to re-fetch so the map stays current.
-                this.transectLineLayer?.refresh();
+                this.areaLayer()?.refresh();
 
                 if (andContinue) {
                     this.onlandVisualTrashAssessmentService.getWorkflowProgressOnlandVisualTrashAssessment(this.onlandVisualTrashAssessmentID).subscribe((response) => {
@@ -243,104 +362,61 @@ export class TrashOvtaRecordObservationsComponent {
             });
     }
 
-    private mapObservationsToGeoJson() {
-        return {
-            type: "FeatureCollection",
-            features: this.formGroup.controls.Observations.value.map((x) => {
-                let observationGeoJson = {
-                    type: "Feature",
-                    geometry: {
-                        type: "Point",
-                        coordinates: [x.Longitude ?? 0, x.Latitude ?? 0],
-                    },
-                    properties: {
-                        OnlandVisualTrashAssessmentObservationID: x.OnlandVisualTrashAssessmentObservationID,
-                        Latitude: x.Latitude,
-                        Longitude: x.Longitude,
-                    },
-                };
-                return observationGeoJson;
-            }),
-        };
-    }
-
-    public selectOnlandVisualTrashAssessmentObservation() {
+    /** A click on an observation's pin selects it, and its card shows below the map. */
+    public onPinClick(click: MapPinClick): void {
+        // While an observation is being placed or moved, a click is for that.
+        if (this.isAddingObservation() || this.isEditingLocation()) {
+            return;
+        }
         this.uploadFormField.reset();
-        this.ovtaObservationLayer.eachLayer((layer: L.Marker) => {
-            if (layer.feature.properties.OnlandVisualTrashAssessmentObservationID === this.selectedOnlandVisualTrashAssessmentObservationID) {
-                layer.setIcon(MarkerHelper.selectedMarker);
-            } else {
-                layer.setIcon(MarkerHelper.treatmentBMPMarker);
-            }
-        });
+        this.selectedObservationID.set(Number(click.id));
     }
 
     public editObservationLocation(index: number) {
         this.editingObservationIndex = index;
-        this.isEditingLocation = true;
-        this.map.getContainer().style.cursor = "crosshair";
-
-        // Find the selected marker and enable dragging
-        const selectedMarker = this.getSelectedMarker();
-        if (selectedMarker) {
-            selectedMarker.dragging.enable();
-        }
-
-        const updateObservation = (latlng: L.LatLng) => {
-            const observation = this.formGroup.controls.Observations.controls[this.editingObservationIndex].value;
-            observation.Latitude = latlng.lat;
-            observation.Longitude = latlng.lng;
-            this.formGroup.controls.Observations.controls[this.editingObservationIndex].patchValue(observation);
-            this.addObservationPointsLayersToMap();
-            // Re-enable dragging on the new marker after layer rebuild
-            const newMarker = this.getSelectedMarker();
-            if (newMarker) {
-                newMarker.dragging.enable();
-                newMarker.on("dragend", onDragEnd);
-            }
-        };
-
-        const onMapClick = (e: L.LeafletMouseEvent) => {
-            updateObservation(e.latlng);
-        };
-
-        const onDragEnd = (e: L.DragEndEvent) => {
-            updateObservation((e.target as L.Marker).getLatLng());
-        };
-
-        this.map.on("click", onMapClick);
-        if (selectedMarker) {
-            selectedMarker.on("dragend", onDragEnd);
-        }
+        this.isEditingLocation.set(true);
+        // The observation's draggable pin takes the place of its ordinary one.
+        this.refreshPins();
     }
 
-    private getSelectedMarker(): L.Marker | null {
-        let selectedMarker: L.Marker = null;
-        if (this.ovtaObservationLayer) {
-            this.ovtaObservationLayer.eachLayer((layer: L.Marker) => {
-                if (layer.feature?.properties?.OnlandVisualTrashAssessmentObservationID === this.selectedOnlandVisualTrashAssessmentObservationID) {
-                    selectedMarker = layer;
-                }
-            });
+    /** Put the observation being moved at a new position. */
+    private moveEditedObservation(latitude: number, longitude: number): void {
+        const control = this.formGroup.controls.Observations.controls[this.editingObservationIndex];
+        if (!control) {
+            return;
         }
-        return selectedMarker;
+        const observation = control.value;
+        observation.Latitude = latitude;
+        observation.Longitude = longitude;
+        control.patchValue(observation);
     }
 
     public deleteObservation(index: number) {
         this.formGroup.controls.Observations.removeAt(index);
-        this.selectedOnlandVisualTrashAssessmentObservationID = null;
-        this.addObservationPointsLayersToMap();
+        this.selectedObservationID.set(null);
+        this.refreshPins();
     }
 
+    /** Take the map to where the user is standing, ready for an observation to be added there. */
     public goToCurrentLocation() {
-        this.map.locate({ setView: true }).on("locationerror", function (e) {
-            alert("Location access has been denied.");
-        });
+        this.locationMessage.set(null);
+        this.geolocationService
+            .getCurrentPosition()
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe({
+                next: (position) => {
+                    const map = this.map();
+                    if (map && isMapUsable(map)) {
+                        map.jumpTo({ center: [position.longitude, position.latitude], zoom: Math.max(map.getZoom(), CURRENT_LOCATION_ZOOM) });
+                    }
+                },
+                error: (failure: GeolocationFailure) => this.locationMessage.set(LOCATION_FAILURE_MESSAGES[failure] ?? LOCATION_FAILURE_MESSAGES.unavailable),
+            });
     }
 
     public getFile(index: number) {
         if (typeof this.uploadFormField.value != typeof "string") {
-            this.isLoadingSubmit = true;
+            this.isLoadingSubmit.set(true);
             this.onlandVisualTrashAssessmentObservationService
                 .stageObservationPhotoOnlandVisualTrashAssessmentObservation(this.onlandVisualTrashAssessmentID, this.uploadFormField.value)
                 .subscribe((response) => {
@@ -348,7 +424,9 @@ export class TrashOvtaRecordObservationsComponent {
                     observation.FileResourceID = response.FileResourceID;
                     observation.FileResourceGUID = response.FileResourceGUID;
                     this.formGroup.controls.Observations.controls[index].patchValue(observation);
-                    this.isLoadingSubmit = false;
+                    this.isLoadingSubmit.set(false);
+                    // The card reads the photo from the form, which is not a signal.
+                    this.changeDetectorRef.markForCheck();
                 });
         }
     }
@@ -366,6 +444,7 @@ export class TrashOvtaRecordObservationsComponent {
                     observation.FileResourceID = null;
                     observation.FileResourceGUID = null;
                     this.formGroup.controls.Observations.controls[index].patchValue(observation);
+                    this.changeDetectorRef.markForCheck();
                 });
         }
     }

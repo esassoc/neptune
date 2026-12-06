@@ -1,7 +1,10 @@
 @use "/src/scss/abstracts" as *;
 
-::ng-deep .leaflet-marker-draggable {
-    cursor: grab;
+// Why "Record Observation at Current Location" did nothing.
+.location-message {
+    margin: 0 0 $spacing-200;
+    color: $danger;
+    font-size: $type-size-200;
 }
 
 .dropdown-toggle {

@@ -14,39 +14,85 @@
             <p class="copy copy-3 helper-text">No land use blocks uploaded for this jurisdiction.</p>
         }
     </div>
-    <neptune-map
-        (onMapLoad)="handleMapReady($event, onlandVisualTrashAssessmentArea.Geometry)"
-        (onLegendControlReady)="handleLegendControlReady($event)"
-        [mapHeight]="mapHeight"
-        [showLegend]="true"
-        [boundingBox]="onlandVisualTrashAssessmentArea.BoundingBox">
-        @if (mapIsReady && mode === OvtaAreaSourceTypeEnum.LandUseBlock) {
-        <selected-land-use-block-layer
-            [displayOnLoad]="true"
-            [map]="map"
-            [layerControl]="layerControl"
-            [sortOrder]="20"
-            [stormwaterJurisdictionID]="stormwaterJurisdictionID"
-            [selectedLandUseBlockIDs]="selectedLandUseBlockIDs"
-            [restrictToViewport]="true"
-            (landUseBlockClicked)="onLandUseBlockClicked($event)"></selected-land-use-block-layer>
-        } @else if (mapIsReady) {
-        <land-use-block-layer [displayOnLoad]="true" [map]="map" [layerControl]="layerControl" [sortOrder]="20"></land-use-block-layer>
-        } @if (mapIsReady) {
-        <ovta-areas-layer
-            [displayOnLoad]="true"
-            [map]="map"
-            [layerControl]="layerControl"
-            [sortOrder]="10"
-            [selectedJurisdictionID]="onlandVisualTrashAssessmentArea.StormwaterJurisdictionID"></ovta-areas-layer>
-        <transect-line-layer
-            [displayOnLoad]="true"
-            [map]="map"
-            [layerControl]="layerControl"
-            [sortOrder]="30"
-            [ovtaAreaID]="onlandVisualTrashAssessmentArea.OnlandVisualTrashAssessmentAreaID"></transect-line-layer>
+    @let layersOn = mapLayersOn();
+    <neptune-maplibre-map #areaMap [height]="mapHeight" [bounds]="mapBounds()">
+        <map-layer-panel mapTopRight [map]="areaMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+        @if (mode === "Draw") {
+            <!-- The area's shape, opened with its corners out, and the buttons to delete it and draw it again. -->
+            <map-polygon-editor
+                [map]="areaMap.map()"
+                [(geometry)]="drawnGeometry"
+                noun="OVTA Area"
+                [editOnLoad]="true"
+                [editOnClick]="true"
+                [sortOrder]="40"></map-polygon-editor>
         }
-    </neptune-map>
+        <map-zoom-hint
+            [map]="areaMap.map()"
+            [minZoom]="parcelsMinZoom"
+            [message]="parcelsZoomHint"
+            [active]="mode === OvtaAreaSourceTypeEnum.Parcel && layersOn.parcels"></map-zoom-hint>
+    </neptune-maplibre-map>
+
+    <!-- The layers draw on the map above; none renders anything here. A higher sortOrder is drawn on top. -->
+    <!-- The jurisdiction's assessment areas, by score. -->
+    <map-layer
+        #areasLayer
+        [map]="areaMap.map()"
+        [layerKey]="MapLayerKey.OnlandVisualTrashAssessmentAreas"
+        styleVariant="ovtaScore"
+        [filter]="areasFilter()"
+        [visible]="layersOn.areas"
+        [sortOrder]="10"></map-layer>
+    <!-- Every jurisdiction's blocks, or while blocks are being picked only the area's own jurisdiction's. -->
+    <map-layer
+        #landUseBlocksLayer
+        [map]="areaMap.map()"
+        [layerKey]="MapLayerKey.LandUseBlocks"
+        styleVariant="landUseBlock"
+        [filter]="landUseBlocksFilter()"
+        [visible]="layersOn.landUseBlocks"
+        [sortOrder]="20"></map-layer>
+    @if (mode === OvtaAreaSourceTypeEnum.LandUseBlock) {
+        <map-layer-selection
+            #landUseBlockSelection
+            [map]="areaMap.map()"
+            [layerKey]="MapLayerKey.LandUseBlocks"
+            [(ids)]="selectedLandUseBlockIDs"
+            [clickable]="isSelectionClickable()"
+            [canSelect]="canSelectLandUseBlock"
+            [styleLayers]="selectedLandUseBlockStyleLayers"
+            [visible]="layersOn.selection"
+            [sortOrder]="22"></map-layer-selection>
+    }
+    @if (mode === OvtaAreaSourceTypeEnum.Parcel) {
+        <!-- Every parcel outlined, and over them the parcels a Water Quality Management Plan covers. -->
+        <map-layer #parcelsLayer [map]="areaMap.map()" [layerKey]="MapLayerKey.Parcels" styleVariant="parcel" [visible]="layersOn.parcels" [sortOrder]="24"></map-layer>
+        <map-layer
+            #parcelsWithPlansLayer
+            [map]="areaMap.map()"
+            [layerKey]="MapLayerKey.ParcelsWithWaterQualityManagementPlans"
+            styleVariant="parcelWithWqmp"
+            [visible]="layersOn.parcels"
+            [sortOrder]="25"></map-layer>
+        <map-layer-selection
+            #parcelSelection
+            [map]="areaMap.map()"
+            [layerKey]="MapLayerKey.Parcels"
+            [(ids)]="selectedParcelIDs"
+            [clickable]="isSelectionClickable()"
+            [styleLayers]="selectedParcelStyleLayers"
+            [visible]="layersOn.selection"
+            [sortOrder]="26"></map-layer-selection>
+    }
+    <!-- The area's transect. The area itself is the editor's in Draw mode, and the selection in the others. -->
+    <map-ovta-area-layer
+        [map]="areaMap.map()"
+        [areaID]="onlandVisualTrashAssessmentArea.OnlandVisualTrashAssessmentAreaID"
+        [areaVisible]="false"
+        [transectVisible]="layersOn.transect"
+        [sortOrder]="30"></map-ovta-area-layer>
+
     <div class="flex-between">
         <button class="btn btn-primary" (click)="resetZoom()">Reset Map Zoom</button>
     </div>

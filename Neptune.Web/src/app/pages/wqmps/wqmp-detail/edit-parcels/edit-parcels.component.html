@@ -59,19 +59,52 @@
 
             <!-- Right panel: Map -->
             <div class="g-col-8">
-                <neptune-map [mapHeight]="'600px'" [showLegend]="false" [boundingBox]="boundingBox" (onMapLoad)="handleMapReady($event)">
-                    @if (mapIsReady) {
-                        <parcel-layer [displayOnLoad]="true" [map]="map" [layerControl]="layerControl"></parcel-layer>
-                        <wqmps-layer [mode]="OverlayMode.ReferenceOnly" [map]="map" [layerControl]="layerControl"></wqmps-layer>
-                        <inventoried-bmps-layer [waterQualityManagementPlanID]="waterQualityManagementPlanID" [verifiedOnly]="false" layerLabel="Treatment BMPs" [displayOnLoad]="true" [map]="map" [layerControl]="layerControl"></inventoried-bmps-layer>
-                    }
-                </neptune-map>
+                @let layersOn = mapLayersOn();
+                <neptune-maplibre-map #parcelsMap height="600px" [bounds]="mapBounds">
+                    <map-layer-panel mapTopRight [map]="parcelsMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+                    <map-zoom-hint [map]="parcelsMap.map()" [minZoom]="parcelsMinZoom()" message="Zoom in to see parcels" [active]="layersOn.parcels"></map-zoom-hint>
+                </neptune-maplibre-map>
+
+                <!-- The layers draw on the map above; none renders anything here. A higher sortOrder is drawn on top. -->
+                <map-layer
+                    #parcelsLayer
+                    [map]="parcelsMap.map()"
+                    [layerKey]="MapLayerKey.Parcels"
+                    styleVariant="parcel"
+                    [visible]="layersOn.parcels"
+                    [sortOrder]="10"></map-layer>
+                <map-layer
+                    #wqmpsLayer
+                    [map]="parcelsMap.map()"
+                    [layerKey]="MapLayerKey.WaterQualityManagementPlans"
+                    styleVariant="wqmp"
+                    [visible]="layersOn.wqmps"
+                    [sortOrder]="20"></map-layer>
+                <!-- The plan's parcels. A click on the map adds the parcel there, or takes it out if it is already chosen. -->
+                <map-layer-selection
+                    [map]="parcelsMap.map()"
+                    [layerKey]="MapLayerKey.Parcels"
+                    [(ids)]="selectedParcelIDs"
+                    [clickable]="canPickOnMap()"
+                    [fitBoundsOnLoad]="true"
+                    [visible]="layersOn.selectedParcels"
+                    [sortOrder]="30"
+                    (toggled)="onParcelToggled($event)"></map-layer-selection>
+                <map-point-cluster-layer
+                    [map]="parcelsMap.map()"
+                    [data]="treatmentBMPs$ | async"
+                    pinColor="orange"
+                    pluralNoun="BMPs"
+                    [pinLabel]="treatmentBMPPinLabel"
+                    [popupContent]="treatmentBMPPopupContent"
+                    [visible]="layersOn.treatmentBMPs"
+                    [sortOrder]="50"></map-point-cluster-layer>
             </div>
         </div>
     </div>
 
     <div class="page-footer">
-        <button class="btn btn-primary" (click)="save()" [disabled]="isLoadingSubmit">Save</button>
+        <button class="btn btn-primary" (click)="save()" [disabled]="isLoadingSubmit()">Save</button>
         <button class="btn btn-primary-outline" (click)="cancel()">Cancel</button>
     </div>
 }

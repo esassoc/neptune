@@ -1,34 +1,33 @@
-import { ApplicationRef, Component, OnDestroy, OnInit } from "@angular/core";
+import { Component, computed, DestroyRef, inject, OnInit, signal, viewChild } from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { Input } from "@angular/core";
-import { BoundingBoxDto, DelineationUpsertDto, ProjectNetworkSolveHistorySimpleDto, ProjectDto, TreatmentBMPDisplayDto } from "src/app/shared/generated/model/models";
+import { DelineationUpsertDto, ProjectNetworkSolveHistorySimpleDto, ProjectDto, TreatmentBMPDisplayDto } from "src/app/shared/generated/model/models";
 import { Alert } from "src/app/shared/models/alert";
 import { AlertContext } from "src/app/shared/models/enums/alert-context.enum";
 import { AlertService } from "src/app/shared/services/alert.service";
-import { CustomCompileService } from "src/app/shared/services/custom-compile.service";
-import * as L from "leaflet";
-import { BehaviorSubject, Observable, Subject, combineLatest, distinctUntilChanged, filter, map, merge, shareReplay, switchMap, takeUntil, tap, withLatestFrom } from "rxjs";
-import { environment } from "src/environments/environment";
-import { MarkerHelper } from "src/app/shared/helpers/marker-helper";
+import { BehaviorSubject, Observable, catchError, combineLatest, distinctUntilChanged, map, merge, of, shareReplay, switchMap, tap, withLatestFrom } from "rxjs";
 import { ProjectService } from "src/app/shared/generated/api/project.service";
 import { ProjectNetworkSolveHistoryStatusTypeEnum } from "src/app/shared/generated/enum/project-network-solve-history-status-type-enum";
 import { NeptunePageTypeEnum } from "src/app/shared/generated/enum/neptune-page-type-enum";
 import { GrantScoresComponent } from "src/app/pages/planning-module/projects/grant-scores/grant-scores.component";
 import { ProjectModelResultsComponent } from "src/app/pages/planning-module/projects/project-model-results/project-model-results.component";
+import { delineationShapes, treatmentBMPPins } from "src/app/pages/planning-module/planning-map/planning-map-shapes";
 import { FieldDefinitionComponent } from "src/app/shared/components/field-definition/field-definition.component";
 import { AsyncPipe } from "@angular/common";
 import { CustomRichTextComponent } from "src/app/shared/components/custom-rich-text/custom-rich-text.component";
 import { PageHeaderComponent } from "src/app/shared/components/page-header/page-header.component";
 import { WorkflowBodyComponent } from "src/app/shared/components/workflow-body/workflow-body.component";
 import { AlertDisplayComponent } from "src/app/shared/components/alert-display/alert-display.component";
-import { DelineationsLayerComponent } from "src/app/shared/components/leaflet/layers/delineations-layer/delineations-layer.component";
-import { JurisdictionsLayerComponent } from "src/app/shared/components/leaflet/layers/jurisdictions-layer/jurisdictions-layer.component";
-import { RegionalSubbasinsLayerComponent } from "src/app/shared/components/leaflet/layers/regional-subbasins-layer/regional-subbasins-layer.component";
-import { StormwaterNetworkLayerComponent } from "src/app/shared/components/leaflet/layers/stormwater-network-layer/stormwater-network-layer.component";
-import { WqmpsLayerComponent } from "src/app/shared/components/leaflet/layers/wqmps-layer/wqmps-layer.component";
-import { NeptuneMapComponent, NeptuneMapInitEvent } from "src/app/shared/components/leaflet/neptune-map/neptune-map.component";
-import { InventoriedBMPsLayerComponent } from "src/app/shared/components/leaflet/layers/inventoried-bmps-layer/inventoried-bmps-layer.component";
-import { OverlayMode } from "src/app/shared/components/leaflet/layers/generic-wms-wfs-layer/overlay-mode.enum";
+import { boundsOfBoundingBox, boundsOfGeoJSON, MapBounds } from "src/app/shared/components/map/map-bounds";
+import { MapGeojsonFeatureClick, MapGeojsonLayerComponent } from "src/app/shared/components/map/map-geojson-layer/map-geojson-layer.component";
+import { MapLayerPanelChange, MapLayerPanelComponent, MapLayerPanelItem } from "src/app/shared/components/map/map-layer-panel/map-layer-panel.component";
+import { outlineStyleLayers } from "src/app/shared/components/map/map-layer-styles";
+import { MAP_PIN_HEIGHT } from "src/app/shared/components/map/map-marker/map-marker.component";
+import { MapPinClick, MapPointClusterLayerComponent } from "src/app/shared/components/map/map-point-cluster-layer/map-point-cluster-layer.component";
+import { MapReferenceLayerKey, MapReferenceLayersComponent } from "src/app/shared/components/map/map-reference-layers/map-reference-layers.component";
+import { treatmentBMPPinLabel } from "src/app/shared/components/map/map-treatment-bmp-popup";
+import { NeptuneMaplibreMapComponent, ORANGE_COUNTY_BOUNDS } from "src/app/shared/components/map/neptune-maplibre-map/neptune-maplibre-map.component";
 import { routeParams } from "src/app/app.routes";
 
 @Component({
@@ -45,63 +44,79 @@ import { routeParams } from "src/app/app.routes";
         PageHeaderComponent,
         WorkflowBodyComponent,
         AlertDisplayComponent,
-        NeptuneMapComponent,
-        RegionalSubbasinsLayerComponent,
-        DelineationsLayerComponent,
-        JurisdictionsLayerComponent,
-        WqmpsLayerComponent,
-        StormwaterNetworkLayerComponent,
-        InventoriedBMPsLayerComponent,
+        NeptuneMaplibreMapComponent,
+        MapLayerPanelComponent,
+        MapGeojsonLayerComponent,
+        MapPointClusterLayerComponent,
+        MapReferenceLayersComponent,
     ],
 })
-export class ModeledPerformanceComponent implements OnInit, OnDestroy {
-    public OverlayMode = OverlayMode;
+export class ModeledPerformanceComponent implements OnInit {
     public ProjectNetworkHistoryStatusTypeEnum = ProjectNetworkSolveHistoryStatusTypeEnum;
 
-    private readonly destroyed$ = new Subject<void>();
-
-    private readonly mapReadySubject = new BehaviorSubject<NeptuneMapInitEvent | null>(null);
-    public readonly mapReady$ = this.mapReadySubject.pipe(
-        filter((x): x is NeptuneMapInitEvent => x != null),
-        shareReplay({ bufferSize: 1, refCount: true })
-    );
-    public readonly mapIsReady$ = this.mapReady$.pipe(
-        map(() => true),
-        distinctUntilChanged(),
-        shareReplay({ bufferSize: 1, refCount: true })
-    );
+    private readonly destroyRef = inject(DestroyRef);
 
     private readonly refreshSolveHistoriesSubject = new BehaviorSubject<void>(undefined);
 
     private readonly selectedTreatmentBMPIdSubject = new BehaviorSubject<number | null>(null);
     public readonly selectedTreatmentBMPId$ = this.selectedTreatmentBMPIdSubject.pipe(distinctUntilChanged(), shareReplay({ bufferSize: 1, refCount: true }));
 
-    private readonly mapDataInitializedSubject = new BehaviorSubject<boolean>(false);
-    private readonly mapDataInitialized$ = this.mapDataInitializedSubject.pipe(distinctUntilChanged(), shareReplay({ bufferSize: 1, refCount: true }));
-
+    // The map is drawn with MapLibre from layers the API serves (NPT-1165). It reads the page's data as signals.
     public mapHeight: string = "750px";
-    public onEachFeatureCallback?: (feature, layer) => void;
-    public map: L.Map;
-    public layerControl: L.Control.Layers;
-    public treatmentBMPsLayer: L.GeoJSON<any>;
-    public delineationsLayer: L.GeoJSON<any>;
-    private delineationDefaultStyle = {
-        color: "blue",
-        fillOpacity: 0.2,
-        opacity: 1,
-    };
-    private delineationSelectedStyle = {
-        color: "yellow",
-        fillOpacity: 0.2,
-        opacity: 1,
-    };
+    private readonly treatmentBMPs = signal<TreatmentBMPDisplayDto[]>([]);
+    private readonly delineations = signal<DelineationUpsertDto[]>([]);
+    /** The BMP picked in the table or on the map. */
+    public readonly selectedTreatmentBMPID = signal<number | null>(null);
+    /** Where the map is: the whole project when it opens, then the selected BMP's delineation. */
+    public readonly mapBounds = signal<MapBounds | null>(null);
+    /** Room for a pin that sits on the top edge of the box: a pin is drawn above its point. */
+    public readonly mapBoundsPadding = { top: 50 + MAP_PIN_HEIGHT, bottom: 50, left: 50, right: 50 };
+
+    /** The project's BMPs, one pin each; a click on one selects it. */
+    public readonly treatmentBMPPins = computed(() => treatmentBMPPins(this.treatmentBMPs()));
+    public readonly treatmentBMPPinLabel = treatmentBMPPinLabel;
+    /** The project's delineations: the selected BMP's own in yellow, the rest in blue. */
+    private readonly delineationShapes = computed(() => delineationShapes(this.delineations()));
+    public readonly otherDelineations = computed<GeoJSON.FeatureCollection>(() => {
+        const selectedID = this.selectedTreatmentBMPID();
+        return { type: "FeatureCollection", features: this.delineationShapes().features.filter((x) => x.properties?.["TreatmentBMPID"] != selectedID) };
+    });
+    public readonly selectedDelineation = computed<GeoJSON.FeatureCollection | null>(() => {
+        const selectedID = this.selectedTreatmentBMPID();
+        const features = selectedID == null ? [] : this.delineationShapes().features.filter((x) => x.properties?.["TreatmentBMPID"] == selectedID);
+        return features.length > 0 ? { type: "FeatureCollection", features } : null;
+    });
+    /** A selected BMP with no delineation is gone to by its pin. */
+    public readonly goToSelectedPin = computed(() => this.selectedTreatmentBMPID() != null && this.selectedDelineation() === null);
+    public readonly delineationStyleLayers = outlineStyleLayers("#0000ff", 3, 0.2);
+    public readonly selectedDelineationStyleLayers = outlineStyleLayers("#ffff00", 3, 0.2);
+
+    public readonly projectBMPsOn = signal(true);
+    public readonly projectDelineationsOn = signal(true);
+    /** Every reference layer starts switched off here; the project's own BMPs and delineations are what the page is about. */
+    public readonly referenceLayersStartOn: readonly MapReferenceLayerKey[] = [];
+    private readonly referenceLayers = viewChild(MapReferenceLayersComponent);
+    public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => [
+        { key: "projectBMPs", title: "Project BMPs", visible: this.projectBMPsOn(), legend: [] },
+        { key: "projectDelineations", title: "Project Delineations", visible: this.projectDelineationsOn(), legend: [] },
+        ...(this.referenceLayers()?.panelItems() ?? []),
+    ]);
+
+    public setMapLayerOn(change: MapLayerPanelChange): void {
+        if (change.key === "projectBMPs") {
+            this.projectBMPsOn.set(change.visible);
+        } else if (change.key === "projectDelineations") {
+            this.projectDelineationsOn.set(change.visible);
+        } else {
+            this.referenceLayers()?.setVisible(change);
+        }
+    }
 
     public project$: Observable<ProjectDto>;
     public projectTreatmentBMPs$: Observable<TreatmentBMPDisplayDto[]>;
     public delineations$: Observable<DelineationUpsertDto[]>;
     public delineationAcreageByTreatmentBMPId$: Observable<Map<number, string>>;
     public projectNetworkSolveHistories$: Observable<ProjectNetworkSolveHistorySimpleDto[]>;
-    public boundingBox$: Observable<BoundingBoxDto>;
     public selectedTreatmentBMP$: Observable<TreatmentBMPDisplayDto | null>;
 
     private data$: Observable<{
@@ -114,8 +129,6 @@ export class ModeledPerformanceComponent implements OnInit, OnDestroy {
     @Input() projectID!: number;
     constructor(
         private projectService: ProjectService,
-        private appRef: ApplicationRef,
-        private compileService: CustomCompileService,
         private route: ActivatedRoute,
         private router: Router,
         private alertService: AlertService
@@ -199,13 +212,6 @@ export class ModeledPerformanceComponent implements OnInit, OnDestroy {
             )
         ).pipe(shareReplay({ bufferSize: 1, refCount: true }));
 
-        this.boundingBox$ = this.project$.pipe(
-            switchMap((project) => {
-                return this.projectService.getBoundingBoxByProjectIDProject(project.ProjectID);
-            }),
-            shareReplay({ bufferSize: 1, refCount: true })
-        );
-
         this.selectedTreatmentBMP$ = combineLatest([this.projectTreatmentBMPs$, this.selectedTreatmentBMPId$]).pipe(
             map(([bmps, selectedId]) => {
                 if (selectedId == null) {
@@ -216,128 +222,53 @@ export class ModeledPerformanceComponent implements OnInit, OnDestroy {
             shareReplay({ bufferSize: 1, refCount: true })
         );
 
-        // Leaflet side effects: initialize layers after we have both the map and the data.
-        combineLatest([this.mapReady$, this.projectTreatmentBMPs$, this.delineations$])
-            .pipe(takeUntil(this.destroyed$))
-            .subscribe(([mapReady, treatmentBMPs, delineations]) => {
-                if (!this.treatmentBMPsLayer && !this.delineationsLayer) {
-                    this.initializeMap(treatmentBMPs, delineations);
-                    this.mapDataInitializedSubject.next(true);
+        // The map draws the project's BMPs and delineations, and opens on all of them. A project whose
+        // BMPs have no position yet opens on the project's own bounding box.
+        this.data$
+            .pipe(
+                switchMap((data) => {
+                    const treatmentBMPs = data.treatmentBMPs ?? [];
+                    const delineations = data.delineations ?? [];
+                    this.treatmentBMPs.set(treatmentBMPs);
+                    this.delineations.set(delineations);
+                    const everything = boundsOfGeoJSON({ type: "FeatureCollection", features: [...treatmentBMPPins(treatmentBMPs).features, ...delineationShapes(delineations).features] });
+                    if (everything) {
+                        return of(everything);
+                    }
+                    return this.projectService.getBoundingBoxByProjectIDProject(this.projectID).pipe(
+                        map((boundingBox) => boundsOfBoundingBox(boundingBox) ?? ORANGE_COUNTY_BOUNDS),
+                        catchError(() => of(ORANGE_COUNTY_BOUNDS))
+                    );
+                }),
+                takeUntilDestroyed(this.destroyRef)
+            )
+            .subscribe((bounds) => {
+                // A BMP picked before the map had anywhere to open keeps the map.
+                if (!this.mapBounds()) {
+                    this.mapBounds.set(bounds);
                 }
             });
-
-        // Keep the map selection styling in sync with the selected BMP.
-        combineLatest([this.mapDataInitialized$, this.selectedTreatmentBMPId$])
-            .pipe(
-                takeUntil(this.destroyed$),
-                filter(([isInitialized, id]) => isInitialized && id != null)
-            )
-            .subscribe(([_, id]) => {
-                this.applySelectionToMap(id as number);
-            });
-
-        this.compileService.configure(this.appRef);
-    }
-
-    public handleMapReady(event: NeptuneMapInitEvent): void {
-        // Ensure these imperative fields are set before emitting mapReady$.
-        // The template gates child layers on mapIsReady$, and those children need map + layerControl.
-        this.map = event.map;
-        this.layerControl = event.layerControl;
-        this.mapReadySubject.next(event);
-    }
-
-    ngOnDestroy(): void {
-        this.destroyed$.next();
-        this.destroyed$.complete();
     }
 
     public onSelectTreatmentBMP(treatmentBMPID: number): void {
         this.selectedTreatmentBMPIdSubject.next(treatmentBMPID);
-    }
-
-    private initializeMap(treatmentBMPs: TreatmentBMPDisplayDto[], delineations: DelineationUpsertDto[]): void {
-        const delineationGeoJson = this.mapDelineationsToGeoJson(delineations);
-        this.delineationsLayer = new L.GeoJSON(delineationGeoJson as any, {
-            onEachFeature: (feature, layer: L.Path & { feature?: GeoJSON.Feature }) => {
-                layer.setStyle(this.delineationDefaultStyle);
-                layer.on("click", (e) => {
-                    this.onSelectTreatmentBMP(feature.properties.TreatmentBMPID);
-                });
-            },
-        });
-        this.delineationsLayer.addTo(this.map);
-
-        const treatmentBMPsGeoJson = this.mapTreatmentBMPsToGeoJson(treatmentBMPs);
-        this.treatmentBMPsLayer = new L.GeoJSON(treatmentBMPsGeoJson as any, {
-            pointToLayer: (feature, latlng) => {
-                return L.marker(latlng, { icon: MarkerHelper.treatmentBMPMarker });
-            },
-            onEachFeature: (feature, layer) => {
-                layer.on("click", (e) => {
-                    this.onSelectTreatmentBMP(feature.properties.TreatmentBMPID);
-                });
-            },
-        });
-        this.treatmentBMPsLayer.addTo(this.map);
-
-        let tempFeatureGroup = new L.FeatureGroup([this.treatmentBMPsLayer, this.delineationsLayer]);
-        this.map.fitBounds(tempFeatureGroup.getBounds(), { padding: new L.Point(50, 50) });
-    }
-
-    private mapTreatmentBMPsToGeoJson(treatmentBMPs: TreatmentBMPDisplayDto[]) {
-        return {
-            type: "FeatureCollection",
-            features: treatmentBMPs.map((x) => {
-                let treatmentBMPGeoJson = {
-                    type: "Feature",
-                    geometry: {
-                        type: "Point",
-                        coordinates: [x.Longitude ?? 0, x.Latitude ?? 0],
-                    },
-                    properties: {
-                        TreatmentBMPID: x.TreatmentBMPID,
-                        TreatmentBMPName: x.TreatmentBMPName,
-                        TreatmentBMPTypeName: x.TreatmentBMPTypeName,
-                        Latitude: x.Latitude,
-                        Longitude: x.Longitude,
-                    },
-                };
-                return treatmentBMPGeoJson;
-            }),
-        };
-    }
-
-    private mapDelineationsToGeoJson(delineations: DelineationUpsertDto[]) {
-        return delineations.map((x) => JSON.parse(x.Geometry));
-    }
-
-    private applySelectionToMap(treatmentBMPID: number): void {
-        if (!this.map || !this.treatmentBMPsLayer || !this.delineationsLayer) {
-            return;
+        this.selectedTreatmentBMPID.set(treatmentBMPID);
+        // The map goes to the BMP's delineation; one without a delineation is gone to by its pin.
+        const delineationBounds = boundsOfGeoJSON(this.selectedDelineation());
+        if (delineationBounds) {
+            this.mapBounds.set(delineationBounds);
         }
+    }
 
-        let hasFlownToSelectedObject = false;
-        this.delineationsLayer?.eachLayer((layer: L.Polygon) => {
-            if (treatmentBMPID == null || treatmentBMPID != layer.feature.properties.TreatmentBMPID) {
-                layer.setStyle(this.delineationDefaultStyle);
-                return;
-            }
-            layer.setStyle(this.delineationSelectedStyle);
-            this.map.flyToBounds(layer.getBounds(), { padding: new L.Point(50, 50) });
-            hasFlownToSelectedObject = true;
-        });
-        this.treatmentBMPsLayer.eachLayer((layer: L.Marker) => {
-            if (treatmentBMPID == null || treatmentBMPID != layer.feature.properties.TreatmentBMPID) {
-                layer.setIcon(MarkerHelper.treatmentBMPMarker).setZIndexOffset(1000);
-                return;
-            }
-            layer.setIcon(MarkerHelper.selectedMarker);
-            layer.setZIndexOffset(10000);
-            if (!hasFlownToSelectedObject) {
-                this.map.flyTo(layer.getLatLng(), 18);
-            }
-        });
+    public onTreatmentBMPPinClick(click: MapPinClick): void {
+        this.onSelectTreatmentBMP(Number(click.id));
+    }
+
+    public onDelineationClick(click: MapGeojsonFeatureClick): void {
+        const treatmentBMPID = Number(click.properties["TreatmentBMPID"]);
+        if (Number.isFinite(treatmentBMPID)) {
+            this.onSelectTreatmentBMP(treatmentBMPID);
+        }
     }
 
     triggerModelRunForProject(): void {

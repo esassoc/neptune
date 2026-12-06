@@ -30,38 +30,66 @@
       </div>
     </div>
     <app-alert-display #alertAnchor></app-alert-display>
-    <neptune-map (onMapLoad)="handleMapReady($event, selectAreaContext)" mapHeight="600px" [showLegend]="true">
-      @if (mapIsReady && sourceTypeID === OvtaAreaSourceTypeEnum.LandUseBlock) {
-        <selected-land-use-block-layer
-          [displayOnLoad]="true"
-          [map]="map"
-          [layerControl]="layerControl"
-          [sortOrder]="10"
-          [stormwaterJurisdictionID]="selectAreaContext.StormwaterJurisdictionID"
-          [selectedLandUseBlockIDs]="selectedLandUseBlockIDs"
-          [restrictToViewport]="true"
-          (landUseBlockClicked)="onLandUseBlockClicked($event)"></selected-land-use-block-layer>
+    <!-- The map waits for the observations, which are where it opens. -->
+    @if (observationPins(); as pins) {
+      @let layersOn = mapLayersOn();
+      @let isParcels = sourceTypeID === OvtaAreaSourceTypeEnum.Parcel;
+      <neptune-maplibre-map #areaMap height="600px" [bounds]="mapBounds()" [boundsPadding]="50">
+        <map-layer-panel mapTopRight [map]="areaMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+        <map-zoom-hint [map]="areaMap.map()" [minZoom]="parcelsMinZoom" [message]="parcelsZoomHint" [active]="isParcels && layersOn.source"></map-zoom-hint>
+      </neptune-maplibre-map>
+
+      <!-- The layers draw on the map above; none renders anything here. A higher sortOrder is drawn on top. -->
+      @if (isParcels) {
+        <map-layer #parcelsLayer [map]="areaMap.map()" [layerKey]="MapLayerKey.Parcels" styleVariant="parcel" [visible]="layersOn.source" [sortOrder]="20"></map-layer>
+        <!-- Built anew for each context loaded (the first, and each Refresh), so the map goes to each new set of parcels. -->
+        @for (generation of [contextGeneration()]; track generation) {
+          <map-layer-selection
+            [map]="areaMap.map()"
+            [layerKey]="MapLayerKey.Parcels"
+            [(ids)]="selectedParcelIDs"
+            [clickable]="isSelectionClickable()"
+            [styleLayers]="selectedParcelStyleLayers"
+            [fitBoundsOnLoad]="true"
+            [visible]="layersOn.selection"
+            [sortOrder]="22"></map-layer-selection>
+        }
+      } @else {
+        <!-- The assessment's own jurisdiction's blocks: the ones that can be picked. -->
+        <map-layer
+          #landUseBlocksLayer
+          [map]="areaMap.map()"
+          [layerKey]="MapLayerKey.LandUseBlocks"
+          styleVariant="landUseBlock"
+          [filter]="landUseBlocksFilter()"
+          [visible]="layersOn.source"
+          [sortOrder]="10"></map-layer>
+        <map-layer-selection
+          [map]="areaMap.map()"
+          [layerKey]="MapLayerKey.LandUseBlocks"
+          [(ids)]="selectedLandUseBlockIDs"
+          [clickable]="isSelectionClickable()"
+          [canSelect]="canSelectLandUseBlock"
+          [styleLayers]="selectedLandUseBlockStyleLayers"
+          [visible]="layersOn.selection"
+          [sortOrder]="12"></map-layer-selection>
       }
-      @if (mapIsReady && sourceTypeID === OvtaAreaSourceTypeEnum.Parcel) {
-        <parcel-layer [displayOnLoad]="true" [map]="map" [layerControl]="layerControl" [sortOrder]="20"></parcel-layer>
-      }
-      @if (mapIsReady) {
-        <ovta-observation-layer
-          [displayOnLoad]="true"
-          [map]="map"
-          [layerControl]="layerControl"
-          [sortOrder]="30"
-        [ovtaID]="selectAreaContext.OnlandVisualTrashAssessmentID"></ovta-observation-layer>
-      }
-      @if (mapIsReady) {
-        <transect-line-layer
-          [displayOnLoad]="true"
-          [map]="map"
-          [layerControl]="layerControl"
-          [sortOrder]="25"
-        [ovtaID]="selectAreaContext.OnlandVisualTrashAssessmentID"></transect-line-layer>
-      }
-    </neptune-map>
+      <!-- The transect the observations make. The area itself is the selection above. -->
+      <map-ovta-area-layer
+        [map]="areaMap.map()"
+        [assessmentID]="selectAreaContext.OnlandVisualTrashAssessmentID"
+        [areaVisible]="false"
+        [transectVisible]="layersOn.transect"
+        [sortOrder]="25"></map-ovta-area-layer>
+      <map-point-cluster-layer
+        [map]="areaMap.map()"
+        [data]="pins"
+        [cluster]="false"
+        pinColor="violet"
+        pluralNoun="observations"
+        [visible]="layersOn.observations"
+        [sortOrder]="30"></map-point-cluster-layer>
+    }
   </workflow-body>
 }
 <div class="page-footer">

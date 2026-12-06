@@ -1,55 +1,65 @@
-import { Component, ElementRef, ViewChild } from "@angular/core";
+import { Component, computed, DestroyRef, ElementRef, inject, signal, viewChild, ViewChild } from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { PageHeaderComponent } from "../../../../shared/components/page-header/page-header.component";
 import { AlertDisplayComponent } from "../../../../shared/components/alert-display/alert-display.component";
 import { Router } from "@angular/router";
 import { Input } from "@angular/core";
-import { merge, Observable, of, Subject, switchMap, tap } from "rxjs";
-import { NeptuneMapInitEvent, NeptuneMapComponent } from "src/app/shared/components/leaflet/neptune-map/neptune-map.component";
-import { WfsService } from "src/app/shared/services/wfs.service";
-import * as L from "leaflet";
+import { catchError, merge, Observable, of, Subject, switchMap, tap } from "rxjs";
+import type { FilterSpecification } from "maplibre-gl";
 import { AsyncPipe } from "@angular/common";
 import { FormsModule } from "@angular/forms";
 import { OnlandVisualTrashAssessmentService } from "src/app/shared/generated/api/onland-visual-trash-assessment.service";
-import { OvtaObservationLayerComponent } from "../../../../shared/components/leaflet/layers/ovta-observation-layer/ovta-observation-layer.component";
-import {
-    OnlandVisualTrashAssessmentAddRemoveParcelsDto,
-    OnlandVisualTrashAssessmentSelectAreaContextDto,
-} from "src/app/shared/generated/model/models";
+import { OnlandVisualTrashAssessmentObservationService } from "src/app/shared/generated/api/onland-visual-trash-assessment-observation.service";
+import { OnlandVisualTrashAssessmentAddRemoveParcelsDto, OnlandVisualTrashAssessmentSelectAreaContextDto } from "src/app/shared/generated/model/models";
 import { Alert } from "src/app/shared/models/alert";
 import { AlertContext } from "src/app/shared/models/enums/alert-context.enum";
 import { AlertService } from "src/app/shared/services/alert.service";
 import { OvtaWorkflowProgressService } from "src/app/shared/services/ovta-workflow-progress.service";
-import { SelectedLandUseBlockLayerComponent } from "../../../../shared/components/leaflet/layers/selected-land-use-block-layer/selected-land-use-block-layer.component";
 import { WorkflowBodyComponent } from "../../../../shared/components/workflow-body/workflow-body.component";
-import { TransectLineLayerComponent } from "../../../../shared/components/leaflet/layers/transect-line-layer/transect-line-layer.component";
-import { ParcelLayerComponent } from "../../../../shared/components/leaflet/layers/parcel-layer/parcel-layer.component";
 import { OvtaAreaSourceTypeEnum } from "src/app/shared/generated/enum/ovta-area-source-type-enum";
-import {
-    BtnGroupRadioInputComponent,
-    IBtnGroupRadioInputOption,
-} from "src/app/shared/components/inputs/btn-group-radio-input/btn-group-radio-input.component";
+import { BtnGroupRadioInputComponent, IBtnGroupRadioInputOption } from "src/app/shared/components/inputs/btn-group-radio-input/btn-group-radio-input.component";
 import { NoteComponent } from "src/app/shared/components/note/note.component";
+import { PARCELS_MIN_ZOOM, PARCELS_ZOOM_HINT, selectedLandUseBlockStyleLayers } from "src/app/pages/trash-module/ovta-workflow/ovta-workflow-map-layers";
+import { landUseBlockIsInJurisdiction } from "src/app/pages/trash-module/ovta-workflow/ovta-workflow-map-rules";
+import { isLocatedObservation, observationPins } from "src/app/pages/trash-module/ovtas/observations-map/observation-pins";
+import { boundsOfPoints, MapBounds } from "src/app/shared/components/map/map-bounds";
+import { MapLayerPanelChange, MapLayerPanelComponent, MapLayerPanelItem, panelItemForMapLayer } from "src/app/shared/components/map/map-layer-panel/map-layer-panel.component";
+import { MapLayerSelectionComponent } from "src/app/shared/components/map/map-layer-selection/map-layer-selection.component";
+import { highlightLegendRow, highlightStyleLayers, keepIDsFilter } from "src/app/shared/components/map/map-layer-styles";
+import { MapLayerComponent } from "src/app/shared/components/map/map-layer/map-layer.component";
+import { MapOvtaAreaLayerComponent, OVTA_TRANSECT_LAYER_TITLE, OVTA_TRANSECT_LEGEND } from "src/app/shared/components/map/map-ovta-area-layer/map-ovta-area-layer.component";
+import { MapPointClusterLayerComponent } from "src/app/shared/components/map/map-point-cluster-layer/map-point-cluster-layer.component";
+import { MapZoomHintComponent } from "src/app/shared/components/map/map-zoom-hint/map-zoom-hint.component";
+import { NeptuneMaplibreMapComponent, ORANGE_COUNTY_BOUNDS } from "src/app/shared/components/map/neptune-maplibre-map/neptune-maplibre-map.component";
+import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
 
 @Component({
     selector: "trash-ovta-add-remove-parcels",
     imports: [
         PageHeaderComponent,
         AlertDisplayComponent,
-        NeptuneMapComponent,
+        NeptuneMaplibreMapComponent,
+        MapLayerComponent,
+        MapLayerPanelComponent,
+        MapLayerSelectionComponent,
+        MapOvtaAreaLayerComponent,
+        MapPointClusterLayerComponent,
+        MapZoomHintComponent,
         AsyncPipe,
         FormsModule,
         BtnGroupRadioInputComponent,
-        OvtaObservationLayerComponent,
-        SelectedLandUseBlockLayerComponent,
         WorkflowBodyComponent,
-        TransectLineLayerComponent,
-        ParcelLayerComponent,
         NoteComponent,
     ],
     templateUrl: "./trash-ovta-add-remove-parcels.component.html",
     styleUrl: "./trash-ovta-add-remove-parcels.component.scss",
 })
 export class TrashOvtaAddRemoveParcelsComponent {
+    public readonly MapLayerKey = MapLayerKey;
+
+    private readonly destroyRef = inject(DestroyRef);
+    private readonly onlandVisualTrashAssessmentObservationService = inject(OnlandVisualTrashAssessmentObservationService);
+
     @Input() onlandVisualTrashAssessmentID!: number;
     @ViewChild("alertAnchor", { read: ElementRef }) alertAnchor?: ElementRef<HTMLElement>;
     /** Ping from the template (Refresh button) to re-fetch the context after backend regenerates
@@ -57,34 +67,79 @@ export class TrashOvtaAddRemoveParcelsComponent {
      * async-pipe subscription drives both initial load and refresh. */
     public refreshTrigger$ = new Subject<void>();
     public selectAreaContext$: Observable<OnlandVisualTrashAssessmentSelectAreaContextDto>;
-    public selectAreaContext: OnlandVisualTrashAssessmentSelectAreaContextDto;
-    public map: L.Map;
-    public layerControl: L.Control.Layers;
-    public mapIsReady = false;
+    private readonly selectAreaContext = signal<OnlandVisualTrashAssessmentSelectAreaContextDto | null>(null);
+    /** Counts the contexts loaded: the first, then one for each Refresh. The map goes to the parcels of each. */
+    public readonly contextGeneration = signal(0);
     public isLoadingSubmit = false;
     public isLoading: boolean = false;
 
-    public OvtaAreaSourceTypeEnum = OvtaAreaSourceTypeEnum;
-    public sourceTypeID: OvtaAreaSourceTypeEnum = OvtaAreaSourceTypeEnum.Parcel;
-    public sourceTypeOptions: IBtnGroupRadioInputOption[] = [];
-    public selectedParcelIDs: number[] = [];
-    public selectedLandUseBlockIDs: number[] = [];
-    /** Yellow-highlight overlay for selected parcels. The LUB selection is drawn directly by
-     * the vector <selected-land-use-block-layer>; only parcel mode uses this overlay because
-     * the parcel layer is a WMS tile and parcels are too numerous to render as vectors. */
-    public parcelSelectionLayer: L.GeoJSON<any>;
+    // The map is drawn with MapLibre from layers the API serves (NPT-1165).
+    private readonly mapHost = viewChild(NeptuneMaplibreMapComponent);
+    /** The assessment's observations, as pins. Null until they have been read; the map waits for them to know where to open. */
+    public readonly observationPins = signal<GeoJSON.FeatureCollection | null>(null);
+    /** Where the map opens: on the observations. */
+    public readonly mapBounds = signal<MapBounds>(ORANGE_COUNTY_BOUNDS);
 
-    private highlightStyle = {
-        color: "#fcfc12",
-        weight: 2,
-        opacity: 0.65,
-        fillOpacity: 0.1,
-    };
+    public OvtaAreaSourceTypeEnum = OvtaAreaSourceTypeEnum;
+    // A signal behind a plain property, so the toggle can stay two-way bound and the map still follows.
+    private readonly sourceType = signal<OvtaAreaSourceTypeEnum>(OvtaAreaSourceTypeEnum.Parcel);
+    public get sourceTypeID(): OvtaAreaSourceTypeEnum {
+        return this.sourceType();
+    }
+    public set sourceTypeID(value: OvtaAreaSourceTypeEnum) {
+        this.sourceType.set(value);
+    }
+    public sourceTypeOptions: IBtnGroupRadioInputOption[] = [];
+    /** The parcels, or the land use blocks, the assessment area is made of. A click on the map adds or removes one. */
+    public readonly selectedParcelIDs = signal<number[]>([]);
+    public readonly selectedLandUseBlockIDs = signal<number[]>([]);
+    public readonly selectedParcelStyleLayers = highlightStyleLayers();
+    public readonly selectedLandUseBlockStyleLayers = selectedLandUseBlockStyleLayers();
+
+    /** True when the area was hand-refined on the Refine step — picker is locked until the user
+     * presses Refresh, which clears DraftGeometry server-side and the flag flips back to false. */
+    public readonly isLockedPendingRefresh = computed(() => this.selectAreaContext()?.IsDraftGeometryManuallyRefined === true);
+    /**
+     * Whether a click on the map adds or removes a shape. Not while the area is locked, so a stray click
+     * can't silently replace the hand-refined shape, and not while "View Drainage Areas" has the clicks.
+     */
+    public readonly isSelectionClickable = computed(() => !this.isLockedPendingRefresh() && !(this.mapHost()?.isTracingDrainageArea() ?? false));
+
+    private readonly jurisdictionID = computed(() => this.selectAreaContext()?.StormwaterJurisdictionID ?? null);
+    /** The land use blocks drawn, and the ones a click can pick, are the assessment's own jurisdiction's. */
+    public readonly landUseBlocksFilter = computed<FilterSpecification | null>(() => {
+        const jurisdictionID = this.jurisdictionID();
+        return keepIDsFilter("StormwaterJurisdictionID", jurisdictionID == null ? [] : [jurisdictionID]);
+    });
+    public readonly canSelectLandUseBlock = (properties: Record<string, unknown>): boolean => landUseBlockIsInJurisdiction(properties, this.jurisdictionID());
+
+    public readonly parcelsMinZoom = PARCELS_MIN_ZOOM;
+    public readonly parcelsZoomHint = PARCELS_ZOOM_HINT;
+
+    /** Everything is on when the map opens. */
+    public readonly mapLayersOn = signal({ source: true, selection: true, transect: true, observations: true });
+    private readonly landUseBlocksLayer = viewChild<MapLayerComponent>("landUseBlocksLayer");
+    private readonly parcelsLayer = viewChild<MapLayerComponent>("parcelsLayer");
+    public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => {
+        const on = this.mapLayersOn();
+        const isParcels = this.sourceType() === OvtaAreaSourceTypeEnum.Parcel;
+        return [
+            { key: "selection", title: isParcels ? "Selected Parcels" : "Selected Land Use Blocks", visible: on.selection, legend: [highlightLegendRow("Selected")] },
+            isParcels
+                ? panelItemForMapLayer("source", MapLayerKey.Parcels, "parcel", on.source, this.parcelsLayer())
+                : panelItemForMapLayer("source", MapLayerKey.LandUseBlocks, "landUseBlock", on.source, this.landUseBlocksLayer()),
+            { key: "transect", title: OVTA_TRANSECT_LAYER_TITLE, visible: on.transect, legend: OVTA_TRANSECT_LEGEND },
+            { key: "observations", title: "Observations", visible: on.observations },
+        ];
+    });
+
+    public setMapLayerOn(change: MapLayerPanelChange): void {
+        this.mapLayersOn.update((on) => ({ ...on, [change.key]: change.visible }));
+    }
 
     constructor(
         private router: Router,
         private onlandVisualTrashAssessmentService: OnlandVisualTrashAssessmentService,
-        private wfsService: WfsService,
         private alertService: AlertService,
         private ovtaWorkflowProgressService: OvtaWorkflowProgressService
     ) {}
@@ -104,110 +159,67 @@ export class TrashOvtaAddRemoveParcelsComponent {
             tap((context) => {
                 this.applyContext(context);
                 this.isLoading = false;
-                // On post-refresh emissions, the map is already initialized — re-style the
-                // parcel highlight and re-bind the click handler so they pick up the new context.
-                if (this.mapIsReady) {
-                    this.refreshParcelSelectionLayer(true);
-                    this.enableDisableMapClickEvent(context);
-                }
             })
         );
-    }
 
-    /** True when the area was hand-refined on the Refine step — picker is locked until the user
-     * presses Refresh, which clears DraftGeometry server-side and the flag flips back to false. */
-    public get isLockedPendingRefresh(): boolean {
-        return this.selectAreaContext?.IsDraftGeometryManuallyRefined === true;
+        // The observations are pins on the map, and where it opens.
+        this.onlandVisualTrashAssessmentObservationService
+            .getAsFeatureCollectionOnlandVisualTrashAssessmentObservation(this.onlandVisualTrashAssessmentID)
+            .pipe(
+                // The pins are an extra: if they can't be read, the picker still works.
+                catchError(() => of([])),
+                takeUntilDestroyed(this.destroyRef)
+            )
+            .subscribe((observations) => {
+                const bounds = boundsOfPoints(observations.filter(isLocatedObservation).map((observation) => ({ longitude: observation.Longitude, latitude: observation.Latitude })));
+                if (bounds) {
+                    this.mapBounds.set(bounds);
+                }
+                this.observationPins.set(observationPins(observations));
+            });
     }
 
     private applyContext(context: OnlandVisualTrashAssessmentSelectAreaContextDto) {
-        this.selectAreaContext = context;
+        this.selectAreaContext.set(context);
         this.sourceTypeID = context.OvtaAreaSourceTypeID as OvtaAreaSourceTypeEnum;
-        this.selectedParcelIDs = context.SelectedParcelIDs ?? [];
-        this.selectedLandUseBlockIDs = context.SelectedLandUseBlockIDs ?? [];
+        this.selectedParcelIDs.set([...(context.SelectedParcelIDs ?? [])]);
+        this.selectedLandUseBlockIDs.set([...(context.SelectedLandUseBlockIDs ?? [])]);
         const locked = context.IsDraftGeometryManuallyRefined === true;
         this.sourceTypeOptions = [
             { label: "Parcels", value: OvtaAreaSourceTypeEnum.Parcel, disabled: locked },
             { label: "Land Use Blocks", value: OvtaAreaSourceTypeEnum.LandUseBlock, disabled: locked || !context.JurisdictionHasLandUseBlocks },
         ];
-    }
-
-    public handleMapReady(event: NeptuneMapInitEvent, context: OnlandVisualTrashAssessmentSelectAreaContextDto): void {
-        this.map = event.map;
-        this.layerControl = event.layerControl;
-        // Initial load: fit to the parcel selection so the user starts zoomed at the right scale.
-        // (LUB selection fitting is handled by the vector layer if needed.)
-        this.refreshParcelSelectionLayer(true);
-        this.enableDisableMapClickEvent(context);
-        this.mapIsReady = true;
+        // A new parcel selection is drawn afresh, and the map goes to it.
+        this.contextGeneration.update((generation) => generation + 1);
     }
 
     public onSourceTypeChange(newSourceTypeID: OvtaAreaSourceTypeEnum) {
-        // ngModelChange fires with the new value already; keep this guard in case it ever fires
-        // with the same value (idempotent).
-        if (this.sourceTypeID === newSourceTypeID) {
-            return;
-        }
         // While locked the radio options are disabled, but ngModel can still be flipped
         // programmatically — snap back to the saved source type and bail.
-        if (this.isLockedPendingRefresh) {
-            this.sourceTypeID = this.selectAreaContext.OvtaAreaSourceTypeID as OvtaAreaSourceTypeEnum;
+        if (this.isLockedPendingRefresh()) {
+            this.sourceTypeID = this.selectAreaContext().OvtaAreaSourceTypeID as OvtaAreaSourceTypeEnum;
             return;
         }
         // Clear the inactive list so we don't accidentally save a stale union of mixed sources.
         // The user can still re-pick from the now-active layer; nothing is lost on the server
         // until they click Save.
         if (newSourceTypeID === OvtaAreaSourceTypeEnum.Parcel) {
-            this.selectedLandUseBlockIDs = [];
+            this.selectedLandUseBlockIDs.set([]);
         } else {
-            this.selectedParcelIDs = [];
+            this.selectedParcelIDs.set([]);
         }
         this.sourceTypeID = newSourceTypeID;
-        this.refreshParcelSelectionLayer();
-    }
-
-    /** Called by the vector LUB layer when the user clicks a polygon. Toggles membership in
-     * selectedLandUseBlockIDs; we replace the array (rather than mutating) so Angular fires
-     * ngOnChanges on the layer and it can re-style. */
-    public onLandUseBlockClicked(landUseBlockID: number) {
-        if (this.isLockedPendingRefresh) return;
-        if (this.selectedLandUseBlockIDs.includes(landUseBlockID)) {
-            this.selectedLandUseBlockIDs = this.selectedLandUseBlockIDs.filter((id) => id !== landUseBlockID);
-        } else {
-            this.selectedLandUseBlockIDs = [...this.selectedLandUseBlockIDs, landUseBlockID];
-        }
-    }
-
-    private refreshParcelSelectionLayer(shouldFitBounds: boolean = false) {
-        // Can be invoked from onSourceTypeChange before <neptune-map> finishes initializing —
-        // bail until handleMapReady runs. handleMapReady will call refreshParcelSelectionLayer
-        // itself, so the deferred refresh isn't lost.
-        if (!this.map) return;
-        if (this.parcelSelectionLayer) {
-            this.map.removeLayer(this.parcelSelectionLayer);
-            this.parcelSelectionLayer = null;
-        }
-        if (this.sourceTypeID !== OvtaAreaSourceTypeEnum.Parcel) return;
-        if (this.selectedParcelIDs.length === 0) return;
-        const cql = `ParcelID in (${this.selectedParcelIDs.join(",")})`;
-        this.wfsService.getGeoserverWFSLayerWithCQLFilter("OCStormwater:Parcels", cql, "ParcelID").subscribe((response) => {
-            this.parcelSelectionLayer = L.geoJSON(response as any, { style: this.highlightStyle });
-            this.parcelSelectionLayer.addTo(this.map);
-            if (shouldFitBounds) {
-                this.map.fitBounds(this.parcelSelectionLayer.getBounds());
-            }
-        });
     }
 
     public save(andContinue: boolean = false) {
         const dto: OnlandVisualTrashAssessmentAddRemoveParcelsDto = {
             OnlandVisualTrashAssessmentID: this.onlandVisualTrashAssessmentID,
             OnlandVisualTrashAssessmentAreaID: null,
-            StormwaterJurisdictionID: this.selectAreaContext.StormwaterJurisdictionID,
+            StormwaterJurisdictionID: this.selectAreaContext().StormwaterJurisdictionID,
             IsDraftGeometryManuallyRefined: false,
             OvtaAreaSourceTypeID: this.sourceTypeID,
-            SelectedParcelIDs: this.selectedParcelIDs ?? [],
-            SelectedLandUseBlockIDs: this.selectedLandUseBlockIDs ?? [],
+            SelectedParcelIDs: this.selectedParcelIDs() ?? [],
+            SelectedLandUseBlockIDs: this.selectedLandUseBlockIDs() ?? [],
         };
         this.onlandVisualTrashAssessmentService
             .updateOnlandVisualTrashAssessmentWithParcelsOnlandVisualTrashAssessment(this.onlandVisualTrashAssessmentID, dto)
@@ -221,33 +233,5 @@ export class TrashOvtaAddRemoveParcelsComponent {
                 }
                 this.alertAnchor?.nativeElement.scrollIntoView({ behavior: "smooth", block: "start" });
             });
-    }
-
-/** Map-level click handler — used only for parcel mode (coordinate-query against WMS). LUB
-     * mode handles per-feature clicks directly on the vector layer. Disabled while
-     * IsDraftGeometryManuallyRefined is true so a stray click can't silently overwrite the
-     * hand-refined polygon — user must press Refresh to unlock. */
-    private enableDisableMapClickEvent(_context: OnlandVisualTrashAssessmentSelectAreaContextDto) {
-        this.map.off("click");
-        this.map.on("click", (event: L.LeafletMouseEvent): void => {
-            if (this.isLockedPendingRefresh) {
-                return;
-            }
-            if (this.sourceTypeID !== OvtaAreaSourceTypeEnum.Parcel) {
-                return;
-            }
-            this.wfsService.getParcelByCoordinate(event.latlng.lng, event.latlng.lat).subscribe((parcelsFeatureCollection: GeoJSON.FeatureCollection) => {
-                parcelsFeatureCollection.features.forEach((feature: GeoJSON.Feature) => {
-                    const parcelID = feature.properties.ParcelID;
-                    const idx = this.selectedParcelIDs.indexOf(parcelID);
-                    if (idx >= 0) {
-                        this.selectedParcelIDs.splice(idx, 1);
-                    } else {
-                        this.selectedParcelIDs.push(parcelID);
-                    }
-                });
-                this.refreshParcelSelectionLayer();
-            });
-        });
     }
 }

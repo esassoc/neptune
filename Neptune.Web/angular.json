@@ -44,12 +44,9 @@
                         ],
                         "styles": [
                             "src/styles.scss",
-                            "node_modules/leaflet.fullscreen/dist/Control.FullScreen.css",
-                            "node_modules/leaflet-gesture-handling/dist/leaflet-gesture-handling.css",
-                            "node_modules/@geoman-io/leaflet-geoman-free/dist/leaflet-geoman.css",
                             "node_modules/maplibre-gl/dist/maplibre-gl.css"
                         ],
-                        "scripts": ["node_modules/leaflet/dist/leaflet.js", "src/scripts/leaflet.groupedlayercontrol.js"],
+                        "scripts": [],
                         "extractLicenses": false,
                         "sourceMap": true,
                         "optimization": false,

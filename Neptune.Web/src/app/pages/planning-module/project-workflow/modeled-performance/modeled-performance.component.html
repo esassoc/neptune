@@ -75,25 +75,46 @@
                                 </table>
                             </div>
                             <div class="g-col-6">
-                                @if (boundingBox$ | async; as boundingBox) {
-                                    <neptune-map (onMapLoad)="handleMapReady($event)" [mapHeight]="mapHeight" [showLegend]="false" [boundingBox]="boundingBox">
-                                        @if (mapIsReady$ | async) {
-                                            <regional-subbasins-layer
-                                                [mode]="OverlayMode.ReferenceOnly"
-                                                [map]="map"
-                                                [layerControl]="layerControl"
-                                                [sortOrder]="10"></regional-subbasins-layer>
-                                            <stormwater-network-layer [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="20"></stormwater-network-layer>
-                                            <jurisdictions-layer
-                                                [mode]="OverlayMode.ReferenceOnly"
-                                                [map]="map"
-                                                [layerControl]="layerControl"
-                                                [sortOrder]="30"></jurisdictions-layer>
-                                            <wqmps-layer [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="40"></wqmps-layer>
-                                            <delineations-layer [isAnalyzedInModelingModule]="true" [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="50"></delineations-layer>
-                                            <inventoried-bmps-layer [displayOnLoad]="false" [map]="map" [layerControl]="layerControl" [sortOrder]="60"></inventoried-bmps-layer>
-                                        }
-                                    </neptune-map>
+                                @if (mapBounds(); as bounds) {
+                                    <neptune-maplibre-map #performanceMap [height]="mapHeight" [bounds]="bounds" [boundsPadding]="mapBoundsPadding">
+                                        <map-layer-panel
+                                            mapTopRight
+                                            [map]="performanceMap.map()"
+                                            [items]="mapLayerItems()"
+                                            (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+                                    </neptune-maplibre-map>
+
+                                    <!-- The layers draw on the map above; none renders anything here. A higher sortOrder is drawn on top. -->
+                                    <map-reference-layers [map]="performanceMap.map()" [startOn]="referenceLayersStartOn"></map-reference-layers>
+                                    <!-- The project's own delineations and BMPs. A click on either selects the BMP. -->
+                                    <map-geojson-layer
+                                        [map]="performanceMap.map()"
+                                        [data]="otherDelineations()"
+                                        [styleLayers]="delineationStyleLayers"
+                                        [interactive]="true"
+                                        [visible]="projectDelineationsOn()"
+                                        [sortOrder]="70"
+                                        (featureClick)="onDelineationClick($event)"></map-geojson-layer>
+                                    <map-geojson-layer
+                                        [map]="performanceMap.map()"
+                                        [data]="selectedDelineation()"
+                                        [styleLayers]="selectedDelineationStyleLayers"
+                                        [visible]="projectDelineationsOn()"
+                                        [sortOrder]="75"></map-geojson-layer>
+                                    <map-point-cluster-layer
+                                        [map]="performanceMap.map()"
+                                        [data]="treatmentBMPPins()"
+                                        pinColor="violet"
+                                        pluralNoun="BMPs"
+                                        [pinLabel]="treatmentBMPPinLabel"
+                                        [cluster]="false"
+                                        idProperty="TreatmentBMPID"
+                                        [selectedID]="selectedTreatmentBMPID()"
+                                        selectedPinColor="selected"
+                                        [goToSelected]="goToSelectedPin()"
+                                        [visible]="projectBMPsOn()"
+                                        [sortOrder]="100"
+                                        (pinClick)="onTreatmentBMPPinClick($event)"></map-point-cluster-layer>
                                 }
                             </div>
                         </div>

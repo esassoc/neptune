@@ -1,0 +1,56 @@
+@use "/src/scss/abstracts" as *;
+
+// Along the top of the map, to the right of the zoom buttons.
+.polygon-editor {
+    position: absolute;
+    top: $spacing-200;
+    left: $spacing-700;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: $spacing-100;
+    max-width: 50%;
+}
+
+.polygon-editor__buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $spacing-100;
+}
+
+.polygon-editor__button {
+    padding: $spacing-100 $spacing-200;
+    border: 2px solid rgba(0, 0, 0, 0.2);
+    border-radius: $border-radius-200;
+    background: $white;
+    color: $gray-900;
+    font-size: $type-size-200;
+    font-weight: 600;
+    line-height: 1.4;
+    cursor: pointer;
+
+    &:hover {
+        background: $gray-100;
+    }
+
+    &--primary,
+    &--primary:hover {
+        background: $primary;
+        color: $white;
+    }
+}
+
+.polygon-editor__note {
+    display: inline-block;
+    padding: $spacing-100 $spacing-200;
+    border: 2px solid rgba(0, 0, 0, 0.2);
+    border-radius: $border-radius-200;
+    background: $white;
+    color: $gray-900;
+    font-size: $type-size-200;
+
+    &--error {
+        border-color: $danger;
+    }
+}
