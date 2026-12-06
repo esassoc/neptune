@@ -180,6 +180,8 @@ public class OCGISService(
             octaPrioritization.OCTAPrioritizationGeometry4326 = octaPrioritization.OCTAPrioritizationGeometry.ProjectTo4326();
         }
         await dbContext.SaveChangesAsync();
+        // NPT-1165: the OCTA prioritization map layer is built from this data.
+        await MarkBuiltMapLayerChanged(MapLayerKey.OCTAPrioritizations);
     }
 
     // NPT-1140: the parcel sync repairs and projects every parcel in C# *before* staging, in bounded
@@ -301,7 +303,12 @@ public class OCGISService(
 
     // NPT-1165: the parcel map layer is a PMTiles file built from the parcels. Bumping the layer's version
     // moves the map back to tiles read from the database until the new file is built.
-    private Task MarkParcelMapLayerChanged() => MarkBuiltMapLayerChanged(MapLayerKey.Parcels);
+    // The sync also rewrites which parcels each Water Quality Management Plan covers, which is its own layer.
+    private async Task MarkParcelMapLayerChanged()
+    {
+        await MarkBuiltMapLayerChanged(MapLayerKey.Parcels);
+        await MapLayerVersionBumps.BumpAsync(dbContext, MapLayerVersionBumps.ParcelsWithWaterQualityManagementPlans);
+    }
 
     // The same for any layer served from a built file: raise its version, then queue the build.
     private async Task MarkBuiltMapLayerChanged(MapLayerKey key)

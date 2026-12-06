@@ -128,6 +128,27 @@ public class MapLayerKitTests
     }
 
     [TestMethod]
+    public void Encode_WritesADecimalAttributeAsANumber()
+    {
+        // A decimal column (a loading rate) is what a map colours a layer by. The tile format has no
+        // decimal type, and a value the writer can't place is left out of the tile without a word.
+        const int z = 14, x = 2817, y = 6556;
+        var tile = VectorTileEncoder.TileEnvelope(z, x, y);
+        var square = SquareIn(tile, 0.25, 0.5, 42);
+        square.Attributes.Add("Rate", 7.5m);
+        var dot = new Feature(Wgs84.CreatePoint(tile.Centre), new AttributesTable { { "Rate", -2.5m }, { "Status", "Verified" } });
+
+        var decoded = Decode(VectorTileEncoder.Encode(z, x, y, "Things", [square, dot]), z, x, y);
+
+        var shape = decoded.Layers[0].Features.Single(f => f.Geometry is IPolygonal);
+        var point = decoded.Layers[0].Features.Single(f => f.Geometry is Point);
+        Assert.AreEqual(7.5d, Convert.ToDouble(shape.Attributes["Rate"]), 1e-9);
+        Assert.AreEqual(-2.5d, Convert.ToDouble(point.Attributes["Rate"]), 1e-9);
+        Assert.AreEqual(42, Convert.ToInt32(shape.Attributes["ThingID"]), "The other attributes are untouched.");
+        Assert.AreEqual(7.5m, square.Attributes["Rate"], "The caller's feature is left as it was.");
+    }
+
+    [TestMethod]
     public void Encode_DrawsThePolygonsOfAMixedCollection()
     {
         // What SQL Server's MakeValid returns for a polygon with a spike: the polygon, plus a line.

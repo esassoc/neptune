@@ -19,6 +19,8 @@ public static class NeptuneMapLayers
             Refresh: RefreshPattern.Static,
             Serving: ServingMode.Pmtiles,
             TileAttributes: ["ParcelID", "ParcelNumber"],
+            // No address: this layer is readable without signing in. The pages that list a clicked parcel's
+            // address read it from the signed-in parcel endpoint (GET parcels/{parcelID}).
             FeatureAttributes: ["ParcelID", "ParcelNumber", "ParcelArea"],
             PublicAttributes: null,
             // Measured 2026-12-02: a zoom-12 tile in the densest area holds over 20,000 parcels (1.4 MB,
@@ -167,7 +169,8 @@ public static class NeptuneMapLayers
             // (about three and a half minutes for 127,000 blocks) the layer is read from the database.
             Refresh: RefreshPattern.Static,
             Serving: ServingMode.Pmtiles,
-            TileAttributes: ["LandUseBlockID", "PriorityLandUseTypeID", "StormwaterJurisdictionID"],
+            // PermitTypeID is for the trash map's Permit Types overlay, a second way of colouring the blocks.
+            TileAttributes: ["LandUseBlockID", "PriorityLandUseTypeID", "StormwaterJurisdictionID", "PermitTypeID"],
             FeatureAttributes: ["LandUseBlockID", "PriorityLandUseTypeID", "StormwaterJurisdictionID", "PermitTypeID", "LandUseDescription"],
             PublicAttributes: null,
             MinZoom: 7,
@@ -184,9 +187,10 @@ public static class NeptuneMapLayers
             // For the tiles read from the database while a file is being built. Measured 2026-12-04, 127,000
             // blocks: with the intersection test a county-level tile (zoom 7) took 3.2 s and a city-level
             // one (zoom 12) 0.76 s; comparing boxes, about 0.34 s at every zoom.
-            // The dots carry the jurisdiction as well as the colour: the Land Use Block list keeps only the
-            // caller's jurisdictions, filtering on it in the browser.
-            Overview: new MapLayerOverview(MinFeatureSizePixels: 4, PointAttributes: ["PriorityLandUseTypeID", "StormwaterJurisdictionID"], UpToZoom: 12, CompareBoxes: true)),
+            // The dots carry the jurisdiction as well as what colours them: the Land Use Block list keeps
+            // only the caller's jurisdictions, filtering on it in the browser.
+            Overview: new MapLayerOverview(MinFeatureSizePixels: 4, PointAttributes: ["PriorityLandUseTypeID", "StormwaterJurisdictionID", "PermitTypeID"], UpToZoom: 12,
+                CompareBoxes: true)),
 
         new MapLayer(
             Key: MapLayerKey.OnlandVisualTrashAssessmentAreas,
@@ -195,7 +199,9 @@ public static class NeptuneMapLayers
             GeometryColumn: "OnlandVisualTrashAssessmentAreaGeometry",
             Refresh: RefreshPattern.Live,
             Serving: ServingMode.Tiles,
-            TileAttributes: ["OnlandVisualTrashAssessmentAreaID", "StormwaterJurisdictionID", "Score"],
+            // Three scores, because the trash map can colour the areas by any of them: the most recently
+            // completed assessment's, the area's baseline, or its progress score.
+            TileAttributes: ["OnlandVisualTrashAssessmentAreaID", "StormwaterJurisdictionID", "Score", "BaselineScore", "ProgressScore"],
             FeatureAttributes:
             [
                 "OnlandVisualTrashAssessmentAreaID", "OnlandVisualTrashAssessmentAreaName", "StormwaterJurisdictionID",
@@ -211,6 +217,105 @@ public static class NeptuneMapLayers
                 Filter.IntList("jurisdictionIDs", "StormwaterJurisdictionID"),
             ],
             Access: LayerAccess.Anonymous,
-            Overview: new MapLayerOverview(MinFeatureSizePixels: 4, PointAttributes: ["Score"], UpToZoom: 12, StoredShape: MapLayerStoredShape.MapShapeColumns)),
+            // The dots carry the jurisdiction too: the trash map shows one jurisdiction's areas, filtering on
+            // it in the browser.
+            Overview: new MapLayerOverview(MinFeatureSizePixels: 4, PointAttributes: ["Score", "BaselineScore", "ProgressScore", "StormwaterJurisdictionID"], UpToZoom: 12,
+                StoredShape: MapLayerStoredShape.MapShapeColumns)),
+
+        new MapLayer(
+            Key: MapLayerKey.TrashGeneratingUnits,
+            View: "dbo.vGeoServerTrashGeneratingUnit",
+            IDColumn: "TrashGeneratingUnitID",
+            GeometryColumn: "TrashGeneratingUnitGeometry",
+            // The shapes are rebuilt nightly. What colours them is read through a view over tables people
+            // edit all day, so those saves raise the layer's version as well (MapLayerVersionBumps).
+            Refresh: RefreshPattern.Batch,
+            Serving: ServingMode.Tiles,
+            // What the trash map's three ways of colouring the units read: priority land use, trash capture
+            // and assessment score for the area-based results; the two loading rates for the load-based ones.
+            TileAttributes:
+            [
+                "TrashGeneratingUnitID", "StormwaterJurisdictionID", "IsPriorityLandUse", "TrashCaptureStatus", "AssessmentScore",
+                "CurrentLoadingRate", "LoadingRateDelta",
+            ],
+            FeatureAttributes:
+            [
+                "TrashGeneratingUnitID", "StormwaterJurisdictionID", "LandUseBlockID", "IsPriorityLandUse", "TrashCaptureStatus",
+                "TrashCaptureStatusSortOrder", "AssessmentScore", "CurrentLoadingRate", "LoadingRateDelta",
+            ],
+            PublicAttributes: null,
+            MinZoom: 7,
+            MaxZoom: 16,
+            Filters:
+            [
+                Filter.IntList("ids", "TrashGeneratingUnitID"),
+                Filter.Int("jurisdictionID", "StormwaterJurisdictionID"),
+            ],
+            Access: LayerAccess.Anonymous,
+            // Measured 2026-12-05, 150,000 units read through a view of fifteen joined tables: asking which
+            // units intersect a tile took 0.14 s at city level (zoom 12) and about 4 s at county level.
+            // With the stored columns a zoomed-out tile compares numbers and measures nothing: a first read
+            // then takes 0.8 to 1.3 s at zooms 8 to 12, most of it the view's joins, and a cached tile a
+            // few milliseconds. GeoServer drew the same tiles in 25 s (zoom 8), 6.7 s (zoom 10) and 1.1 s
+            // (zoom 12), from a different SQL Server instance, so the comparison is approximate.
+            //
+            // The dots carry everything the three styles colour by, and the jurisdiction the trash map
+            // filters on. The county has about 200 distinct combinations of those, so dots on one spot
+            // still merge.
+            Overview: new MapLayerOverview(MinFeatureSizePixels: 4,
+                PointAttributes: ["StormwaterJurisdictionID", "IsPriorityLandUse", "TrashCaptureStatus", "AssessmentScore", "CurrentLoadingRate", "LoadingRateDelta"],
+                UpToZoom: 12, StoredShape: MapLayerStoredShape.MapShapeColumns)),
+
+        new MapLayer(
+            Key: MapLayerKey.OCTAPrioritizations,
+            View: "dbo.vGeoServerOCTAPrioritization",
+            IDColumn: "OCTAPrioritizationID",
+            GeometryColumn: "OCTAPrioritizationGeometry",
+            // The catchments and their scores come from the County's GIS server and change only when an
+            // administrator runs the refresh, which raises the layer's version and queues a new file.
+            Refresh: RefreshPattern.Static,
+            Serving: ServingMode.Pmtiles,
+            // The four scores the planning maps can colour a catchment by.
+            TileAttributes:
+            [
+                "OCTAPrioritizationID", "TransportationNexusScore", "LandUseBasedWaterQualityNeedScore", "ReceivingWaterScore",
+                "StrategicallyEffectiveAreaScore",
+            ],
+            // What the popup on a clicked catchment shows.
+            FeatureAttributes:
+            [
+                "OCTAPrioritizationID", "OCTAPrioritizationKey", "CatchIDN", "Watershed", "TransportationNexusScore",
+                "LandUseBasedWaterQualityNeedScore", "ReceivingWaterScore", "StrategicallyEffectiveAreaScore",
+                "PC_BAC_PCT", "PC_MET_PCT", "PC_NUT_PCT", "PC_TSS_PCT", "PC_VOL_PCT",
+            ],
+            PublicAttributes: null,
+            MinZoom: 7,
+            MaxZoom: 14,
+            Filters: [Filter.IntList("ids", "OCTAPrioritizationID")],
+            Access: LayerAccess.Anonymous),
+
+        new MapLayer(
+            Key: MapLayerKey.ParcelsWithWaterQualityManagementPlans,
+            // The parcels a Water Quality Management Plan covers, which the trash assessment maps shade.
+            // Which parcels those are changes whenever a plan's parcels are edited, so they can't come
+            // from the Parcels file, which is rebuilt only when the County's parcels are synced.
+            //
+            // Measured 2026-12-05 with 25,000 such parcels among 980,000: read from vGeoServerParcel with
+            // "count above zero", a first read of a tile took about a second at every zoom, because that view
+            // counts every parcel's plans first. This view joins to the plans' parcels instead: about 0.2 s,
+            // and up to 0.5 s for the densest zoom-13 tile (100 KB).
+            View: "dbo.vMapLayerParcelWithWaterQualityManagementPlan",
+            IDColumn: "ParcelID",
+            GeometryColumn: "ParcelGeometry",
+            Refresh: RefreshPattern.Live,
+            Serving: ServingMode.Tiles,
+            TileAttributes: ["ParcelID"],
+            FeatureAttributes: ["ParcelID", "ParcelNumber", "WQMPCount"],
+            PublicAttributes: null,
+            // The same zooms as Parcels, which this layer is drawn over.
+            MinZoom: 13,
+            MaxZoom: 16,
+            Filters: [Filter.IntList("ids", "ParcelID")],
+            Access: LayerAccess.Anonymous),
     ]);
 }

@@ -219,11 +219,18 @@ public class MapLayerEndpointTests
     [DataRow("Delineations", "IsAnalyzedInModelingModule", true)]
     // A unit outside every regional subbasin has none to carry.
     [DataRow("LoadGeneratingUnits", "RegionalSubbasinID", false)]
+    [DataRow("TrashGeneratingUnits", "StormwaterJurisdictionID", true)]
+    [DataRow("TrashGeneratingUnits", "TrashCaptureStatus", true)]
+    // The loading-rate maps colour the dots by these; a unit with no land use block has no rate.
+    [DataRow("TrashGeneratingUnits", "CurrentLoadingRate", false)]
+    [DataRow("TrashGeneratingUnits", "LoadingRateDelta", false)]
+    [DataRow("OnlandVisualTrashAssessmentAreas", "StormwaterJurisdictionID", true)]
     public async Task Tile_ZoomedOutDotsCarryWhatPagesFilterTheLayerBy(string layerKey, string attribute, bool onEveryDot)
     {
         // Pages keep part of a layer by filtering it in the browser: the caller's jurisdictions on the
         // Land Use Block and WQMP lists, the modeled delineations on the modeling maps, one subbasin's
-        // units on its own page. A dot without the attribute would be filtered out with the rest.
+        // units on its own page, one jurisdiction's units and areas on the trash map. A dot without the
+        // attribute would be filtered out with the rest.
         var known = Known();
         const int z = 10;
         var (x, y) = TileAt(known.Longitude, known.Latitude, z);
@@ -453,6 +460,26 @@ public class MapLayerEndpointTests
             NeptuneMapLayers.CreateRegistry().Get(MapLayerKey.Delineations).FeatureAttributes.ToList(),
             feature.Attributes.GetNames().ToList(),
             "Only the layer's declared feature attributes are returned.");
+    }
+
+    [TestMethod]
+    public void ParcelLayers_ReadableWithoutSigningIn_CarryNoAddress()
+    {
+        // A parcel's address is read from the signed-in parcel endpoint (GET parcels/{parcelID}), never
+        // from a layer anyone can read.
+        string[] addressColumns = ["ParcelAddress", "ParcelCityState", "ParcelZipCode"];
+        var registry = NeptuneMapLayers.CreateRegistry();
+
+        foreach (var key in new[] { MapLayerKey.Parcels, MapLayerKey.ParcelsWithWaterQualityManagementPlans })
+        {
+            var layer = registry.Get(key);
+            Assert.AreEqual(LayerAccess.Anonymous, layer.Access, $"{key} is expected to be readable without signing in.");
+            var served = layer.TileAttributes.Concat(layer.FeatureAttributes).Concat(layer.PublicAttributes ?? []).ToList();
+            foreach (var column in addressColumns)
+            {
+                CollectionAssert.DoesNotContain(served, column, $"{key} must not serve {column}.");
+            }
+        }
     }
 
     [TestMethod]

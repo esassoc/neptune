@@ -34,6 +34,20 @@ public static class MapLayerVersionBumps
     public const string OnlandVisualTrashAssessmentAreas = "OnlandVisualTrashAssessmentAreas";
 
     /// <summary>
+    /// The TrashGeneratingUnits layer's key. Must equal the name of its MapLayerKey value. The units'
+    /// shapes are rebuilt nightly by the overlay service, but what the map colours them by is read through
+    /// a view over tables people edit all day: land use blocks, BMP and WQMP trash capture, delineations,
+    /// OVTA scores. A save to any of those raises this version, as the nightly rebuild does.
+    /// </summary>
+    public const string TrashGeneratingUnits = "TrashGeneratingUnits";
+
+    /// <summary>
+    /// The ParcelsWithWaterQualityManagementPlans layer's key. Must equal the name of its MapLayerKey
+    /// value. The layer is the parcels a plan covers, so it changes when a plan's parcels do.
+    /// </summary>
+    public const string ParcelsWithWaterQualityManagementPlans = "ParcelsWithWaterQualityManagementPlans";
+
+    /// <summary>
     /// Raised once a bump can be seen by other connections, with the layer's key, so a host can drop its
     /// cached versions. A bump made inside a transaction is announced when the transaction commits.
     /// </summary>
@@ -140,9 +154,13 @@ public sealed class MapLayerChangeInterceptor : SaveChangesInterceptor, IDbTrans
     private static readonly string[] LandUseBlockColumnsInLayer =
         [nameof(LandUseBlock.PriorityLandUseTypeID), nameof(LandUseBlock.StormwaterJurisdictionID), nameof(LandUseBlock.LandUseBlockGeometry4326)];
 
-    // Columns of OnlandVisualTrashAssessmentArea that its layer draws from or filters on.
+    // Columns of OnlandVisualTrashAssessmentArea that its layer draws from or filters on: where it is, and
+    // the baseline and progress scores the map can colour it by.
     private static readonly string[] OvtaAreaColumnsInLayer =
-        [nameof(OnlandVisualTrashAssessmentArea.StormwaterJurisdictionID), nameof(OnlandVisualTrashAssessmentArea.OnlandVisualTrashAssessmentAreaGeometry4326)];
+    [
+        nameof(OnlandVisualTrashAssessmentArea.StormwaterJurisdictionID), nameof(OnlandVisualTrashAssessmentArea.OnlandVisualTrashAssessmentAreaGeometry4326),
+        nameof(OnlandVisualTrashAssessmentArea.OnlandVisualTrashAssessmentBaselineScoreID), nameof(OnlandVisualTrashAssessmentArea.OnlandVisualTrashAssessmentProgressScoreID),
+    ];
 
     // An area's score on the map is that of its most recently completed assessment, so these columns of
     // OnlandVisualTrashAssessment decide it: which area, whether it is complete, when, and the score.
@@ -150,6 +168,37 @@ public sealed class MapLayerChangeInterceptor : SaveChangesInterceptor, IDbTrans
     [
         nameof(OnlandVisualTrashAssessment.OnlandVisualTrashAssessmentAreaID), nameof(OnlandVisualTrashAssessment.OnlandVisualTrashAssessmentStatusID),
         nameof(OnlandVisualTrashAssessment.OnlandVisualTrashAssessmentScoreID), nameof(OnlandVisualTrashAssessment.CompletedDate),
+    ];
+
+    // What the TrashGeneratingUnits layer's view reads from each table to colour a unit. A unit's own row
+    // is written by the overlay service and by bulk updates, which report their changes themselves.
+    private static readonly string[] LandUseBlockColumnsInTrashLayer =
+        [nameof(LandUseBlock.PriorityLandUseTypeID), nameof(LandUseBlock.PermitTypeID), nameof(LandUseBlock.TrashGenerationRate)];
+
+    private static readonly string[] TreatmentBMPColumnsInTrashLayer =
+        [nameof(TreatmentBMP.TrashCaptureStatusTypeID), nameof(TreatmentBMP.TrashCaptureEffectiveness)];
+
+    private static readonly string[] WaterQualityManagementPlanColumnsInTrashLayer =
+    [
+        nameof(WaterQualityManagementPlan.TrashCaptureStatusTypeID), nameof(WaterQualityManagementPlan.TrashCaptureEffectiveness),
+        nameof(WaterQualityManagementPlan.WaterQualityManagementPlanStatusID),
+    ];
+
+    // A BMP's trash capture only counts for a unit while its delineation is verified.
+    private static readonly string[] DelineationColumnsInTrashLayer = [nameof(Delineation.IsVerified), nameof(Delineation.TreatmentBMPID)];
+
+    private static readonly string[] OvtaAreaColumnsInTrashLayer =
+    [
+        nameof(OnlandVisualTrashAssessmentArea.OnlandVisualTrashAssessmentBaselineScoreID), nameof(OnlandVisualTrashAssessmentArea.OnlandVisualTrashAssessmentProgressScoreID),
+    ];
+
+    // The latest completed assessment gives a unit its score, and its progress rate comes from the
+    // completed progress assessments.
+    private static readonly string[] OvtaColumnsInTrashLayer =
+    [
+        nameof(OnlandVisualTrashAssessment.OnlandVisualTrashAssessmentAreaID), nameof(OnlandVisualTrashAssessment.OnlandVisualTrashAssessmentStatusID),
+        nameof(OnlandVisualTrashAssessment.OnlandVisualTrashAssessmentScoreID), nameof(OnlandVisualTrashAssessment.CompletedDate),
+        nameof(OnlandVisualTrashAssessment.IsProgressAssessment),
     ];
 
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<DbContext, HashSet<string>> _pending = new();
@@ -231,6 +280,10 @@ public sealed class MapLayerChangeInterceptor : SaveChangesInterceptor, IDbTrans
                                                      || WaterQualityManagementPlanColumnsInLayer.Any(x => entry.Property(x).IsModified):
                     keys.Add(MapLayerVersionBumps.WaterQualityManagementPlans);
                     break;
+                // A plan gaining or losing a parcel changes which parcels the map shades.
+                case WaterQualityManagementPlanParcel:
+                    keys.Add(MapLayerVersionBumps.ParcelsWithWaterQualityManagementPlans);
+                    break;
                 case LandUseBlock when entry.State != EntityState.Modified
                                        || LandUseBlockColumnsInLayer.Any(x => entry.Property(x).IsModified):
                     keys.Add(MapLayerVersionBumps.LandUseBlocks);
@@ -244,9 +297,38 @@ public sealed class MapLayerChangeInterceptor : SaveChangesInterceptor, IDbTrans
                     keys.Add(MapLayerVersionBumps.OnlandVisualTrashAssessmentAreas);
                     break;
             }
+
+            // Asked separately: most of what colours a trash generating unit lives on rows that are also
+            // another layer's.
+            if (ChangesTrashGeneratingUnits(entry))
+            {
+                keys.Add(MapLayerVersionBumps.TrashGeneratingUnits);
+            }
         }
 
         return keys;
+    }
+
+    /// <summary>Whether a pending change alters what the TrashGeneratingUnits layer draws or how it colours it.</summary>
+    private static bool ChangesTrashGeneratingUnits(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry)
+    {
+        // A deleted row always counts; a modified one when a column the layer reads changed.
+        bool ChangedOrDeleted(string[] columns) =>
+            entry.State == EntityState.Deleted || (entry.State == EntityState.Modified && columns.Any(x => entry.Property(x).IsModified));
+
+        return entry.Entity switch
+        {
+            TrashGeneratingUnit or TrashGeneratingUnit4326 => true,
+            // A new block, BMP, plan, delineation or area has no units pointing at it until the next rebuild.
+            LandUseBlock => ChangedOrDeleted(LandUseBlockColumnsInTrashLayer),
+            TreatmentBMP => ChangedOrDeleted(TreatmentBMPColumnsInTrashLayer),
+            WaterQualityManagementPlan => ChangedOrDeleted(WaterQualityManagementPlanColumnsInTrashLayer),
+            Delineation => ChangedOrDeleted(DelineationColumnsInTrashLayer),
+            OnlandVisualTrashAssessmentArea => ChangedOrDeleted(OvtaAreaColumnsInTrashLayer),
+            // A new assessment counts: an upload can add one that is already complete.
+            OnlandVisualTrashAssessment => entry.State == EntityState.Added || ChangedOrDeleted(OvtaColumnsInTrashLayer),
+            _ => false,
+        };
     }
 
     private void Collect(DbContext? context)

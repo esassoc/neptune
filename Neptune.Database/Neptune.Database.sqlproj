@@ -315,6 +315,7 @@
     <Build Include="dbo\Views\dbo.vGeoServerTrashGeneratingUnit.sql" />
     <Build Include="dbo\Views\dbo.vGeoServerWaterQualityManagementPlan.sql" />
     <Build Include="dbo\Views\dbo.vGeoServerWatershed.sql" />
+    <Build Include="dbo\Views\dbo.vMapLayerParcelWithWaterQualityManagementPlan.sql" />
     <Build Include="dbo\Views\dbo.vModelingResultUnitConversion.sql" />
     <Build Include="dbo\Views\dbo.vMostRecentTreatmentBMPAssessment.sql" />
     <Build Include="dbo\Views\dbo.vNereidBMPColocation.sql" />

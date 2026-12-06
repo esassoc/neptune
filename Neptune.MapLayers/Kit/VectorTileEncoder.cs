@@ -56,6 +56,28 @@ public static class VectorTileEncoder
         return polygon;
     }
 
+    /// <summary>
+    /// The attributes as the tile can hold them. A tile has no decimal type, and the writer leaves a value
+    /// it can't place out of the tile without a word, so a decimal column (a loading rate a map colours
+    /// by) is written as a double. The caller's table is left as it was.
+    /// </summary>
+    private static IAttributesTable? ForTile(IAttributesTable? attributes)
+    {
+        if (attributes == null || !attributes.GetValues().Any(value => value is decimal))
+        {
+            return attributes;
+        }
+
+        var forTile = new AttributesTable();
+        foreach (var name in attributes.GetNames())
+        {
+            var value = attributes[name];
+            forTile.Add(name, value is decimal number ? (double)number : value);
+        }
+
+        return forTile;
+    }
+
     /// <summary>Encodes the features as a tile with one layer. Returns an empty array when nothing falls in the tile.</summary>
     /// <param name="simplifyToleranceInTileUnits">
     /// How far simplification may move an outline, in tile-grid units (there are 8 to a screen pixel).
@@ -106,7 +128,7 @@ public static class VectorTileEncoder
                     }
                 }
 
-                layer.Features.Add(new Feature(geometry, feature.Attributes));
+                layer.Features.Add(new Feature(geometry, ForTile(feature.Attributes)));
                 continue;
             }
 
@@ -133,7 +155,7 @@ public static class VectorTileEncoder
                 geometry = SingleKind(geometry);
             }
 
-            layer.Features.Add(new Feature(geometry, feature.Attributes));
+            layer.Features.Add(new Feature(geometry, ForTile(feature.Attributes)));
         }
 
         if (layer.Features.Count == 0)

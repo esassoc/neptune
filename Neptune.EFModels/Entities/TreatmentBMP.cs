@@ -179,10 +179,11 @@ namespace Neptune.EFModels.Entities
 
             await dbContext.SaveChangesAsync();
             await dbContext.TreatmentBMPs.Where(x => x.TreatmentBMPID == TreatmentBMPID).ExecuteDeleteAsync();
-            // The delineation and its load generating units went with it, by ExecuteDelete, which bypasses
-            // the change tracker, so the map isn't told by MapLayerChangeInterceptor.
+            // The delineation and its load generating units and trash generating units went with it, by
+            // ExecuteDelete, which bypasses the change tracker, so the map isn't told by MapLayerChangeInterceptor.
             await MapLayerVersionBumps.BumpAsync(dbContext, MapLayerVersionBumps.Delineations);
             await MapLayerVersionBumps.BumpAsync(dbContext, MapLayerVersionBumps.LoadGeneratingUnits);
+            await MapLayerVersionBumps.BumpAsync(dbContext, MapLayerVersionBumps.TrashGeneratingUnits);
         }
 
         public IEnumerable<ProjectHRUCharacteristic> GetHRUCharacteristics(NeptuneDbContext dbContext)

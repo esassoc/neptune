@@ -14,4 +14,7 @@ public enum MapLayerKey
     LoadGeneratingUnits,
     LandUseBlocks,
     OnlandVisualTrashAssessmentAreas,
+    TrashGeneratingUnits,
+    OCTAPrioritizations,
+    ParcelsWithWaterQualityManagementPlans,
 }

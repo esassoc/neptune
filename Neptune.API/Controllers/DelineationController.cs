@@ -31,9 +31,11 @@ namespace Neptune.API.Controllers
     {
         [HttpGet]
         [JurisdictionEditFeature]
-        public ActionResult<List<DelineationDto>> List()
+        public async Task<ActionResult<List<DelineationDto>>> List()
         {
-            var delineationsUpsertDtos = Delineations.ListByPersonIDAsDto(DbContext, CallingUser.PersonID);
+            // Awaited: returned as a task, the response was the task object ({ Result: [...] }) and not the
+            // list, so the planning map, the only reader, never got its delineations.
+            var delineationsUpsertDtos = await Delineations.ListByPersonIDAsDto(DbContext, CallingUser.PersonID);
             return Ok(delineationsUpsertDtos);
         }
 

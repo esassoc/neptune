@@ -53,6 +53,10 @@ namespace Neptune.Jobs.Hangfire
 
                     await dbContext.LandUseBlocks.AddRangeAsync(landUseBlocksToUpload);
                     await dbContext.SaveChangesAsync();
+                    // NPT-1165: the jurisdictions' trash generating units were cut loose from their blocks by
+                    // the bulk updates above, which bypass the change tracker, so they drop off the map until
+                    // the next rebuild. Saving the new blocks has already told the map about the blocks.
+                    await MapLayerVersionBumps.BumpAsync(dbContext, MapLayerVersionBumps.TrashGeneratingUnits);
 
                     var body = "Your Land Use Block Upload has been processed. The updated Land Use Blocks are now in the Orange County Stormwater Tools system. It may take up to 24 hours for updated Trash Results to appear in the system.";
 
