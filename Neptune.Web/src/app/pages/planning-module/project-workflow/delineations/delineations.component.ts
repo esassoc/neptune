@@ -14,6 +14,7 @@ import { DelineationTypeEnum } from "src/app/shared/generated/enum/delineation-t
 import { NeptunePageTypeEnum } from "src/app/shared/generated/enum/neptune-page-type-enum";
 import { TreatmentBMPDisplayDto } from "src/app/shared/generated/model/treatment-bmp-display-dto";
 import { delineationShapes, treatmentBMPPins } from "src/app/pages/planning-module/planning-map/planning-map-shapes";
+import { DelineationsBeforeDrawing } from "src/app/pages/planning-module/project-workflow/delineations/delineations-before-drawing";
 import { FieldDefinitionComponent } from "src/app/shared/components/field-definition/field-definition.component";
 import { AsyncPipe } from "@angular/common";
 import { CustomRichTextComponent } from "src/app/shared/components/custom-rich-text/custom-rich-text.component";
@@ -140,6 +141,7 @@ export class DelineationsComponent implements OnInit {
     public customRichTextTypeID = NeptunePageTypeEnum.HippocampDelineations;
 
     private newDelineationID: number = -1;
+    private readonly beforeDrawing = new DelineationsBeforeDrawing();
     private readonly isLoadingSubmitSubject = new BehaviorSubject<boolean>(false);
     public readonly isLoadingSubmit$ = this.isLoadingSubmitSubject.asObservable();
     // A signal behind a plain property: while it is on, a click on the map places the selected BMP, the
@@ -346,6 +348,8 @@ export class DelineationsComponent implements OnInit {
         if (this.selectedTreatmentBMP?.TreatmentBMPID !== treatmentBMPID) {
             return;
         }
+        // The drawing tool goes with the "Project Delineations" layer; asking to draw switches the layer back on.
+        this.projectDelineationsOn.set(true);
         this.scrollMapIntoView();
         // The drawing tool learns of the newly selected BMP's shape when the page next draws; it is opened after that.
         afterNextRender(
@@ -366,7 +370,8 @@ export class DelineationsComponent implements OnInit {
 
     /**
      * The drawing tool changed the selected BMP's delineation: a shape drawn or reshaped makes it a
-     * distributed delineation with that shape; a deleted shape leaves the BMP without one.
+     * distributed delineation with that shape; a deleted shape leaves the BMP without one. An edit that
+     * moves nothing never gets here, and one that is undone leaves the delineation as it was.
      */
     public onSelectedGeometryChange(geometry: MapDrawGeometry | null): void {
         const treatmentBMPID = this.selectedTreatmentBMP?.TreatmentBMPID;
@@ -374,6 +379,14 @@ export class DelineationsComponent implements OnInit {
             return;
         }
         let delineationUpsertDto = this.delineations.find((x) => x.TreatmentBMPID == treatmentBMPID);
+        if (geometry && delineationUpsertDto) {
+            // "Undo Changes" gives back the shape the edit began with: the delineation is what it was then, type and all.
+            if (this.beforeDrawing.restore(geometry, delineationUpsertDto)) {
+                this.delineationsChanged();
+                return;
+            }
+            this.beforeDrawing.remember(this.selectedGeometry(), delineationUpsertDto);
+        }
         if (!geometry) {
             if (delineationUpsertDto) {
                 delineationUpsertDto.Geometry = null;

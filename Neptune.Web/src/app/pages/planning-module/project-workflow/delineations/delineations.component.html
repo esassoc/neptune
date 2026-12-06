@@ -17,6 +17,7 @@
                     (geometryChange)="onSelectedGeometryChange($event)"
                     noun="Delineation"
                     [enabled]="canDrawDelineation()"
+                    [visible]="projectDelineationsOn()"
                     [styleLayers]="selectedDelineationStyleLayers"
                     [sortOrder]="75"></map-polygon-editor>
             </neptune-maplibre-map>

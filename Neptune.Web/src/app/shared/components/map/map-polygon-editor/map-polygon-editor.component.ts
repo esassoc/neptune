@@ -42,6 +42,8 @@ export class MapPolygonEditorComponent {
     public readonly noun = input("Shape");
     /** False shows the shape and no buttons. */
     public readonly enabled = input(true);
+    /** False takes the shape and its buttons off the map, as a layer switched off. A shape being edited is left as it stands first. */
+    public readonly visible = input(true);
     /** Whether "Delete" is offered. */
     public readonly canDelete = input(true);
     /** Open a shape the page loads with its corners out, ready to drag, as soon as the map has it. */
@@ -87,7 +89,14 @@ export class MapPolygonEditorComponent {
         // What the user does to the shape goes to the page as it happens.
         effect(() => {
             const drawn = this.draw.geometry();
-            if (this.draw.mode() !== "editing" || !this.draw.isChanged() || !drawn) {
+            if (this.draw.mode() !== "editing" || !drawn) {
+                return;
+            }
+            if (!this.draw.isChanged()) {
+                // Back to the shape it started as (a corner added, then deleted again): the page gets its own shape back.
+                if (this.lastWritten !== JSON.stringify(this.beforeEdit)) {
+                    untracked(() => this.write(this.beforeEdit));
+                }
                 return;
             }
             this.lastWritten = JSON.stringify(drawn);
@@ -114,7 +123,7 @@ export class MapPolygonEditorComponent {
         effect(() => {
             const map = this.map();
             const geometry = this.geometry();
-            if (!map || !geometry || !this.editOnLoad() || !this.enabled() || this.hasOpenedOnLoad) {
+            if (!map || !geometry || !this.editOnLoad() || !this.enabled() || !this.visible() || this.hasOpenedOnLoad) {
                 return;
             }
             this.hasOpenedOnLoad = true;
@@ -122,7 +131,8 @@ export class MapPolygonEditorComponent {
         });
 
         effect(() => {
-            if (!this.enabled() && untracked(() => this.isWorking())) {
+            const isOffered = this.enabled() && this.visible();
+            if (!isOffered && untracked(() => this.isWorking())) {
                 untracked(() => this.finish());
             }
         });
@@ -146,16 +156,26 @@ export class MapPolygonEditorComponent {
         this.error.set(result.ok ? null : `${result.reason ?? "This shape can't be edited here."} Delete it and draw it again to change it.`);
     }
 
-    /** Leave the shape as it now stands. A new shape with too few corners to be one is dropped. */
+    /**
+     * Leave the shape as it now stands. A new shape with too few corners to be one is dropped. An edit that
+     * moved nothing leaves the page the shape it gave: read back from the drawing tool the same shape is a
+     * new object, which the page would take for a change.
+     */
     public finish(): void {
+        const isUnchangedEdit = this.mode() === "editing" && !this.draw.isChanged();
         const drawn = this.draw.current();
         this.draw.stop();
-        if (drawn) {
+        if (isUnchangedEdit) {
+            this.write(this.beforeEdit);
+        } else if (drawn) {
             this.write(drawn);
         }
     }
 
-    /** Put back the shape as it was before this edit, or no shape if it was being drawn new. */
+    /**
+     * Put back the shape as it was before this edit, or no shape if it was being drawn new. The page is
+     * handed the very object it gave, so it can tell "back as it was" from a new shape.
+     */
     public cancel(): void {
         this.draw.stop();
         this.write(this.beforeEdit);

@@ -4,10 +4,11 @@
     [data]="shapeAtRest()"
     [styleLayers]="styleLayers()"
     [sortOrder]="sortOrder()"
-    [interactive]="enabled() && editOnClick()"
+    [visible]="visible()"
+    [interactive]="enabled() && visible() && editOnClick()"
     (featureClick)="startEdit()"></map-geojson-layer>
 
-@if (enabled()) {
+@if (enabled() && visible()) {
     <div class="polygon-editor" role="group" [attr.aria-label]="noun() + ' drawing tools'">
         <div class="polygon-editor__buttons">
             @switch (mode()) {
