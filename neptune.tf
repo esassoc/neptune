@@ -39,10 +39,6 @@ variable "databaseResourceGroup" {
   type = string
 }
 
-variable "sqlGeoserverUsername" {
-  type = string
-}
-
 variable "datadogApiKey" {
   type = string
   sensitive = true
@@ -62,10 +58,6 @@ variable "domainExternalApi" {
 }
 
 variable "domainWeb" {
-  type = string
-}
-
-variable "domainGeoserver" {
   type = string
 }
 
@@ -220,7 +212,7 @@ output "application_storage_account_key" {
   value = azurerm_storage_account.web.primary_access_key
 }
 
-# the SAS token which is needed for the geoserver file transfer
+# the SAS token which is needed for the nereid file transfer
 data "azurerm_storage_account_sas" "web" {
   connection_string = azurerm_storage_account.web.primary_connection_string
   https_only        = true
@@ -259,12 +251,6 @@ data "azurerm_storage_account_sas" "web" {
 output "storage_account_sas_key" {
   sensitive = true
   value = data.azurerm_storage_account_sas.web.sas
-}
-
-resource "azurerm_storage_share" "web" {
-  name                 = "geoserver"
-  storage_account_name = azurerm_storage_account.web.name
-  quota                = 10 //10gb
 }
 
 #sql
@@ -307,54 +293,6 @@ resource "azurerm_mssql_database" "database" {
 output "database_id" {
   value = azurerm_mssql_database.database.id
 }
-
-### BEGIN Geoserver Sql user/login ###
-resource "random_password" "geoserverAdminPassword" {
-  length           = 16
-  special          = true
-  override_special = "!+-"
-  min_lower        = 3
-  min_upper        = 3
-  min_special      = 3
-  min_numeric      = 3
-  keepers = {
-    amd_id  = var.amd_id
-    rotated = "2026-11-28" # rotate the GeoServer passwords with the 3.0.2 upgrade
-  }
-}
-
-output "geoserver_admin_password" {
-  sensitive = true
-  value = random_password.geoserverAdminPassword.result
-  depends_on = [
-    random_password.geoserverAdminPassword
-  ]
-}
-
-
-resource "random_password" "sqlGeoserverPassword" {
-  length           = 16
-  special          = true
-  override_special = "!+-"
-  min_lower        = 3
-  min_upper        = 3
-  min_special      = 3
-  min_numeric      = 3
-  keepers = {
-    amd_id  = var.amd_id
-    rotated = "2026-11-28" # rotate the GeoServer passwords with the 3.0.2 upgrade
-  }
-}
-
-output "sql_geoserver_password" {
-  sensitive = true
-  value = random_password.sqlGeoserverPassword.result
-  depends_on = [
-    random_password.sqlGeoserverPassword
-  ]
-}
-
-### END Geoserver Sql user/login ###
 
 ### BEGIN Hangfire password ###
 resource "random_password" "hangfirePassword" {
@@ -406,50 +344,6 @@ resource "azurerm_key_vault" "web" {
   sku_name = "standard"
 }
 
-resource "azurerm_key_vault_secret" "sqlGeoserverUsername" {
-  name                         = "sqlGeoserverUsername"
-  value                        = var.sqlGeoserverUsername
-  key_vault_id                 = azurerm_key_vault.web.id
-
-  tags                         = local.tags
-  depends_on = [
-    time_sleep.kv_rbac_propagation
-  ]
-}
-
-resource "azurerm_key_vault_secret" "sqlGeoserverPassword" {
-  name                         = "sqlGeoserverPassword"
-  value                        = random_password.sqlGeoserverPassword.result
-  key_vault_id                 = azurerm_key_vault.web.id
-
-  tags                         = local.tags
-  depends_on = [
-    time_sleep.kv_rbac_propagation
-  ]
-}
-
-resource "azurerm_key_vault_secret" "sqlGeoserverConnectionString" {
-  name                         = "sqlGeoserverConnectionString"
-  value                        = "Data Source=tcp:${data.azurerm_mssql_server.spoke.fully_qualified_domain_name},1433;Initial Catalog=${var.databaseName};Persist Security Info=True;User ID=${var.sqlGeoserverUsername};Password=${random_password.sqlGeoserverPassword.result}"
-  key_vault_id                 = azurerm_key_vault.web.id
-
-  tags                         = local.tags
-  depends_on = [
-    time_sleep.kv_rbac_propagation
-  ]
-}
-
-resource "azurerm_key_vault_secret" "geoserverAdminPassword" {
-  name                         = "geoserverAdminPassword"
-  value                        = random_password.geoserverAdminPassword.result
-  key_vault_id                 = azurerm_key_vault.web.id
-
-  tags                         = local.tags
-  depends_on = [
-    time_sleep.kv_rbac_propagation
-  ]
-}
-
 resource "azurerm_key_vault_secret" "hangfirePassword" {
   # NPT-1112: this secret doubles as the runtime HangfirePassword config value —
   # KV secret names and .NET config keys are both case-insensitive, so do NOT
@@ -477,8 +371,7 @@ resource "azurerm_key_vault_secret" "hangfirePassword" {
 # Mirrors wave-runup WAVE-30.
 #
 # OverlayAPI is federated to the same identity (see workload_identity_subjects).
-# GeoServer stays on SQL auth and keeps reading its password-based secrets
-# (sqlGeoserver*/geoserver*) above. GDALAPI has no database access.
+# GDALAPI has no database access.
 
 # The pipeline SP writes/seeds secrets via RBAC once the vault flips.
 resource "azurerm_role_assignment" "pipeline_kv_secrets_officer" {
@@ -533,8 +426,7 @@ locals {
   # so the fullnames are neptune-api etc. — renaming a subchart's Chart.yaml
   # name would change its ServiceAccount name and break federation. These three
   # .NET pods read the DB/secrets from Azure. GDALAPI is excluded (no DB — blob
-  # only); GeoServer stays on SQL auth (Java/kartoza image, no DefaultAzureCredential);
-  # web is static.
+  # only); web is static.
   workload_identity_subjects = [
     "neptune-api",
     "neptune-externalapi",
@@ -868,15 +760,18 @@ resource "datadog_synthetics_test" "web_test" {
   status = "live"
 }
 
-resource "datadog_synthetics_test" "geoserver_test" {
+# The maps are drawn from layers the API serves. This fetches one vector tile: the
+# Jurisdictions tile at zoom 8 that covers Orange County, which always holds the
+# county's jurisdictions (an empty tile would answer 204, not 200). The URL names no
+# data version, so it is always answered from the layer as it now stands. It goes
+# through routing, the map-layer database identity and the tile encoder.
+# Neptune.Tests MapLayerHttpTests.TheMonitoredTile_HasData covers the same address.
+resource "datadog_synthetics_test" "map_layer_tile_test" {
   type    = "api"
   subtype = "http"
   request_definition {
     method = "GET"
-    url    = "https://${var.domainGeoserver}/geoserver/OCStormwater/ows?service=WMS&request=GetCapabilities"
-  }
-  request_headers = {
-    Content-Type   = "application/json"
+    url    = "https://${var.domainApi}/map-layers/Jurisdictions/tiles/8/44/102.pbf"
   }
   assertion {
     type     = "statusCode"
@@ -896,8 +791,8 @@ resource "datadog_synthetics_test" "geoserver_test" {
       renotify_interval = 120
     }
   }
-  name    = "${var.environment} - https://${var.domainWeb} Geoserver test"
-  message = "Notify @rlee@esassoc.com @sgordon@esassoc.com  @team-${var.team}${var.environment == "qa" ? "-qa" : ""}"
+  name    = "${var.environment} - https://${var.domainApi} map layer tile test"
+  message = "Notify @rlee@esassoc.com @sgordon@esassoc.com @team-${var.team}${var.environment == "qa" ? "-qa" : ""}"
   tags    = ["env:${var.environment}", "managed:terraformed", "team:${var.team}"]
   status = "live"
 }

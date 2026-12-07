@@ -21,13 +21,11 @@ variables:
   databaseName: 'NeptuneDB'
   databaseEdition: 'Standard'
   databaseTier: 'ElasticPool'
-  sqlGeoserverUsername: 'NeptuneGeo'
 
   # define these in the pipelines:
   # domainApi: 'api-neptune.esa-$(Environment).sitkatech.com'
   # domainExternalApi: 'externalapi-neptune.esa-$(Environment).sitkatech.com'
   # domainWeb: 'neptune-web.esa-$(Environment).sitkatech.com'
-  # domainGeoserver: 'geoserver-neptune.esa-$(Environment).sitkatech.com'
 
   nereidTag: 'v0.11.0'
   nereidDataTag: '2023.11.08'
@@ -305,13 +303,11 @@ stages:
           -var "domainExternalApi=$(domainExternalApi)"
           -var "domainWeb=$(domainWeb)"
           -var "environment=$(Environment)"
-          -var "domainGeoserver=$(domainGeoserver)"
           -var "databaseName=$(databaseName)"
           -var "databaseEdition=$(databaseEdition)"
           -var "databaseTier=$(databaseTier)"
           -var "azureClusterResourceGroup=$(kv-azureClusterResourceGroup)"
           -var "databaseResourceGroup=$(kv-databaseResourceGroup)"
-          -var "sqlGeoserverUsername=$(sqlGeoserverUsername)"
           -var "team=$(team)"
           -var "projectNumber=$(projectNumber)"
           -var "elasticPoolName=$(kv-elasticPoolName)"
@@ -331,12 +327,6 @@ stages:
       inputs:
         artifactName: ChartArtifacts
         pathtoPublish: $(Build.ArtifactStagingDirectory)
-      condition: and(succeeded(), eq(variables['deploy'], 'true'))
-
-    - task: PublishBuildArtifacts@1
-      inputs:
-        artifactName: GeoServerArtifacts
-        pathtoPublish: 'Neptune.GeoServer/data_dir'
       condition: and(succeeded(), eq(variables['deploy'], 'true'))
 
 - stage: DeployTerraform
@@ -382,8 +372,6 @@ stages:
             - bash: |
                 echo "##vso[task.setvariable variable=STORAGE_ACCOUNT_SAS_KEY;isOutput=true;issecret=true]$(TF_OUT_STORAGE_ACCOUNT_SAS_KEY)"
                 echo "##vso[task.setvariable variable=APPLICATION_STORAGE_ACCOUNT_KEY;isOutput=true;issecret=true]$(TF_OUT_APPLICATION_STORAGE_ACCOUNT_KEY)"
-                echo "##vso[task.setvariable variable=SQL_GEOSERVER_PASSWORD;isOutput=true;issecret=true]$(TF_OUT_SQL_GEOSERVER_PASSWORD)"
-                echo "##vso[task.setvariable variable=GEOSERVER_ADMIN_PASSWORD;isOutput=true;issecret=true]$(TF_OUT_GEOSERVER_ADMIN_PASSWORD)"
                 echo "##vso[task.setvariable variable=HANGFIRE_PASSWORD;isOutput=true;issecret=true]$(TF_OUT_HANGFIRE_PASSWORD)"
                 echo "##vso[task.setvariable variable=DATABASE_ID;isOutput=true;issecret=true]$(TF_OUT_DATABASE_ID)"
                 # NPT-1112: workload-identity ids are identifiers, not secrets — the
@@ -428,8 +416,7 @@ stages:
   - deployment: Database
     pool:
       vmImage: 'windows-latest'
-    variables: 
-      SQL_GEOSERVER_PASSWORD: $[ stageDependencies.DeployTerraform.Terraform.outputs['Terraform.Bash.SQL_GEOSERVER_PASSWORD'] ]
+    variables:
       DATABASE_ID: $[ stageDependencies.DeployTerraform.Terraform.outputs['Terraform.Bash.DATABASE_ID'] ]
     # creates an environment if it doesn't exist
     environment: $(Environment)
@@ -473,17 +460,9 @@ stages:
               projectResourceGroupName: '$(resourceGroupName)'
               databaseID: '$(DATABASE_ID)'
 
-
-          - template: azure-pipelines/templates/database/db-user.yml@BuildTemplates 
-            parameters:
-              subscription: '$(azureSubscription)'
-              serverName: '$(kv-dbServerName).database.windows.net'
-              databaseName: '$(databaseName)'
-              sqlAdministratorUsername: '$(kv-sqlAdministratorUsername)'
-              sqlAdministratorPassword: '$(kv-sqlAdministratorPassword)'
-              desiredSqlUsername: '$(sqlGeoserverUsername)'
-              desiredSqlPassword: '$(SQL_GEOSERVER_PASSWORD)'
-              roles: 'db_datareader'
+          # NPT-1165: no password-based database user is created any more. The map
+          # layers are read by the API as the map-layer identity below, and release
+          # script 046 drops the user GeoServer connected as.
 
           # NPT-1112: Entra-based DB user for the api/externalapi workload
           # identity (CREATE USER ... FROM EXTERNAL PROVIDER), granted after
@@ -626,39 +605,6 @@ stages:
                     Invoke-Sqlcmd -ServerInstance $server -Database $db -AccessToken $token -Query $sql -ConnectionTimeout 60 -ErrorAction Stop
                 }
 
-- stage: DeployGeoServer
-  displayName: Deploy GeoServer
-  dependsOn: DeployTerraform
-  condition: |
-    and
-    (
-      in(dependencies.DeployTerraform.result, 'Succeeded', 'SucceededWithIssues'),
-      eq(variables['deploy'], 'true')
-    )
-  jobs:  
-  - deployment: GeoServer
-    pool:
-      vmImage: 'windows-latest'
-    variables: 
-      STORAGE_ACCOUNT_SAS_KEY: $[ stageDependencies.DeployTerraform.Terraform.outputs['Terraform.Bash.STORAGE_ACCOUNT_SAS_KEY'] ]
-    # creates an environment if it doesn't exist
-    environment: $(Environment)
-    strategy:
-      # default deployment strategy, more coming...
-      runOnce:
-        deploy:
-          steps:        
-          - download: current
-            artifact: GeoServerArtifacts
-
-          - task: AzureCLI@2
-            inputs:
-              azureSubscription: '$(azureSubscription)'
-              scriptType: 'ps'
-              scriptLocation: 'inlineScript'
-              inlineScript: |
-                azcopy copy "$(Pipeline.Workspace)\GeoServerArtifacts\*" "https://$(storageAccountName).file.core.windows.net/geoserver/data_dir/$(STORAGE_ACCOUNT_SAS_KEY)" --from-to=LocalFile --recursive
-
 - stage: DeployNereid
   displayName: Deploy Nereid
   dependsOn: DeployTerraform
@@ -692,14 +638,12 @@ stages:
 
 - stage: DeployHelm
   displayName: Deploy Helm
-  dependsOn: 
-  - DeployGeoServer
+  dependsOn:
   - DeployDB
   - DeployTerraform
   condition: |
     and
     (
-      in(dependencies.DeployGeoServer.result, 'Succeeded', 'SucceededWithIssues'),
       in(dependencies.DeployDB.result, 'Succeeded', 'SucceededWithIssues'),
       in(dependencies.DeployTerraform.result, 'Succeeded', 'SucceededWithIssues'),
       eq(variables['deploy'], 'true')
@@ -710,8 +654,6 @@ stages:
       vmImage: 'ubuntu-latest'
     variables: 
       APPLICATION_STORAGE_ACCOUNT_KEY: $[ stageDependencies.DeployTerraform.Terraform.outputs['Terraform.Bash.APPLICATION_STORAGE_ACCOUNT_KEY'] ]
-      SQL_GEOSERVER_PASSWORD: $[ stageDependencies.DeployTerraform.Terraform.outputs['Terraform.Bash.SQL_GEOSERVER_PASSWORD'] ]
-      GEOSERVER_ADMIN_PASSWORD: $[ stageDependencies.DeployTerraform.Terraform.outputs['Terraform.Bash.GEOSERVER_ADMIN_PASSWORD'] ]
       # NPT-1112: workload-identity ids (non-secret) for the api/externalapi
       # ServiceAccount annotations. HangfirePassword is no longer passed via
       # helm — the API reads it from Key Vault (hangfirePassword secret).
@@ -846,18 +788,14 @@ stages:
                 global.domains.api="$(domainApi)"
                 global.domains.externalApi="$(domainExternalApi)"
                 global.domains.web="$(domainWeb)"
-                global.domains.geoserver="$(domainGeoserver)"
                 global.env.name="$(Environment)"
                 global.env.keyVaultName="$(keyVaultName)"
                 global.workloadIdentity.clientId="$(WORKLOAD_IDENTITY_CLIENT_ID)"
                 global.workloadIdentity.tenantId="$(WORKLOAD_IDENTITY_TENANT_ID)"
-                global.secrets.geoserverSqlServerPassword="$(SQL_GEOSERVER_PASSWORD)"
-                global.secrets.geoserverAdminPassword="$(GEOSERVER_ADMIN_PASSWORD)"
                 global.secrets.applicationStorageAccountName="$(storageAccountName)"
                 global.secrets.applicationStorageAccountKey="$(APPLICATION_STORAGE_ACCOUNT_KEY)"
                 global.env.dbServer=$(kv-dbServerName).database.windows.net
                 global.env.databaseName=$(databaseName)
-                global.env.sqlGeoserverUsername=$(sqlGeoserverUsername)
                 global.secrets.recaptchaV3SiteKey="$(recaptchaV3SiteKey)"
                 global.secrets.recaptchaV3SecretKey="$(recaptchaV3SecretKey)"
                 api.image.tag="$(Build.BuildNumber)-$(environment)"
@@ -866,11 +804,9 @@ stages:
                 externalapi.image.repository="$(kv-containerRegistry)/neptune/externalapi"
                 web.image.tag="$(Build.BuildNumber)-$(environment)"
                 web.image.repository="$(kv-containerRegistry)/neptune/web"
-                geoserver.image.repository="$(kv-containerRegistry)/kartoza/geoserver"
                 web.ingress.enabled=$(helmIngressEnabled)
                 api.ingress.enabled=$(helmIngressEnabled)
                 externalapi.ingress.enabled=$(helmIngressEnabled)
-                geoserver.ingress.enabled=$(helmIngressEnabled)
                 gdalapi.image.tag="$(Build.BuildNumber)-$(environment)"
                 gdalapi.image.repository="$(kv-containerRegistry)/neptune/gdalapi"
                 overlayapi.image.tag="$(Build.BuildNumber)-$(environment)"
