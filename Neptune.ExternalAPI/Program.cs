@@ -221,10 +221,13 @@ app.UseCors(policy =>
     policy.AllowAnyMethod();
     policy.WithExposedHeaders("WWW-Authenticate");
 });
+// After routing, so the limiter sees which endpoint a request is for: only the OGC endpoints carry a policy.
+// Before authentication, so a request over the limit is turned away before anything is read for it: the
+// API key handler looks a key up in the database for every request that carries one, whatever the endpoint.
+// The limit goes by the caller's address alone, so it needs nothing authentication would add.
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
-// After routing, so the limiter sees which endpoint a request is for: only the OGC endpoints carry a policy.
-app.UseRateLimiter();
 app.UseMiddleware<AccessDeniedMiddleware>();
 app.UseMiddleware<WebServiceAccessLogMiddleware>();
 app.UseMiddleware<LogHelper>();

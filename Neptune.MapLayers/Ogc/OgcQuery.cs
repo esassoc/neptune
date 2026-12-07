@@ -113,8 +113,8 @@ public static class OgcQuery
 
     /// <summary>
     /// <c>datetime</c>: an instant, or an interval written start/end where either end may be open
-    /// (".." or nothing). The layers carry no dates, so a well-formed value selects every feature; a
-    /// malformed one is still an error.
+    /// (".." or nothing) and a closed one does not end before it starts. The layers carry no dates, so a
+    /// well-formed value selects every feature; a malformed one is still an error.
     /// </summary>
     public static bool IsValidDatetime(string? datetime)
     {
@@ -127,7 +127,7 @@ public static class OgcQuery
         switch (ends.Length)
         {
             case 1:
-                return IsInstant(ends[0]);
+                return TryParseInstant(ends[0], out _);
             case 2:
                 var startOpen = ends[0] is "" or "..";
                 var endOpen = ends[1] is "" or "..";
@@ -136,17 +136,43 @@ public static class OgcQuery
                     return false;
                 }
 
-                return (startOpen || IsInstant(ends[0])) && (endOpen || IsInstant(ends[1]));
+                var start = default(DateTimeOffset);
+                var end = default(DateTimeOffset);
+                if ((!startOpen && !TryParseInstant(ends[0], out start)) || (!endOpen && !TryParseInstant(ends[1], out end)))
+                {
+                    return false;
+                }
+
+                return startOpen || endOpen || start <= end;
             default:
                 return false;
         }
     }
 
-    // A date, or a date and time with its offset, as RFC 3339 writes them.
-    private static bool IsInstant(string value) =>
-        Instant.IsMatch(value) && DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out _);
+    // A date and time with its offset, as RFC 3339 writes a date-time, which is what the standard defines
+    // the parameter with. A date on its own is not one.
+    private static bool TryParseInstant(string value, out DateTimeOffset instant)
+    {
+        instant = default;
+        var match = Instant.Match(value);
+        if (!match.Success)
+        {
+            return false;
+        }
 
-    private static readonly Regex Instant = new(@"^\d{4}-\d{2}-\d{2}([Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2}))?$", RegexOptions.Compiled);
+        // RFC 3339 allows any number of digits in a fraction of a second; .NET reads seven.
+        var fraction = match.Groups["fraction"].Value;
+        if (fraction.Length > 8)
+        {
+            fraction = fraction[..8];
+        }
+
+        var normalized = $"{match.Groups["date"].Value}T{match.Groups["time"].Value}{fraction}{match.Groups["offset"].Value.ToUpperInvariant()}";
+        return DateTimeOffset.TryParse(normalized, CultureInfo.InvariantCulture, DateTimeStyles.None, out instant);
+    }
+
+    private static readonly Regex Instant = new(
+        @"^(?<date>\d{4}-\d{2}-\d{2})[Tt](?<time>\d{2}:\d{2}:\d{2})(?<fraction>\.\d+)?(?<offset>[Zz]|[+-]\d{2}:\d{2})$", RegexOptions.Compiled);
 
     // A box with no width or no height (a point or a line) is given a sliver of each: the database
     // can't test what meets a polygon that encloses nothing.

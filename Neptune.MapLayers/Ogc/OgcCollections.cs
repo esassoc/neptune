@@ -56,44 +56,113 @@ public sealed class OgcCollections(MapLayerRegistry registry)
 /// <summary>
 /// The box around each published layer, worked out once for each version of the layer's data. A layer
 /// whose box can't be read (the database is away, the statement runs out of time) is served without one,
-/// and asked about again after a minute.
+/// and asked about again after a minute. Reading a box takes in the whole layer, so one request reads it
+/// for each layer at a time and the requests that arrive meanwhile wait for that answer.
 /// </summary>
-public sealed class OgcCollectionExtents(MapLayerReader reader, MapLayerVersions versions, TimeProvider timeProvider, ILogger<OgcCollectionExtents> logger)
+public sealed class OgcCollectionExtents
 {
     private static readonly TimeSpan RetryAfterFailure = TimeSpan.FromMinutes(1);
 
     private sealed record Entry(long? Version, Envelope? Box, DateTimeOffset RetryAt);
 
+    private readonly Func<MapLayer, CancellationToken, Task<Envelope?>> _readExtent;
+    private readonly Func<MapLayerKey, CancellationToken, Task<long>> _readVersion;
+    private readonly TimeProvider _timeProvider;
+    private readonly ILogger<OgcCollectionExtents> _logger;
+
     private readonly ConcurrentDictionary<MapLayerKey, Entry> _entries = new();
+    private readonly ConcurrentDictionary<MapLayerKey, SemaphoreSlim> _reads = new();
+
+    public OgcCollectionExtents(MapLayerReader reader, MapLayerVersions versions, TimeProvider timeProvider, ILogger<OgcCollectionExtents> logger)
+        : this(reader.ReadExtentAsync, async (key, cancellationToken) => (await versions.GetAsync(key, cancellationToken)).Version, timeProvider, logger)
+    {
+    }
+
+    /// <summary>For a caller that reads a layer's box and version some other way; a test counts the reads with it.</summary>
+    public OgcCollectionExtents(Func<MapLayer, CancellationToken, Task<Envelope?>> readExtent, Func<MapLayerKey, CancellationToken, Task<long>> readVersion,
+        TimeProvider timeProvider, ILogger<OgcCollectionExtents> logger)
+    {
+        _readExtent = readExtent;
+        _readVersion = readVersion;
+        _timeProvider = timeProvider;
+        _logger = logger;
+    }
 
     public async Task<Envelope?> GetAsync(MapLayer layer, CancellationToken cancellationToken)
     {
-        var now = timeProvider.GetUtcNow();
-        _entries.TryGetValue(layer.Key, out var entry);
-
         // A failed read is not tried again straight away: every request for the collection would wait on it.
-        if (entry is { Version: null } && now < entry.RetryAt)
+        if (IsWaitingToRetry(layer.Key))
         {
             return null;
         }
 
+        long version;
         try
         {
-            var version = (await versions.GetAsync(layer.Key, cancellationToken)).Version;
-            if (entry?.Version == version)
-            {
-                return entry.Box;
-            }
-
-            var box = await reader.ReadExtentAsync(layer, cancellationToken);
-            _entries[layer.Key] = new Entry(version, box, now);
-            return box;
+            version = await _readVersion(layer.Key, cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            logger.LogWarning(exception, "Map layer {MapLayerKey}: could not read the layer's extent; its collection is served without one.", layer.Key);
-            _entries[layer.Key] = new Entry(null, null, now + RetryAfterFailure);
-            return null;
+            return Failed(layer, exception);
         }
+
+        if (TryGetBox(layer.Key, version, out var box))
+        {
+            return box;
+        }
+
+        var read = _reads.GetOrAdd(layer.Key, _ => new SemaphoreSlim(1, 1));
+        await read.WaitAsync(cancellationToken);
+        try
+        {
+            // While this request waited, another may have read the box, or failed to.
+            if (TryGetBox(layer.Key, version, out box))
+            {
+                return box;
+            }
+
+            if (IsWaitingToRetry(layer.Key))
+            {
+                return null;
+            }
+
+            try
+            {
+                box = await _readExtent(layer, cancellationToken);
+                _entries[layer.Key] = new Entry(version, box, default);
+                return box;
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                return Failed(layer, exception);
+            }
+        }
+        finally
+        {
+            read.Release();
+        }
+    }
+
+    // Versions only go up, so a box read for a later version than this request saw is the newer answer.
+    private bool TryGetBox(MapLayerKey key, long version, out Envelope? box)
+    {
+        if (_entries.TryGetValue(key, out var entry) && entry.Version >= version)
+        {
+            box = entry.Box;
+            return true;
+        }
+
+        box = null;
+        return false;
+    }
+
+    private bool IsWaitingToRetry(MapLayerKey key) =>
+        _entries.TryGetValue(key, out var entry) && entry.Version == null && _timeProvider.GetUtcNow() < entry.RetryAt;
+
+    private Envelope? Failed(MapLayer layer, Exception exception)
+    {
+        _logger.LogWarning(exception, "Map layer {MapLayerKey}: could not read the layer's extent; its collection is served without one.", layer.Key);
+        _entries[layer.Key] = new Entry(null, null, _timeProvider.GetUtcNow() + RetryAfterFailure);
+        return null;
     }
 }

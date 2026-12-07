@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Neptune.MapLayers.Kit;
 using NetTopologySuite.Features;
@@ -58,7 +59,12 @@ public static class OgcFeaturesEndpoints
 
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<OgcCollections>();
-        services.AddSingleton<OgcCollectionExtents>();
+        // Named constructor: the class has a second one, for a caller that reads boxes and versions its own way.
+        services.AddSingleton(provider => new OgcCollectionExtents(
+            provider.GetRequiredService<MapLayerReader>(),
+            provider.GetRequiredService<MapLayerVersions>(),
+            provider.GetRequiredService<TimeProvider>(),
+            provider.GetRequiredService<ILogger<OgcCollectionExtents>>()));
         return services;
     }
 

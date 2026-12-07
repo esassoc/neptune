@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
@@ -87,9 +88,10 @@ public class MapLayerOgcFeaturesTests
         var app = builder.Build();
         app.UseRouting();
         app.UseCors();
+        // The order the external API uses: the limit comes before authentication.
+        app.UseRateLimiter();
         app.UseAuthentication();
         app.UseAuthorization();
-        app.UseRateLimiter();
         app.MapOgcFeatures().RequireRateLimiting(OgcFeaturesEndpoints.RateLimitPolicy);
         endpoints?.Invoke(app);
         await app.StartAsync();
@@ -431,6 +433,11 @@ public class MapLayerOgcFeaturesTests
     [DataRow("after=abc")]
     [DataRow("datetime=yesterday")]
     [DataRow("datetime=../..")]
+    [DataRow("datetime=2026-01-31")] // a date alone is not an RFC 3339 date-time
+    [DataRow("datetime=2026-01-31/2026-02-28")]
+    [DataRow("datetime=2026-01-31T00:00:00")] // no offset
+    [DataRow("datetime=2030-01-01T00:00:00Z/2020-01-01T00:00:00Z")] // ends before it starts
+    [DataRow("datetime=2026-01-31T01:00:00%2B01:00/2026-01-30T23:59:59Z")] // ends before it starts once the offsets are counted
     [DataRow("f=html")]
     [DataRow("jurisdictionID=3")] // a filter of the map's own endpoints, not of these
     [DataRow("bbox-crs=http://www.opengis.net/def/crs/EPSG/0/3857")]
@@ -444,10 +451,12 @@ public class MapLayerOgcFeaturesTests
 
     [TestMethod]
     [DataRow("datetime=2026-01-31T00:00:00Z")]
-    [DataRow("datetime=2026-01-31")]
+    [DataRow("datetime=2026-01-31t00:00:00.123456789z")]
     [DataRow("datetime=2020-01-01T00:00:00Z/..")]
     [DataRow("datetime=../2030-01-01T00:00:00%2B01:00")]
     [DataRow("datetime=2020-01-01T00:00:00Z/2030-01-01T00:00:00Z")]
+    [DataRow("datetime=2026-01-31T00:00:00Z/2026-01-31T00:00:00Z")]
+    [DataRow("datetime=2026-01-31T01:00:00%2B01:00/2026-01-31T00:00:00Z")] // the same instant, written two ways
     [DataRow("f=json")]
     [DataRow("f=geojson")]
     public async Task Items_AcceptADateTimeAndTheJsonFormat(string query)
@@ -568,6 +577,143 @@ public class MapLayerOgcFeaturesTests
             await host.StopAsync();
             host.Dispose();
         }
+    }
+
+    /// <summary>Counts the keys it is asked to check, as the external API's scheme looks each one up in the database.</summary>
+    private sealed class KeyCountingHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
+        : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+    {
+        public static int KeysChecked;
+
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+        {
+            if (Request.Headers.ContainsKey("x-api-key"))
+            {
+                Interlocked.Increment(ref KeysChecked);
+            }
+
+            return Task.FromResult(AuthenticateResult.NoResult());
+        }
+    }
+
+    [TestMethod]
+    public async Task ARequestOverTheLimit_IsTurnedAwayBeforeItsKeyIsChecked()
+    {
+        // A host's default scheme runs for every request, these endpoints included. A caller who sends a
+        // key with each request must not get a key check out of the requests the limit refuses.
+        KeyCountingHandler.KeysChecked = 0;
+        var host = await StartHostAsync(TestRegistry(), requestsPerMinute: 2,
+            services: services => services.AddAuthentication("ApiKeyScheme").AddScheme<AuthenticationSchemeOptions, KeyCountingHandler>("ApiKeyScheme", _ => { }));
+        try
+        {
+            using var client = host.GetTestClient();
+            var statuses = new List<HttpStatusCode>();
+            for (var i = 0; i < 5; i++)
+            {
+                var request = new HttpRequestMessage(HttpMethod.Get, "ogc/conformance");
+                request.Headers.Add("x-api-key", Guid.NewGuid().ToString());
+                statuses.Add((await client.SendAsync(request)).StatusCode);
+            }
+
+            CollectionAssert.AreEqual(
+                new[] { HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.TooManyRequests, HttpStatusCode.TooManyRequests, HttpStatusCode.TooManyRequests }, statuses);
+            Assert.AreEqual(2, KeyCountingHandler.KeysChecked, "Only the two requests inside the limit should reach the key check.");
+        }
+        finally
+        {
+            await host.StopAsync();
+            host.Dispose();
+        }
+    }
+
+    // ---- a collection's extent ----
+
+    private sealed class ManualTimeProvider : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2026, 1, 31, 0, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private static readonly NetTopologySuite.Geometries.Envelope OrangeCounty = new(-118.1, -117.4, 33.4, 33.95);
+
+    [TestMethod]
+    public async Task Extent_RequestsThatArriveTogether_ReadTheLayerOnce()
+    {
+        var layer = TestRegistry().Get(MapLayerKey.Delineations);
+        var reads = 0;
+        var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var extents = new OgcCollectionExtents(
+            async (_, _) =>
+            {
+                Interlocked.Increment(ref reads);
+                await reading.Task;
+                return OrangeCounty;
+            },
+            (_, _) => Task.FromResult(7L), new ManualTimeProvider(), Microsoft.Extensions.Logging.Abstractions.NullLogger<OgcCollectionExtents>.Instance);
+
+        var requests = Enumerable.Range(0, 20).Select(_ => Task.Run(() => extents.GetAsync(layer, CancellationToken.None))).ToList();
+        await Task.Delay(200);
+        reading.SetResult();
+        var boxes = await Task.WhenAll(requests);
+
+        Assert.AreEqual(1, reads, "The whole-layer read should run once, however many requests were waiting for it.");
+        Assert.IsTrue(boxes.All(x => OrangeCounty.Equals(x)));
+        Assert.AreEqual(OrangeCounty, await extents.GetAsync(layer, CancellationToken.None));
+        Assert.AreEqual(1, reads, "And not again while the layer's data is at the same version.");
+    }
+
+    [TestMethod]
+    public async Task Extent_IsReadAgainWhenTheLayersDataChanges()
+    {
+        var layer = TestRegistry().Get(MapLayerKey.Delineations);
+        var reads = 0;
+        var version = 7L;
+        var extents = new OgcCollectionExtents(
+            (_, _) => Task.FromResult<NetTopologySuite.Geometries.Envelope?>(new NetTopologySuite.Geometries.Envelope(0, Interlocked.Increment(ref reads), 0, 1)),
+            (_, _) => Task.FromResult(version), new ManualTimeProvider(), Microsoft.Extensions.Logging.Abstractions.NullLogger<OgcCollectionExtents>.Instance);
+
+        Assert.AreEqual(1, (await extents.GetAsync(layer, CancellationToken.None))!.MaxX);
+        Assert.AreEqual(1, (await extents.GetAsync(layer, CancellationToken.None))!.MaxX);
+
+        version = 8;
+        Assert.AreEqual(2, (await extents.GetAsync(layer, CancellationToken.None))!.MaxX, "A new version of the data has a box of its own.");
+        Assert.AreEqual(2, reads);
+    }
+
+    [TestMethod]
+    public async Task Extent_AFailedRead_IsNotRepeatedByTheRequestsWaitingOnIt_AndIsTriedAgainAfterAMinute()
+    {
+        var layer = TestRegistry().Get(MapLayerKey.Delineations);
+        var reads = 0;
+        var fail = true;
+        var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var time = new ManualTimeProvider();
+        var extents = new OgcCollectionExtents(
+            async (_, _) =>
+            {
+                Interlocked.Increment(ref reads);
+                await reading.Task;
+                return fail ? throw new TimeoutException("The statement ran out of time.") : OrangeCounty;
+            },
+            (_, _) => Task.FromResult(7L), time, Microsoft.Extensions.Logging.Abstractions.NullLogger<OgcCollectionExtents>.Instance);
+
+        var requests = Enumerable.Range(0, 20).Select(_ => Task.Run(() => extents.GetAsync(layer, CancellationToken.None))).ToList();
+        await Task.Delay(200);
+        reading.SetResult();
+        var boxes = await Task.WhenAll(requests);
+
+        Assert.AreEqual(1, reads, "The requests that waited on the failed read should not each try it again.");
+        Assert.IsTrue(boxes.All(x => x == null), "The collection is served without a box.");
+
+        fail = false;
+        time.Now += TimeSpan.FromSeconds(59);
+        Assert.IsNull(await extents.GetAsync(layer, CancellationToken.None));
+        Assert.AreEqual(1, reads, "Not tried again inside the minute.");
+
+        time.Now += TimeSpan.FromSeconds(2);
+        Assert.AreEqual(OrangeCounty, await extents.GetAsync(layer, CancellationToken.None));
+        Assert.AreEqual(2, reads);
     }
 
     [TestMethod]
