@@ -34,15 +34,23 @@ export class LoadGeneratingUnitsComponent {
 
     // The map is drawn with MapLibre from layers the API serves (NPT-1165).
     public readonly selectedStyleLayers = highlightStyleLayers();
-    /** This is a modeling page: the delineations it offers are the ones the model analyzes, verified and provisional alike. */
+    /** This is a modeling page: the delineations it offers are the ones the model analyzes, verified and provisional each as a layer of its own. */
     public readonly modeledDelineationsFilter = MODELED_DELINEATIONS_FILTER;
     /** The units are on when the page opens; the reference layers are there to switch on. */
-    public readonly mapLayersOn = signal({ loadGeneratingUnits: true, regionalSubbasins: false, jurisdictions: false, wqmps: false, delineations: false });
+    public readonly mapLayersOn = signal({
+        loadGeneratingUnits: true,
+        regionalSubbasins: false,
+        jurisdictions: false,
+        wqmps: false,
+        verifiedDelineations: false,
+        provisionalDelineations: false,
+    });
     private readonly loadGeneratingUnitsLayer = viewChild<MapLayerComponent>("loadGeneratingUnitsLayer");
     private readonly regionalSubbasinsLayer = viewChild<MapLayerComponent>("regionalSubbasinsLayer");
     private readonly jurisdictionsLayer = viewChild<MapLayerComponent>("jurisdictionsLayer");
     private readonly wqmpsLayer = viewChild<MapLayerComponent>("wqmpsLayer");
-    private readonly delineationsLayer = viewChild<MapLayerComponent>("delineationsLayer");
+    private readonly verifiedDelineationsLayer = viewChild<MapLayerComponent>("verifiedDelineationsLayer");
+    private readonly provisionalDelineationsLayer = viewChild<MapLayerComponent>("provisionalDelineationsLayer");
     public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => {
         const on = this.mapLayersOn();
         return [
@@ -50,7 +58,20 @@ export class LoadGeneratingUnitsComponent {
             panelItemForMapLayer("regionalSubbasins", MapLayerKey.RegionalSubbasins, "regionalSubbasin", on.regionalSubbasins, this.regionalSubbasinsLayer()),
             panelItemForMapLayer("jurisdictions", MapLayerKey.Jurisdictions, "jurisdictionOrange", on.jurisdictions, this.jurisdictionsLayer()),
             panelItemForMapLayer("wqmps", MapLayerKey.WaterQualityManagementPlans, "wqmp", on.wqmps, this.wqmpsLayer()),
-            panelItemForMapLayer("delineations", MapLayerKey.Delineations, "delineation", on.delineations, this.delineationsLayer()),
+            {
+                ...panelItemForMapLayer("verifiedDelineations", MapLayerKey.Delineations, "delineationVerified", on.verifiedDelineations, this.verifiedDelineationsLayer()),
+                title: "Delineations (Verified)",
+            },
+            {
+                ...panelItemForMapLayer(
+                    "provisionalDelineations",
+                    MapLayerKey.Delineations,
+                    "delineationProvisional",
+                    on.provisionalDelineations,
+                    this.provisionalDelineationsLayer()
+                ),
+                title: "Delineations (Provisional)",
+            },
         ];
     });
 

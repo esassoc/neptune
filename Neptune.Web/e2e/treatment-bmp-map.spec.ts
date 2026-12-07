@@ -121,11 +121,29 @@ test("a pin opens its popup and picks its row; a row moves the map to its pin", 
     await expect(pin(page, BRAVO)).toHaveAttribute("aria-pressed", "true");
 });
 
+test("street labels are fetched only once they are switched on", async ({ page, network }) => {
+    await openTreatmentBMPList(page);
+    const labelRequests = () => network.requests.filter((url) => url.pathname.includes("/Reference/World_Transportation/"));
+    const streetLabels = page.getByRole("button", { name: "Street Labels" });
+
+    await expect(streetLabels).toHaveAttribute("aria-pressed", "false");
+    expect(labelRequests()).toHaveLength(0);
+
+    await streetLabels.click();
+    await expect(streetLabels).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => labelRequests().length).toBeGreaterThan(0);
+
+    // They stay on over another basemap.
+    await page.getByRole("button", { name: "Aerial", exact: true }).click();
+    await expect(streetLabels).toHaveAttribute("aria-pressed", "true");
+});
+
 test("switching a layer on fetches its tiles and draws them", async ({ page, network }) => {
     await openTreatmentBMPList(page);
     const before = await countOrangePixels(page, await settledScreenshot(mapFrame(page)));
 
-    await page.getByRole("button", { name: "Layers" }).click();
+    // The layer list starts open on a screen this wide.
+    await expect(page.getByRole("button", { name: "Layers" })).toHaveAttribute("aria-expanded", "true");
     await page.getByRole("checkbox", { name: "Jurisdictions" }).check();
 
     // The layer's tiles are asked for, at the version the layer list gave.

@@ -23,6 +23,9 @@
                     }
                 }
                 @case ("drawing") {
+                    <button type="button" class="polygon-editor__button" [disabled]="!canUndoCorner()" (click)="undoLastCorner()">
+                        <i class="fa fa-undo" aria-hidden="true"></i> Undo Last Corner
+                    </button>
                     <button type="button" class="polygon-editor__button" (click)="cancel()">Cancel</button>
                 }
                 @case ("editing") {
@@ -33,18 +36,32 @@
                     }
                 }
             }
+            <!-- Offered only when there is something to snap to: another shape the page named, or another part of this one. -->
+            @if (isWorking() && hasSnapTargets()) {
+                <button type="button" class="polygon-editor__button" [attr.aria-pressed]="isSnapping()" (click)="toggleSnapping()">
+                    <i class="fa fa-magnet" aria-hidden="true"></i> Snapping {{ isSnapping() ? "On" : "Off" }}
+                </button>
+            }
         </div>
         <!-- Always in the page, so a screen reader announces the note when it changes. -->
         <div role="status">
             @switch (mode()) {
                 @case ("drawing") {
-                    <span class="polygon-editor__note">Click the map to add corners. Click the first corner again, or press Enter, to finish.</span>
+                    <span class="polygon-editor__note">
+                        Click the map to add corners. Click the first corner again, or press Enter, to finish.
+                        @if (hasSnapTargets() && isSnapping()) {
+                            A corner placed near another shape's corner or edge snaps to it.
+                        }
+                    </span>
                 }
                 @case ("editing") {
                     <span class="polygon-editor__note">
                         Drag a corner to move it, drag a midpoint to add a corner, right-click a corner to delete it.
                         @if (hasSeveralOutlines()) {
                             Click another part of the shape, or a hole in it, to edit that one's corners.
+                        }
+                        @if (hasSnapTargets() && isSnapping()) {
+                            A corner dragged near another corner or edge snaps to it.
                         }
                     </span>
                 }

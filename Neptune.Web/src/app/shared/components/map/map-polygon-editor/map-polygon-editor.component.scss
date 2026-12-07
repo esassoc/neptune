@@ -39,6 +39,13 @@
         background: $primary;
         color: $white;
     }
+
+    &:disabled,
+    &:disabled:hover {
+        background: $white;
+        color: $gray-400;
+        cursor: default;
+    }
 }
 
 .polygon-editor__note {

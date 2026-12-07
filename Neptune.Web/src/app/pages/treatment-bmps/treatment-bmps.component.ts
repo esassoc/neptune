@@ -91,7 +91,7 @@ export class TreatmentBmpsComponent {
     public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => {
         const on = this.mapLayersOn();
         return [
-            { key: "treatmentBMPs", title: "Treatment BMPs", visible: on.treatmentBMPs },
+            { key: "treatmentBMPs", title: "Treatment BMPs", visible: on.treatmentBMPs, pin: "orange" },
             panelItemForMapLayer("regionalSubbasins", MapLayerKey.RegionalSubbasins, "regionalSubbasin", on.regionalSubbasins, this.regionalSubbasinsLayer()),
             { key: "stormwaterNetwork", title: "Stormwater Network", visible: on.stormwaterNetwork, legendImageUrl: OC_STORMWATER_NETWORK_LEGEND_IMAGE },
             panelItemForMapLayer("jurisdictions", MapLayerKey.Jurisdictions, "jurisdictionOrange", on.jurisdictions, this.jurisdictionsLayer()),

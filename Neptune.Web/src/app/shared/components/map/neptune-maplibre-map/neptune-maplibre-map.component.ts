@@ -1,5 +1,15 @@
 import { AfterViewInit, ChangeDetectionStrategy, Component, computed, effect, ElementRef, input, OnDestroy, output, signal, untracked, viewChild } from "@angular/core";
-import { FullscreenControl, LngLatBoundsLike, Map as MapLibreMap, NavigationControl, PaddingOptions, ScaleControl, setWorkerUrl, StyleSpecification } from "maplibre-gl";
+import {
+    FullscreenControl,
+    LngLatBoundsLike,
+    Map as MapLibreMap,
+    MapSourceDataEvent,
+    NavigationControl,
+    PaddingOptions,
+    ScaleControl,
+    setWorkerUrl,
+    StyleSpecification,
+} from "maplibre-gl";
 import { isSameMapBounds, MapBounds } from "src/app/shared/components/map/map-bounds";
 import { MapDrainageAreaTraceComponent } from "src/app/shared/components/map/map-drainage-area-trace/map-drainage-area-trace.component";
 import { mapGlyphsUrl } from "src/app/shared/components/map/map-glyphs";
@@ -12,46 +22,70 @@ import { drawStyleImage, STYLE_IMAGE_PIXEL_RATIO } from "src/app/shared/componen
  */
 export const ORANGE_COUNTY_BOUNDS: MapBounds = [-118.09341430664051, 33.46459577300336, -117.5193786621095, 33.844679670212059];
 
-export type BasemapKey = "aerial" | "street" | "terrain";
+export type BasemapKey = "aerial" | "street" | "terrain" | "hillshade";
 
 interface Basemap {
     key: BasemapKey;
     label: string;
     tiles: string;
+    /** The last zoom the server has real tiles for, when that is short of BASEMAP_MAX_NATIVE_ZOOM. */
+    maxNativeZoom?: number;
 }
-
-/** The Esri raster basemaps the Leaflet maps offer (LeafletHelperService.GetDefaultTileLayers), same URLs. */
-const BASEMAPS: readonly Basemap[] = [
-    { key: "aerial", label: "Aerial", tiles: "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}" },
-    { key: "street", label: "Street", tiles: "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}" },
-    { key: "terrain", label: "Terrain", tiles: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}" },
-];
 
 /** Esri serves these basemaps to zoom 18; past that the map stretches the last level, up to MAX_ZOOM. */
 const BASEMAP_MAX_NATIVE_ZOOM = 18;
 const MAX_ZOOM = 22;
 
+/**
+ * The Esri raster basemaps the Leaflet maps offer (LeafletHelperService.GetDefaultTileLayers), same URLs.
+ * Hillshade is the shaded relief under Esri's topographic map, with no labels. Over Orange County its
+ * server has tiles to zoom 15 and answers closer in with a "no data" picture, so the map stretches level 15.
+ */
+const BASEMAPS: readonly Basemap[] = [
+    { key: "aerial", label: "Aerial", tiles: "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}" },
+    { key: "street", label: "Street", tiles: "https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}" },
+    { key: "terrain", label: "Terrain", tiles: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}" },
+    { key: "hillshade", label: "Hillshade", tiles: "https://wtb.maptiles.arcgis.com/arcgis/rest/services/World_Topo_Base/MapServer/tile/{z}/{y}/{x}", maxNativeZoom: 15 },
+];
+
+/** A layer has to have been loading this long before the map says so: most finish sooner, and a flicker says nothing. */
+const LOADING_NOTE_DELAY_MS = 400;
+
 const basemapLayerID = (key: BasemapKey) => `basemap-${key}`;
 
-function buildBasemapStyle(visibleBasemap: BasemapKey): StyleSpecification {
+/**
+ * Esri's roads and road names on a clear background, laid over the basemap: the "Street Labels" overlay of
+ * the Leaflet maps, same URL. It is for the aerial basemap, which names nothing, and is off until asked for.
+ */
+const STREET_LABELS_ID = "overlay-street-labels";
+const STREET_LABELS_TILES = "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}";
+
+function buildBasemapStyle(visibleBasemap: BasemapKey, streetLabelsOn: boolean): StyleSpecification {
     return {
         version: 8,
         // The fonts a layer's text label can use are the app's own files; see map-glyphs.ts.
         glyphs: mapGlyphsUrl(document.baseURI),
-        sources: Object.fromEntries(
-            BASEMAPS.map((basemap) => [
-                basemapLayerID(basemap.key),
-                { type: "raster", tiles: [basemap.tiles], tileSize: 256, maxzoom: BASEMAP_MAX_NATIVE_ZOOM, attribution: "Tiles &copy; Esri" },
-            ])
-        ),
-        // Every basemap is in the style from the start and switched by visibility, so changing basemap never
-        // disturbs the layers added on top.
-        layers: BASEMAPS.map((basemap) => ({
-            id: basemapLayerID(basemap.key),
-            type: "raster",
-            source: basemapLayerID(basemap.key),
-            layout: { visibility: basemap.key === visibleBasemap ? "visible" : "none" },
-        })),
+        sources: {
+            ...Object.fromEntries(
+                BASEMAPS.map((basemap) => [
+                    basemapLayerID(basemap.key),
+                    { type: "raster", tiles: [basemap.tiles], tileSize: 256, maxzoom: basemap.maxNativeZoom ?? BASEMAP_MAX_NATIVE_ZOOM, attribution: "Tiles &copy; Esri" },
+                ])
+            ),
+            [STREET_LABELS_ID]: { type: "raster", tiles: [STREET_LABELS_TILES], tileSize: 256, maxzoom: BASEMAP_MAX_NATIVE_ZOOM, attribution: "Tiles &copy; Esri" },
+        },
+        // Every basemap, and the street labels over them, is in the style from the start and switched by
+        // visibility, so changing basemap never disturbs the layers added on top. A source nothing shows
+        // fetches no tiles.
+        layers: [
+            ...BASEMAPS.map((basemap) => ({
+                id: basemapLayerID(basemap.key),
+                type: "raster" as const,
+                source: basemapLayerID(basemap.key),
+                layout: { visibility: basemap.key === visibleBasemap ? ("visible" as const) : ("none" as const) },
+            })),
+            { id: STREET_LABELS_ID, type: "raster", source: STREET_LABELS_ID, layout: { visibility: streetLabelsOn ? "visible" : "none" } },
+        ],
     };
 }
 
@@ -122,6 +156,13 @@ export class NeptuneMaplibreMapComponent implements AfterViewInit, OnDestroy {
 
     public readonly basemaps = BASEMAPS;
     public readonly activeBasemap = signal<BasemapKey>("terrain");
+    /** Whether road names are laid over the basemap. The switch for it sits beside the basemap picker. */
+    public readonly streetLabelsOn = signal(false);
+    /**
+     * True while a layer drawn from tiles (a served layer, the stormwater network) has been fetching them
+     * for longer than a moment. The basemap is left out: it loads on every move of the map, in plain sight.
+     */
+    public readonly isLoadingLayers = signal(false);
     public readonly webglAvailable = signal(isWebGLAvailable());
     /** Null until the style has loaded. */
     public readonly map = signal<MapLibreMap | null>(null);
@@ -145,6 +186,9 @@ export class NeptuneMaplibreMapComponent implements AfterViewInit, OnDestroy {
     private isOnOpeningView = true;
     /** Set while this component moves the map itself, which is not someone moving it off the opening view. */
     private isMovingItself = false;
+    /** The tile sources, other than the basemap's, with tiles on their way. */
+    private readonly loadingSourceIDs = new Set<string>();
+    private loadingNoteTimer: ReturnType<typeof setTimeout> | null = null;
 
     constructor() {
         effect(() => {
@@ -202,7 +246,7 @@ export class NeptuneMaplibreMapComponent implements AfterViewInit, OnDestroy {
         try {
             map = new MapLibreMap({
                 container,
-                style: buildBasemapStyle(this.activeBasemap()),
+                style: buildBasemapStyle(this.activeBasemap(), this.streetLabelsOn()),
                 bounds: this.shownBounds as LngLatBoundsLike,
                 fitBoundsOptions: this.boundsFit(),
                 maxZoom: MAX_ZOOM,
@@ -241,6 +285,7 @@ export class NeptuneMaplibreMapComponent implements AfterViewInit, OnDestroy {
         map.on("load", () => {
             this.map.set(map);
             this.applyBasemap();
+            this.applyStreetLabels();
             this.mapReady.emit(map);
         });
 
@@ -248,6 +293,19 @@ export class NeptuneMaplibreMapComponent implements AfterViewInit, OnDestroy {
             if (!this.isMovingItself) {
                 this.isOnOpeningView = false;
             }
+        });
+
+        map.on("sourcedataloading", (event) => this.onSourceLoading(map, event));
+        map.on("sourcedata", (event) => {
+            if (event.isSourceLoaded) {
+                this.setSourceLoading(event.sourceId, false);
+            }
+        });
+        // Nothing left to fetch or draw. A tile that failed, or a source taken off the map while it was
+        // loading, never reports itself loaded; this is what ends the note for those.
+        map.on("idle", () => {
+            this.loadingSourceIDs.clear();
+            this.refreshLoadingNote();
         });
 
         this.resizeObserver = new ResizeObserver(() => {
@@ -273,7 +331,60 @@ export class NeptuneMaplibreMapComponent implements AfterViewInit, OnDestroy {
         }
     }
 
+    private onSourceLoading(map: MapLibreMap, event: MapSourceDataEvent): void {
+        const sourceID = event.sourceId;
+        if (!sourceID || sourceID === STREET_LABELS_ID || BASEMAPS.some((basemap) => basemapLayerID(basemap.key) === sourceID)) {
+            return;
+        }
+        // Shapes a page hands the map as GeoJSON are already in the browser; only tiles are waited for.
+        const type = map.getSource(sourceID)?.type;
+        if (type === "vector" || type === "raster") {
+            this.setSourceLoading(sourceID, true);
+        }
+    }
+
+    private setSourceLoading(sourceID: string, isLoading: boolean): void {
+        if (isLoading) {
+            this.loadingSourceIDs.add(sourceID);
+        } else {
+            this.loadingSourceIDs.delete(sourceID);
+        }
+        this.refreshLoadingNote();
+    }
+
+    /** The note comes up once something has been loading for a moment, and goes as soon as nothing is. */
+    private refreshLoadingNote(): void {
+        if (this.loadingSourceIDs.size === 0) {
+            if (this.loadingNoteTimer != null) {
+                clearTimeout(this.loadingNoteTimer);
+                this.loadingNoteTimer = null;
+            }
+            this.isLoadingLayers.set(false);
+        } else if (this.loadingNoteTimer == null && !this.isLoadingLayers()) {
+            this.loadingNoteTimer = setTimeout(() => {
+                this.loadingNoteTimer = null;
+                this.isLoadingLayers.set(this.loadingSourceIDs.size > 0);
+            }, LOADING_NOTE_DELAY_MS);
+        }
+    }
+
+    public toggleStreetLabels(): void {
+        this.streetLabelsOn.update((on) => !on);
+        // As with the basemap: before the style has loaded, the load handler applies the choice.
+        if (this.map()) {
+            this.applyStreetLabels();
+        }
+    }
+
+    private applyStreetLabels(): void {
+        this.mapInstance?.setLayoutProperty(STREET_LABELS_ID, "visibility", this.streetLabelsOn() ? "visible" : "none");
+    }
+
     public ngOnDestroy(): void {
+        if (this.loadingNoteTimer != null) {
+            clearTimeout(this.loadingNoteTimer);
+            this.loadingNoteTimer = null;
+        }
         this.resizeObserver?.disconnect();
         this.resizeObserver = null;
         this.mapInstance?.remove();

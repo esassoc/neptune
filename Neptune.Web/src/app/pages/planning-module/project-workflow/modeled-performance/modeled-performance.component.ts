@@ -97,7 +97,7 @@ export class ModeledPerformanceComponent implements OnInit {
     public readonly referenceLayersStartOn: readonly MapReferenceLayerKey[] = [];
     private readonly referenceLayers = viewChild(MapReferenceLayersComponent);
     public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => [
-        { key: "projectBMPs", title: "Project BMPs", visible: this.projectBMPsOn(), legend: [] },
+        { key: "projectBMPs", title: "Project BMPs", visible: this.projectBMPsOn(), legend: [], pin: "violet" },
         { key: "projectDelineations", title: "Project Delineations", visible: this.projectDelineationsOn(), legend: [] },
         ...(this.referenceLayers()?.panelItems() ?? []),
     ]);

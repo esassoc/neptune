@@ -120,12 +120,16 @@ export class MapLayerManifestService {
     /**
      * The MapLibre source for a layer: its PMTiles file when one has been built, and otherwise (and for every
      * layer served as tiles) the API's tile endpoint. The map overzooms past the layer's maximum zoom.
+     *
+     * Each feature's id is its id attribute, which is what lets the map keep state against a feature (the
+     * shape under the pointer). A dot standing in for a shape too small to draw has no id attribute, and no id.
      */
     public buildSource(layer: MapLayerManifestItemDto): VectorSourceSpecification {
+        const promoteId = layer.IDAttribute ? { promoteId: layer.IDAttribute } : {};
         if (this.isServedAsPmtiles(layer)) {
-            return { type: "vector", url: this.pmtilesUrl(layer) };
+            return { type: "vector", url: this.pmtilesUrl(layer), ...promoteId };
         }
-        return { type: "vector", tiles: [this.tilesUrl(layer)], minzoom: layer.MinZoom, maxzoom: layer.MaxZoom };
+        return { type: "vector", tiles: [this.tilesUrl(layer)], minzoom: layer.MinZoom, maxzoom: layer.MaxZoom, ...promoteId };
     }
 
     /** Whole features by id (`GET map-layers/{key}/features?ids=`). Features read from tiles are clipped to the tile. */

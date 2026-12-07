@@ -15,7 +15,12 @@
     <neptune-maplibre-map #areaMap height="600px" [bounds]="mapBounds()" [boundsPadding]="50">
         <map-layer-panel mapTopRight [map]="areaMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
         <!-- The Assessment Area, with the buttons to reshape, delete and draw it. -->
-        <map-polygon-editor [map]="areaMap.map()" [(geometry)]="areaGeometry" noun="Assessment Area" [sortOrder]="40"></map-polygon-editor>
+        <map-polygon-editor
+            [map]="areaMap.map()"
+            [(geometry)]="areaGeometry"
+            noun="Assessment Area"
+            [snapTo]="[layersOn.transect ? transectLayer.transect() : null, layersOn.observations ? pins : null]"
+            [sortOrder]="40"></map-polygon-editor>
     </neptune-maplibre-map>
 
     <!-- The layers draw on the map above; none renders anything here. A higher sortOrder is drawn on top. -->
@@ -37,6 +42,7 @@
         [sortOrder]="21"></map-layer>
     <!-- The transect the observations make. The area itself is the editor's, above. -->
     <map-ovta-area-layer
+        #transectLayer
         [map]="areaMap.map()"
         [assessmentID]="onlandVisualTrashAssessmentID"
         [areaVisible]="false"

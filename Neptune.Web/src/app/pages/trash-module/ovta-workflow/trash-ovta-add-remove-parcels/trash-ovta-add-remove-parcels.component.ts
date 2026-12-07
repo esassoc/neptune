@@ -129,7 +129,7 @@ export class TrashOvtaAddRemoveParcelsComponent {
                 ? panelItemForMapLayer("source", MapLayerKey.Parcels, "parcel", on.source, this.parcelsLayer())
                 : panelItemForMapLayer("source", MapLayerKey.LandUseBlocks, "landUseBlock", on.source, this.landUseBlocksLayer()),
             { key: "transect", title: OVTA_TRANSECT_LAYER_TITLE, visible: on.transect, legend: OVTA_TRANSECT_LEGEND },
-            { key: "observations", title: "Observations", visible: on.observations },
+            { key: "observations", title: "Observations", visible: on.observations, pin: "violet" },
         ];
     });
 

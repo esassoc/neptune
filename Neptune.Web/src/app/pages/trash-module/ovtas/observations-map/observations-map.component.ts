@@ -70,7 +70,7 @@ export class ObservationsMapComponent {
     public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => {
         const on = this.mapLayersOn();
         return [
-            { key: "observations", title: "Observations", visible: on.observations },
+            { key: "observations", title: "Observations", visible: on.observations, pin: "violet" },
             { key: "area", title: OVTA_AREA_LAYER_TITLE, visible: on.area, legend: OVTA_AREA_LEGEND, error: this.areaLayer()?.error() ?? null },
             { key: "transect", title: OVTA_TRANSECT_LAYER_TITLE, visible: on.transect, legend: OVTA_TRANSECT_LEGEND },
             panelItemForMapLayer("landUseBlocks", MapLayerKey.LandUseBlocks, "landUseBlock", on.landUseBlocks, this.landUseBlocksLayer()),

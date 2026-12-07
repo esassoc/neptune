@@ -131,7 +131,7 @@ export function squareVectorTile(sourceLayer: string, idAttribute: string): Buff
 const TRANSPARENT_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
 
 /** Servers that draw pictures for the map: the Esri basemaps and the County's stormwater network. */
-const PICTURE_TILE_HOSTS = ["services.arcgisonline.com", "server.arcgisonline.com", "ocgis.com"];
+const PICTURE_TILE_HOSTS = ["services.arcgisonline.com", "server.arcgisonline.com", "wtb.maptiles.arcgis.com", "ocgis.com"];
 
 /** Stylesheets index.html and the app's SCSS load from other servers. The tests don't look at fonts or icons. */
 const STYLESHEET_HOSTS = ["fonts.googleapis.com", "use.fontawesome.com"];
@@ -214,7 +214,7 @@ export class NetworkLog {
 
     /** The Esri basemap tiles asked for. */
     public basemapRequests(): URL[] {
-        return this.requests.filter((url) => url.hostname.endsWith("arcgisonline.com"));
+        return this.requests.filter((url) => url.hostname.endsWith("arcgisonline.com") || url.hostname.endsWith("maptiles.arcgis.com"));
     }
 
     public geoServerRequests(): URL[] {

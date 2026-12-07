@@ -49,6 +49,7 @@
                         noun="WQMP Boundary"
                         [editOnLoad]="true"
                         [editOnClick]="true"
+                        [snapTo]="layersOn.treatmentBMPs ? (treatmentBMPs$ | async) : null"
                         [sortOrder]="40"></map-polygon-editor>
                     <map-zoom-hint [map]="boundaryMap.map()" [minZoom]="parcelsMinZoom()" message="Zoom in to see parcels" [active]="layersOn.parcels"></map-zoom-hint>
                 </neptune-maplibre-map>

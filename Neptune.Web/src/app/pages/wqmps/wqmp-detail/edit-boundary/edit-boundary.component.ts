@@ -84,7 +84,7 @@ export class EditBoundaryComponent implements OnInit {
     public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => {
         const on = this.mapLayersOn();
         return [
-            { key: "treatmentBMPs", title: "Treatment BMPs", visible: on.treatmentBMPs },
+            { key: "treatmentBMPs", title: "Treatment BMPs", visible: on.treatmentBMPs, pin: "orange" },
             panelItemForMapLayer("wqmps", MapLayerKey.WaterQualityManagementPlans, "wqmp", on.wqmps, this.wqmpsLayer()),
             panelItemForMapLayer("parcels", MapLayerKey.Parcels, "parcel", on.parcels, this.parcelsLayer()),
         ];
@@ -109,7 +109,9 @@ export class EditBoundaryComponent implements OnInit {
         this.treatmentBMPs$ = this.wqmpService.listTreatmentBMPsAsFeatureCollectionWaterQualityManagementPlan(this.waterQualityManagementPlanID, false).pipe(
             map((response) => asFeatureCollection(response)),
             // The pins are a reference: if they can't be read, the boundary can still be edited.
-            catchError(() => of(null))
+            catchError(() => of(null)),
+            // Read once for the pins and for the boundary's corners to snap to.
+            shareReplay(1)
         );
     }
 

@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { findPinByID, groupPinsByPosition, isSameCluster, PIN_INDEX_PROPERTY, pinGroupHoldsID, pinGroupID, withPinIndex } from "src/app/shared/components/map/map-pin-groups";
+import {
+    coverageOfPoints,
+    findPinByID,
+    groupPinsByPosition,
+    isSameCluster,
+    PIN_INDEX_PROPERTY,
+    pinGroupHoldsID,
+    pinGroupID,
+    withPinIndex,
+} from "src/app/shared/components/map/map-pin-groups";
 
 function point(name: string, longitude: number, latitude: number): GeoJSON.Feature {
     return { type: "Feature", geometry: { type: "Point", coordinates: [longitude, latitude] }, properties: { Name: name } };
@@ -87,5 +96,48 @@ describe("map pin groups", () => {
         expect(pinGroupID(group, "ID")).toBe(7);
         expect(pinGroupID(group, null)).toBeNull();
         expect(pinGroupID(group, "Missing")).toBeNull();
+    });
+
+    it("outlines the ground a cluster's points cover, leaving out the points inside", () => {
+        const corners = [
+            [0, 0],
+            [4, 0],
+            [4, 3],
+            [0, 3],
+        ];
+        // Two points inside, one on an edge, and one corner given twice.
+        const coverage = coverageOfPoints([...corners, [2, 1], [1, 2], [2, 0], [4, 3]]);
+
+        expect(coverage?.type).toBe("Polygon");
+        const ring = (coverage as GeoJSON.Polygon).coordinates[0];
+        expect(ring[0]).toEqual(ring[ring.length - 1]);
+        expect(ring.length).toBe(5);
+        expect(new Set(ring.map((place) => place.join("|")))).toEqual(new Set(corners.map((place) => place.join("|"))));
+        // Anticlockwise, as GeoJSON wants an outer ring: twice its area, signed, is above zero.
+        const twiceArea = ring.slice(0, -1).reduce((sum, place, index) => sum + place[0] * ring[index + 1][1] - ring[index + 1][0] * place[1], 0);
+        expect(twiceArea).toBe(24);
+    });
+
+    it("gives points in one line that line, and one place nothing", () => {
+        expect(
+            coverageOfPoints([
+                [1, 1],
+                [3, 3],
+                [2, 2],
+            ])
+        ).toEqual({
+            type: "LineString",
+            coordinates: [
+                [1, 1],
+                [3, 3],
+            ],
+        });
+        expect(
+            coverageOfPoints([
+                [5, 5],
+                [5, 5],
+            ])
+        ).toBeNull();
+        expect(coverageOfPoints([])).toBeNull();
     });
 });

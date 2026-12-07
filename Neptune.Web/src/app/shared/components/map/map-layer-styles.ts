@@ -48,6 +48,11 @@ export interface MapLayerStyleDefinition {
     title: string;
     layers: MapLayerStyleLayer[];
     legend: MapLayerLegendRow[];
+    /**
+     * The colour the shape under the pointer is filled in, for a style whose own colour is too pale to show
+     * when it deepens. Without it `withHover` uses the style's own colour.
+     */
+    hoverColor?: string;
 }
 
 /** "#rrggbb" plus an opacity, as a CSS color for a legend swatch. */
@@ -94,6 +99,9 @@ const PARCEL_FILL_COLOR = "#dddddd";
 const PARCEL_FILL_OPACITY = 0.1;
 const PARCEL_OUTLINE_COLOR = "#bbbbbb";
 const PARCEL_OUTLINE_WIDTH = 1;
+// The parcel under the pointer. The fill's own grey is too pale to show on the light basemaps, so it takes
+// a dark one, which darkens the aerial photo as well.
+const PARCEL_HOVER_COLOR = "#333333";
 
 /**
  * The SLD labelled parcels below a scale of 1:10,000, which the old map reached at its zoom 16. MapLibre's
@@ -125,6 +133,7 @@ const PARCEL_STYLE: MapLayerStyleDefinition = {
         },
     ],
     legend: [{ label: "Parcel", fill: withOpacity(PARCEL_FILL_COLOR, PARCEL_FILL_OPACITY), stroke: PARCEL_OUTLINE_COLOR }],
+    hoverColor: PARCEL_HOVER_COLOR,
 };
 
 // ---------------------------------------------------------------------------------------------------------
@@ -184,6 +193,12 @@ const DELINEATION_STYLE = delineationStyle("Delineations", DELINEATION_RULES);
 const DELINEATION_VERIFIED_STYLE = delineationStyle(
     "Verified Delineations",
     DELINEATION_RULES.filter((rule) => rule.delineationStatus === "Verified")
+);
+
+/** Provisional delineations only, for a page that lists the two statuses as layers of their own. */
+const DELINEATION_PROVISIONAL_STYLE = delineationStyle(
+    "Provisional Delineations",
+    DELINEATION_RULES.filter((rule) => rule.delineationStatus === "Provisional")
 );
 
 // ---------------------------------------------------------------------------------------------------------
@@ -617,7 +632,7 @@ const PARCEL_WITH_WQMP_STYLE: MapLayerStyleDefinition = {
 /** Every style variant each layer can be drawn with. */
 export const MAP_LAYER_STYLES = {
     [MapLayerKey.Parcels]: { parcel: PARCEL_STYLE },
-    [MapLayerKey.Delineations]: { delineation: DELINEATION_STYLE, delineationVerified: DELINEATION_VERIFIED_STYLE },
+    [MapLayerKey.Delineations]: { delineation: DELINEATION_STYLE, delineationVerified: DELINEATION_VERIFIED_STYLE, delineationProvisional: DELINEATION_PROVISIONAL_STYLE },
     [MapLayerKey.RegionalSubbasins]: { regionalSubbasin: REGIONAL_SUBBASIN_STYLE },
     [MapLayerKey.Jurisdictions]: { jurisdictionOrange: JURISDICTION_ORANGE_STYLE },
     [MapLayerKey.WaterQualityManagementPlans]: { wqmp: WQMP_STYLE, wqmpTrashCaptureStatus: WQMP_TRASH_CAPTURE_STATUS_STYLE },
@@ -689,6 +704,45 @@ export function withClickTarget(definition: MapLayerStyleDefinition): MapLayerSt
     };
     // Underneath the style's own layers.
     return { ...definition, layers: [clickTarget, ...definition.layers] };
+}
+
+/** The id suffix of the fill `withHover` adds, and how strongly it fills the shape under the pointer. */
+export const HOVER_LAYER_ID = "hover";
+export const HOVER_FILL_OPACITY = 0.3;
+
+/**
+ * The style with one more fill that shows only on the shape the pointer is over, so a shape that takes
+ * clicks answers the pointer before it is clicked. It is filled in the style's own colour (its fill's, or
+ * for a style that only outlines, its line's), which reads as the shape's colour deepening. A style too
+ * pale for that to show names a colour of its own (`hoverColor`).
+ *
+ * Which shape is under the pointer is feature state under `stateKey`, which the layer component sets. A
+ * change of state repaints the shape and nothing else; a filter would rebuild every tile on screen at each
+ * move of the pointer. Feature state needs the source to give its features ids (`promoteId`).
+ */
+export function withHover(definition: MapLayerStyleDefinition, stateKey: string): MapLayerStyleDefinition {
+    const paintOf = (layer: MapLayerStyleLayer): Record<string, unknown> => (layer.paint ?? {}) as Record<string, unknown>;
+    const fill = definition.layers.find(
+        (layer) => layer.type === "fill" && layer.id !== CLICK_TARGET_LAYER_ID && paintOf(layer)["fill-color"] != null && paintOf(layer)["fill-pattern"] == null
+    );
+    const line = definition.layers.find((layer) => layer.type === "line" && paintOf(layer)["line-color"] != null);
+    const ownColor = (fill ? paintOf(fill)["fill-color"] : line ? paintOf(line)["line-color"] : "#000000") as NonNullable<FillLayerSpecification["paint"]>["fill-color"];
+    const color = definition.hoverColor ?? ownColor;
+    const lowestZoom = Math.min(...definition.layers.map((layer) => layer.minzoom ?? 0));
+    const hover: MapLayerStyleLayer = {
+        id: HOVER_LAYER_ID,
+        type: "fill",
+        filter: ["==", ["geometry-type"], "Polygon"] as unknown as FilterSpecification,
+        paint: {
+            "fill-color": color,
+            "fill-opacity": ["case", ["boolean", ["feature-state", stateKey], false], HOVER_FILL_OPACITY, 0] as unknown as ExpressionSpecification,
+        },
+        ...(lowestZoom > 0 ? { minzoom: lowestZoom } : {}),
+    };
+    // Over the shapes and their outlines, under any labels and arrowheads.
+    const firstSymbol = definition.layers.findIndex((layer) => layer.type === "symbol");
+    const at = firstSymbol < 0 ? definition.layers.length : firstSymbol;
+    return { ...definition, layers: [...definition.layers.slice(0, at), hover, ...definition.layers.slice(at)] };
 }
 
 /** Complete MapLibre layers for a style: ids prefixed, and the source and source layer filled in. */

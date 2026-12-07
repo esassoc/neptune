@@ -126,6 +126,7 @@
                         noun="Delineation"
                         [enabled]="mode === 'editingDistributed'"
                         [canDelete]="false"
+                        [snapTo]="layersOn.treatmentBMPs ? bmpPins() : null"
                         [sortOrder]="80"></map-polygon-editor>
                     <map-zoom-hint [map]="delineationMap.map()" [minZoom]="parcelsMinZoom()" message="Zoom in to see parcels" [active]="layersOn.parcels"></map-zoom-hint>
                 </neptune-maplibre-map>
@@ -177,6 +178,7 @@
                     idProperty="TreatmentBMPID"
                     [selectedID]="selectedTreatmentBMPID()"
                     selectedPinColor="selected"
+                    [showCoverageOnHover]="false"
                     [visible]="layersOn.treatmentBMPs"
                     [sortOrder]="100"
                     (pinClick)="onTreatmentBMPPinClick($event)"></map-point-cluster-layer>

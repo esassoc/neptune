@@ -80,7 +80,7 @@ export class MapReferenceLayersComponent {
             jurisdictions: panelItemForMapLayer("jurisdictions", MapLayerKey.Jurisdictions, "jurisdictionOrange", on.jurisdictions, this.jurisdictionsLayer()),
             wqmps: panelItemForMapLayer("wqmps", MapLayerKey.WaterQualityManagementPlans, "wqmp", on.wqmps, this.wqmpsLayer()),
             delineations: panelItemForMapLayer("delineations", MapLayerKey.Delineations, this.delineationStyleVariant(), on.delineations, this.delineationsLayer()),
-            inventoriedBMPs: { key: "inventoriedBMPs", title: INVENTORIED_BMPS_LAYER_TITLE, visible: on.inventoriedBMPs, error: this.inventoriedBMPsLayer()?.error() ?? null },
+            inventoriedBMPs: { key: "inventoriedBMPs", title: INVENTORIED_BMPS_LAYER_TITLE, visible: on.inventoriedBMPs, pin: "orange", error: this.inventoriedBMPsLayer()?.error() ?? null },
         };
         return this.layers().map((key) => items[key]);
     });

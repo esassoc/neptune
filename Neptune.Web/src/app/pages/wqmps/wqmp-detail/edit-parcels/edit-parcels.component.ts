@@ -101,7 +101,7 @@ export class EditParcelsComponent implements OnInit {
                 legend: [highlightLegendRow("Selected Parcel")],
                 error: this.parcelSelection()?.error() ?? null,
             },
-            { key: "treatmentBMPs", title: "Treatment BMPs", visible: on.treatmentBMPs },
+            { key: "treatmentBMPs", title: "Treatment BMPs", visible: on.treatmentBMPs, pin: "orange" },
             panelItemForMapLayer("wqmps", MapLayerKey.WaterQualityManagementPlans, "wqmp", on.wqmps, this.wqmpsLayer()),
             panelItemForMapLayer("parcels", MapLayerKey.Parcels, "parcel", on.parcels, this.parcelsLayer()),
         ];

@@ -186,7 +186,7 @@ export class ProjectMapComponent implements OnInit {
     public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => {
         const on = this.mapLayersOn();
         return [
-            { key: "projectBMPs", title: "Project BMPs", visible: on.projectBMPs },
+            { key: "projectBMPs", title: "Project BMPs", visible: on.projectBMPs, pin: "violet" },
             {
                 key: "projectDelineations",
                 title: "Project Delineations",
@@ -201,7 +201,7 @@ export class ProjectMapComponent implements OnInit {
             panelItemForMapLayer("jurisdictions", MapLayerKey.Jurisdictions, "jurisdictionOrange", on.jurisdictions, this.jurisdictionsLayer()),
             panelItemForMapLayer("wqmps", MapLayerKey.WaterQualityManagementPlans, "wqmp", on.wqmps, this.wqmpsLayer()),
             panelItemForMapLayer("delineations", MapLayerKey.Delineations, "delineationVerified", on.delineations, this.delineationsLayer()),
-            { key: "inventoriedBMPs", title: INVENTORIED_BMPS_LAYER_TITLE, visible: on.inventoriedBMPs, error: this.inventoriedBMPsLayer()?.error() ?? null },
+            { key: "inventoriedBMPs", title: INVENTORIED_BMPS_LAYER_TITLE, visible: on.inventoriedBMPs, pin: "orange", error: this.inventoriedBMPsLayer()?.error() ?? null },
         ];
     });
 

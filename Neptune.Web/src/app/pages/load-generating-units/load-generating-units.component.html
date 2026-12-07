@@ -25,14 +25,23 @@
         [sortOrder]="10"></map-layer>
     <map-layer #jurisdictionsLayer [map]="grid.map()" [layerKey]="MapLayerKey.Jurisdictions" styleVariant="jurisdictionOrange" [visible]="layersOn.jurisdictions" [sortOrder]="30"></map-layer>
     <map-layer #wqmpsLayer [map]="grid.map()" [layerKey]="MapLayerKey.WaterQualityManagementPlans" styleVariant="wqmp" [visible]="layersOn.wqmps" [sortOrder]="40"></map-layer>
+    <!-- Verified and provisional delineations are layers of their own, each with its switch in the layer list. -->
     <map-layer
-        #delineationsLayer
+        #verifiedDelineationsLayer
         [map]="grid.map()"
         [layerKey]="MapLayerKey.Delineations"
-        styleVariant="delineation"
+        styleVariant="delineationVerified"
         [filter]="modeledDelineationsFilter"
-        [visible]="layersOn.delineations"
+        [visible]="layersOn.verifiedDelineations"
         [sortOrder]="50"></map-layer>
+    <map-layer
+        #provisionalDelineationsLayer
+        [map]="grid.map()"
+        [layerKey]="MapLayerKey.Delineations"
+        styleVariant="delineationProvisional"
+        [filter]="modeledDelineationsFilter"
+        [visible]="layersOn.provisionalDelineations"
+        [sortOrder]="51"></map-layer>
     <!-- A unit picked in the grid is zoomed to; one picked on the map is already in view. -->
     <map-layer-features
         [map]="grid.map()"

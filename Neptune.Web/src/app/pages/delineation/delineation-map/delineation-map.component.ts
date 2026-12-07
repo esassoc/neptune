@@ -196,7 +196,7 @@ export class DelineationMapComponent implements OnInit {
         const verifiedLabels = legendLabelsFor("Verified");
         const provisionalLabels = legendLabelsFor("Provisional");
         return [
-            { key: "treatmentBMPs", title: "Treatment BMPs", visible: on.treatmentBMPs },
+            { key: "treatmentBMPs", title: "Treatment BMPs", visible: on.treatmentBMPs, pin: "orange" },
             { ...verified, title: "Delineations (Verified)", legend: verified.legend?.filter((row) => verifiedLabels.has(row.label)) },
             { ...provisional, title: "Delineations (Provisional)", legend: provisional.legend?.filter((row) => provisionalLabels.has(row.label)) },
             ...(this.referenceLayers()?.panelItems() ?? []),
