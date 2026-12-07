@@ -86,7 +86,7 @@ public static class ProjectGdbExport
         };
         foreach (var row in rows)
         {
-            featureCollection.Add(new Feature(row.Geometry, new AttributesTable
+            featureCollection.Add(new Feature(RepairedForExport(row.Geometry), new AttributesTable
             {
                 { "DelineationID", row.DelineationID },
                 { "TreatmentBMPID", row.TreatmentBMPID },
@@ -95,6 +95,17 @@ public static class ProjectGdbExport
             }));
         }
         return featureCollection;
+    }
+
+    /// <summary>
+    /// A stored delineation can be a shape that crosses itself (NPT-1115). The download this replaces
+    /// repaired such a shape as it read it, so this one does too: a valid polygon passes through as it is,
+    /// an invalid one is exported repaired. A shape that cannot be repaired into a polygon is exported as
+    /// stored, so no record is ever left out.
+    /// </summary>
+    private static Geometry RepairedForExport(Geometry geometry)
+    {
+        return PolygonalGeometryRepair.Repair(geometry).Geometry ?? geometry;
     }
 
     /// <summary>The exported features, led by the schema row. Apart from the GDAL step so it can be tested without it.</summary>
@@ -124,20 +135,31 @@ public static class ProjectGdbExport
     public static async Task<(byte[] Bytes, string FileName)> BuildDelineationGdbExportAsync(NeptuneDbContext dbContext, GDALAPIService gdalApiService, ICollection<int> projectIDs)
     {
         var rows = await DelineationRowsQuery(dbContext, projectIDs).ToListAsync();
-        // The GDAL API keeps letters and digits in a feature class name and turns spaces into underscores.
-        return await BuildGdbExportAsync(gdalApiService, ToFeatureCollection(rows), "project-bmp-delineations-export", "project bmp delineations", "POLYGON");
+        return await BuildGdbExportAsync(gdalApiService, DelineationGdbInput(ToFeatureCollection(rows)), "project-bmp-delineations-export");
     }
 
     public static async Task<(byte[] Bytes, string FileName)> BuildLocationGdbExportAsync(NeptuneDbContext dbContext, GDALAPIService gdalApiService, ICollection<int> projectIDs)
     {
         var rows = await LocationRowsQuery(dbContext, projectIDs).ToListAsync();
-        return await BuildGdbExportAsync(gdalApiService, ToFeatureCollection(rows), "project-bmp-locations-export", "project bmp locations", "POINT");
+        return await BuildGdbExportAsync(gdalApiService, LocationGdbInput(ToFeatureCollection(rows)), "project-bmp-locations-export");
     }
 
-    private static async Task<(byte[] Bytes, string FileName)> BuildGdbExportAsync(GDALAPIService gdalApiService, FeatureCollection featureCollection, string gdbName, string layerName,
-        string geometryTypeName)
+    /// <summary>What the GDAL API is asked to write for the delineations. Apart from the request so a test can hand it to GDAL directly.</summary>
+    public static GdbInput DelineationGdbInput(FeatureCollection featureCollection)
     {
-        var gdbInput = new GdbInput
+        // The GDAL API keeps letters and digits in a feature class name and turns spaces into underscores.
+        return GdbInputFor(featureCollection, "project bmp delineations", "POLYGON");
+    }
+
+    /// <summary>What the GDAL API is asked to write for the location points. Apart from the request so a test can hand it to GDAL directly.</summary>
+    public static GdbInput LocationGdbInput(FeatureCollection featureCollection)
+    {
+        return GdbInputFor(featureCollection, "project bmp locations", "POINT");
+    }
+
+    private static GdbInput GdbInputFor(FeatureCollection featureCollection, string layerName, string geometryTypeName)
+    {
+        return new GdbInput
         {
             FileContents = GeoJsonSerializer.SerializeToByteArray(featureCollection, GeoJsonSerializer.DefaultSerializerOptions),
             LayerName = layerName,
@@ -145,7 +167,10 @@ public static class ProjectGdbExport
             GeometryTypeName = geometryTypeName,
             Where = SchemaRowFilter,
         };
+    }
 
+    private static async Task<(byte[] Bytes, string FileName)> BuildGdbExportAsync(GDALAPIService gdalApiService, GdbInput gdbInput, string gdbName)
+    {
         var bytes = await gdalApiService.Ogr2OgrInputToGdbAsZip(new GdbInputsToGdbRequestDto
         {
             GdbInputs = new List<GdbInput> { gdbInput },
