@@ -62,8 +62,6 @@ GO
 GO
 :r ".\027 - Backfill WQMP Status to Active for null rows.sql"
 GO
-:r ".\028 - Seed gt_pk_metadata for vGeoServerLandUseBlock.sql"
-GO
 :r ".\029 - WQMP Verification Supporting Documentation help text.sql"
 GO
 :r ".\030 - Seed ExportAssessmentGeospatialData rich text.sql"
@@ -94,9 +92,10 @@ GO
 GO
 :r ".\043 - NPT-1137 Add Field Definitions for Simple BMP grid.sql"
 GO
-
 :r ".\044 - NPT-1137 Update Simple BMP area field definitions.sql"
 GO
-
 :r ".\045 - NPT-1112 Drop the legacy NeptuneWeb database user.sql"
 GO
+:r ".\046 - NPT-1165 Drop the NeptuneGeo database user.sql"
+GO
+
