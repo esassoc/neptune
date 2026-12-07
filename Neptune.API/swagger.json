@@ -3285,6 +3285,45 @@
         }
       }
     },
+    "/map-layers/enqueue-pmtiles-builds": {
+      "post": {
+        "tags": [
+          "MapLayerAdmin"
+        ],
+        "operationId": "EnqueuePmtilesBuilds_MapLayerAdmin",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MapLayerKey"
+                  }
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MapLayerKey"
+                  }
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MapLayerKey"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/map-layers": {
       "get": {
         "tags": [

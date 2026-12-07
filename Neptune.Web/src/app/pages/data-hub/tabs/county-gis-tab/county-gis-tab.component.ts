@@ -5,6 +5,7 @@ import { map, Observable, shareReplay } from "rxjs";
 import { AuthenticationService } from "src/app/services/authentication.service";
 import { DataHubService } from "src/app/shared/generated/api/data-hub.service";
 import { HRUCharacteristicService } from "src/app/shared/generated/api/hru-characteristic.service";
+import { MapLayerAdminService } from "src/app/shared/generated/api/map-layer-admin.service";
 import { ModelBasinService } from "src/app/shared/generated/api/model-basin.service";
 import { OCTAPrioritizationService } from "src/app/shared/generated/api/octa-prioritization.service";
 import { ParcelService } from "src/app/shared/generated/api/parcel.service";
@@ -20,6 +21,7 @@ import { AlertService } from "src/app/shared/services/alert.service";
 import { ConfirmService } from "src/app/shared/services/confirm/confirm.service";
 import { DataHubActionButtonComponent } from "../../components/data-hub-action-button/data-hub-action-button.component";
 import { DataHubQuickLinksComponent } from "../../components/data-hub-quick-links/data-hub-quick-links.component";
+import { mapTileBuildsQueuedMessage } from "./map-tile-builds";
 
 type RefreshKey = "parcels" | "parcel-geometry" | "regional-subbasins" | "hru-characteristics" | "model-basins" | "precipitation-zones" | "octa-prioritizations";
 
@@ -40,6 +42,7 @@ export class CountyGisTabComponent {
     private modelBasinService = inject(ModelBasinService);
     private precipitationZoneService = inject(PrecipitationZoneService);
     private octaPrioritizationService = inject(OCTAPrioritizationService);
+    private mapLayerAdminService = inject(MapLayerAdminService);
     private confirmService = inject(ConfirmService);
     private alertService = inject(AlertService);
     private authenticationService = inject(AuthenticationService);
@@ -58,7 +61,10 @@ export class CountyGisTabComponent {
         return !!u && (u.RoleID === RoleEnum.Admin || u.RoleID === RoleEnum.SitkaAdmin);
     });
 
-    public refreshing = signal<RefreshKey | null>(null);
+    // NPT-1165: building the map's tile files is maintenance, not a data refresh, so only a Sitka Admin sees it.
+    public isSitkaAdmin: Signal<boolean> = computed(() => this.currentUser()?.RoleID === RoleEnum.SitkaAdmin);
+
+    public refreshing = signal<RefreshKey | "map-tiles" | null>(null);
     public adminOnlyTooltip = "Only Administrators can refresh OC Survey data.";
 
     public refresh(key: RefreshKey, displayName: string): void {
@@ -108,6 +114,34 @@ export class CountyGisTabComponent {
                     error: () => {
                         this.refreshing.set(null);
                         this.alertService.pushAlert(new Alert("Failed to queue the parcel map geometry backfill.", AlertContext.Danger, true));
+                    },
+                });
+            });
+    }
+
+    // NPT-1165: the layers that rarely change are drawn from tile files built from the database. A refresh
+    // above queues its own layer's build; this queues them all, for a new environment or a restored database.
+    public buildMapTiles(): void {
+        this.confirmService
+            .confirm({
+                title: "Build Map Tiles",
+                message:
+                    "Build the tile file of every map layer that is drawn from one?<br /><br />The builds run one at a time and other background jobs wait behind them. The maps keep working while they run.",
+                buttonTextYes: "Build",
+                buttonTextNo: "Cancel",
+                buttonClassYes: "btn-primary",
+            })
+            .then((confirmed) => {
+                if (!confirmed) return;
+                this.refreshing.set("map-tiles");
+                this.mapLayerAdminService.enqueuePmtilesBuildsMapLayerAdmin().subscribe({
+                    next: (queuedLayers) => {
+                        this.refreshing.set(null);
+                        this.alertService.pushAlert(new Alert(mapTileBuildsQueuedMessage(queuedLayers ?? []), AlertContext.Success, true));
+                    },
+                    error: () => {
+                        this.refreshing.set(null);
+                        this.alertService.pushAlert(new Alert("Failed to queue the map tile builds.", AlertContext.Danger, true));
                     },
                 });
             });
