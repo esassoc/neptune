@@ -12,6 +12,12 @@ namespace Neptune.MapLayers.Kit;
 public sealed record MapLayerReadResult(List<IFeature> Features, bool Truncated, int SkippedRows);
 
 /// <summary>
+/// One page of a layer's features in id order. <paramref name="NextAfterID"/> is the id to ask for the
+/// next page after, or null when this page is the last.
+/// </summary>
+public sealed record MapLayerPage(List<IFeature> Features, int? NextAfterID, int SkippedRows);
+
+/// <summary>
 /// Reads a layer's features from its view. Every statement is built from the registry's own names and
 /// bound parameters; nothing from a request is written into the SQL text.
 /// </summary>
@@ -99,6 +105,116 @@ public sealed class MapLayerReader(IOptions<MapLayerOptions> options, ILogger<Ma
             $"{MapLayer.Quote(layer.GeometryColumn)}.STIntersects(geometry::STGeomFromText(@area, 4326)) = 1",
             [new SqlParameter("@area", polygon.AsText())]);
         return ReadAsync(layer, layer.FeatureAttributes, [spatial, .. filters], options.Value.MaxFeaturesPerResponse, forTile: false, cancellationToken);
+    }
+
+    /// <summary>
+    /// One page of whole features in id order, with the columns asked for: at most <paramref name="limit"/>
+    /// of them, from ids above <paramref name="afterID"/>, and only those meeting <paramref name="area"/>
+    /// when one is given. Paging is by id and not by row count, so a page costs the same however deep
+    /// into the layer it is, and rows added or removed between two requests don't shift the pages.
+    /// </summary>
+    public async Task<MapLayerPage> ReadPageAsync(MapLayer layer, IReadOnlyList<string> attributes, Geometry? area, int? afterID, int limit,
+        CancellationToken cancellationToken)
+    {
+        var filters = new List<BoundFilter>();
+        if (area != null)
+        {
+            filters.Add(new BoundFilter(
+                $"{MapLayer.Quote(layer.GeometryColumn)}.STIntersects(geometry::STGeomFromText(@area, 4326)) = 1",
+                [new SqlParameter("@area", area.AsText())]));
+        }
+
+        if (afterID.HasValue)
+        {
+            filters.Add(new BoundFilter($"{MapLayer.Quote(layer.IDColumn)} > @afterID", [new SqlParameter("@afterID", afterID.Value)]));
+        }
+
+        var columns = Columns(layer, attributes);
+        await using var connection = await MapLayerConnections.OpenAsync(options.Value, cancellationToken);
+        await using var command = connection.CreateCommand();
+
+        // One row more than the page, so the last page can be told from a full one.
+        command.CommandText = BuildSelect(layer, columns, filters, top: limit + 1, orderByID: true);
+        command.CommandTimeout = options.Value.CommandTimeoutSeconds;
+        foreach (var parameter in filters.SelectMany(x => x.Parameters))
+        {
+            command.Parameters.Add(parameter);
+        }
+
+        var features = new List<IFeature>();
+        var wkbReader = new WKBReader();
+        var rows = 0;
+        var skipped = 0;
+        int? lastID = null;
+        var more = false;
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            if (rows == limit)
+            {
+                more = true;
+                break;
+            }
+
+            // Rows are counted, and the last id kept, whether or not the shape can be read: the next page
+            // starts after the last row looked at, so an unreadable row is passed over once and not again.
+            rows++;
+            lastID = Convert.ToInt32(reader.GetValue(0), CultureInfo.InvariantCulture);
+            var feature = ToFeature(layer, columns, reader, wkbReader, forTile: false);
+            if (feature == null)
+            {
+                skipped++;
+                continue;
+            }
+
+            features.Add(feature);
+        }
+
+        if (skipped > 0)
+        {
+            logger.LogWarning("Map layer {MapLayerKey}: skipped {SkippedRows} row(s) with unreadable geometry.", layer.Key, skipped);
+        }
+
+        return new MapLayerPage(features, more ? lastID : null, skipped);
+    }
+
+    /// <summary>One whole feature by id, with the columns asked for; null when the layer has no such feature.</summary>
+    public async Task<IFeature?> ReadOneAsync(MapLayer layer, IReadOnlyList<string> attributes, int id, CancellationToken cancellationToken)
+    {
+        var byID = new BoundFilter($"{MapLayer.Quote(layer.IDColumn)} = @id", [new SqlParameter("@id", id)]);
+        var result = await ReadAsync(layer, attributes, [byID], cap: 1, forTile: false, cancellationToken);
+        return result.Features.FirstOrDefault();
+    }
+
+    /// <summary>
+    /// The box around everything in a layer, in degrees; null for a layer with nothing in it. Read from
+    /// the stored shape columns where the layer has them, which measures nothing.
+    /// </summary>
+    public async Task<Envelope?> ReadExtentAsync(MapLayer layer, CancellationToken cancellationToken)
+    {
+        var where = string.IsNullOrWhiteSpace(layer.Where) ? "" : $" where ({layer.Where})";
+        var stored = layer.Overview?.StoredShape;
+        await using var connection = await MapLayerConnections.OpenAsync(options.Value, cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = options.Value.CommandTimeoutSeconds;
+        if (stored != null)
+        {
+            command.CommandText =
+                $"select min({MapLayer.Quote(stored.MinX)}), min({MapLayer.Quote(stored.MinY)}), max({MapLayer.Quote(stored.MaxX)}), max({MapLayer.Quote(stored.MaxY)}) " +
+                $"from {layer.QuotedView}{where}";
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken) || reader.IsDBNull(0) || reader.IsDBNull(1) || reader.IsDBNull(2) || reader.IsDBNull(3))
+            {
+                return null;
+            }
+
+            return new Envelope(Convert.ToDouble(reader.GetValue(0), CultureInfo.InvariantCulture), Convert.ToDouble(reader.GetValue(2), CultureInfo.InvariantCulture),
+                Convert.ToDouble(reader.GetValue(1), CultureInfo.InvariantCulture), Convert.ToDouble(reader.GetValue(3), CultureInfo.InvariantCulture));
+        }
+
+        command.CommandText = $"select geometry::EnvelopeAggregate({MapLayer.Quote(layer.GeometryColumn)}).STAsBinary() from {layer.QuotedView}{where}";
+        var bytes = await command.ExecuteScalarAsync(cancellationToken) as byte[];
+        return MapLayerGeometry.TryRead(new WKBReader(), bytes, out var box, out _) ? box.EnvelopeInternal : null;
     }
 
     /// <summary>
@@ -352,7 +468,7 @@ public sealed class MapLayerReader(IOptions<MapLayerOptions> options, ILogger<Ma
     private static List<string> Columns(MapLayer layer, IReadOnlyList<string> attributes) =>
         new[] { layer.IDColumn }.Concat(attributes.Where(x => !string.Equals(x, layer.IDColumn, StringComparison.OrdinalIgnoreCase))).ToList();
 
-    private static string BuildSelect(MapLayer layer, List<string> columns, IReadOnlyList<BoundFilter> filters, int? top)
+    private static string BuildSelect(MapLayer layer, List<string> columns, IReadOnlyList<BoundFilter> filters, int? top, bool orderByID = false)
     {
         var geometry = MapLayer.Quote(layer.GeometryColumn);
 
@@ -367,8 +483,9 @@ public sealed class MapLayerReader(IOptions<MapLayerOptions> options, ILogger<Ma
 
         // The geometry is read as well-known binary and parsed row by row, so one unreadable shape costs a
         // row and not the whole response.
+        var order = orderByID ? $" order by {MapLayer.Quote(layer.IDColumn)}" : "";
         return $"select {topClause}{string.Join(", ", columns.Select(MapLayer.Quote))}, " +
-               $"{geometry}.STAsBinary() as {GeometryAlias} from {layer.QuotedView}{where}";
+               $"{geometry}.STAsBinary() as {GeometryAlias} from {layer.QuotedView}{where}{order}";
     }
 
     private Feature? ToFeature(MapLayer layer, List<string> columns, SqlDataReader reader, WKBReader wkbReader, bool forTile)
