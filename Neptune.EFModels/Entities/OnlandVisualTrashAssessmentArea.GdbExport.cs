@@ -94,7 +94,7 @@ public static class OnlandVisualTrashAssessmentAreaGdbExport
                 existing.AssessmentAreaDescription = staging.Description;
                 // NPT-1099: MakeValid before storing — the GDB validator checks NTS IsValid, but that
                 // disagrees with SQL STIsValid in edge cases and reprojection can re-introduce invalidity,
-                // which would blank the OVTA GeoServer layer (SQL 24144).
+                // which SQL Server refuses to run spatial reads over (SQL 24144) and the OVTA map layer leaves out.
                 existing.OnlandVisualTrashAssessmentAreaGeometry = staging.Geometry.ProjectTo2771().MakeValid();
                 existing.OnlandVisualTrashAssessmentAreaGeometry4326 = staging.Geometry.ProjectTo4326().MakeValid();
             }

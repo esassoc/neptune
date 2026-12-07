@@ -110,7 +110,7 @@ namespace Neptune.API.Controllers
             {
                 // NPT-1115: repair the just-saved geometry if the freehand draw produced a SQL-invalid
                 // polygon (self-intersection). Uses SQL Server MakeValid — NTS validity differs from
-                // STIsValid, and both the GeoServer WMS layer and the NTS overlay key off STIsValid.
+                // STIsValid, and both the delineation map layer and the NTS overlay key off STIsValid.
                 await DbContext.Database.ExecuteSqlRawAsync("EXEC dbo.pDelineationMakeValid @DelineationID = {0}", existing.DelineationID);
                 // The procedure can change the shape after the save above already told the map.
                 await MapLayerVersionBumps.BumpAsync(DbContext, MapLayerVersionBumps.Delineations);

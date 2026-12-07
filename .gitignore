@@ -27,10 +27,6 @@ Source/Neptune.Web/PyQgis/.vscode/
 /Source/_ReSharper.Caches
 
 
-/Source/Neptune.GeoServer/data_dir/geoserver-environment.properties
-/Source/Neptune.GeoServer/data_dir/.updatepassword.lock
-/Source/Neptune.GeoServer/data_dir/security/*
-Source/Neptune.GeoServer/data_dir/logs/
 /.vs/Neptune/DesignTimeBuild/*.v2
 /.vs/Neptune/FileContentIndex
 /.vs/ProjectEvaluation
@@ -70,12 +66,6 @@ Source/Neptune.GeoServer/data_dir/logs/
 /Neptune.API/obj/Debug/net6.0
 /Neptune.API/obj
 /Neptune.API/bin/Debug/net6.0
-/Neptune.GeoServer/data_dir/geoserver-environment.properties
-/Neptune.GeoServer/data_dir/.updatepassword.lock
-/Neptune.GeoServer/data_dir/logs
-/Neptune.GeoServer/data_dir/security
-# Legend thumbnails GeoServer generates at startup
-/Neptune.GeoServer/data_dir/legendsamples/
 /Neptune.API/appsecrets.json
 /Neptune.ExternalAPI/appsecrets.json
 /*.user
@@ -107,7 +97,6 @@ Source/Neptune.GeoServer/data_dir/logs/
 /Neptune.Web/bin/Debug/net8.0
 /Neptune.Web/obj/Debug/net8.0
 /Neptune.Web/obj
-/Neptune.GeoServer/data_dir/gwc/diskquota_page_store_hsql
 /Neptune.Web/wwwroot
 
 .vs/neptune/CopilotIndices

@@ -21,9 +21,9 @@ public class TotalNetworkSolveJob(
     public async Task RunJob()
     {
         // NPT-1115: repair any SQL-invalid delineation geometry before the solve consumes it.
-        // Invalid geometry breaks NetTopologySuite overlay operations and also blanks the
-        // GeoServer Delineations WMS layer (SQL error 24144); the nightly full run is the
-        // natural place to re-heal the whole table.
+        // Invalid geometry breaks NetTopologySuite overlay operations and is left off the
+        // Delineations map layer (a spatial read over it is SQL error 24144); the nightly full
+        // run is the natural place to re-heal the whole table.
         await DbContext.Database.ExecuteSqlRawAsync("EXEC dbo.pDelineationMakeValid");
         // NPT-1165: repaired shapes change the delineation map tiles.
         await MapLayerVersionBumps.BumpAsync(DbContext, MapLayerVersionBumps.Delineations);

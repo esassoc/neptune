@@ -268,8 +268,8 @@ namespace Neptune.EFModels.Entities
 
             await dbContext.SaveChangesAsync();
 
-            // NPT-1115: repair any SQL-invalid geometry persisted by this bulk upsert so GeoServer
-            // (WMS) and the NTS overlay never see invalid polygons. STIsValid-based, so it no-ops
+            // NPT-1115: repair any SQL-invalid geometry persisted by this bulk upsert so the map
+            // layer and the NTS overlay never see invalid polygons. STIsValid-based, so it no-ops
             // when everything is already valid.
             await dbContext.Database.ExecuteSqlRawAsync("EXEC dbo.pDelineationMakeValid");
             // The procedure can change shapes after the save above already told the map.
