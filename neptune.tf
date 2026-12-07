@@ -568,10 +568,12 @@ resource "azurerm_role_assignment" "identity_kv_secrets_user" {
 # role is defined in Neptune.Database/Security/MapLayerReader.sql). The pipeline's
 # db-aad-user step creates its database user and grants the role.
 #
-# It is federated to the neptune-api ServiceAccount only. The pod asks for it by
-# client id, which the MapLayerConnectionString secret below carries; the pod's
-# default identity (AZURE_CLIENT_ID) stays the application identity above. It has
-# no Azure role assignments: it is only ever used to sign in to SQL.
+# It is federated to the neptune-api ServiceAccount, and to neptune-externalapi
+# for the OGC API - Features endpoints there, which read the same layers and are
+# open to anyone too. A pod asks for it by client id, which the
+# MapLayerConnectionString secret below carries; the pod's default identity
+# (AZURE_CLIENT_ID) stays the application identity above. It has no Azure role
+# assignments: it is only ever used to sign in to SQL.
 resource "azurerm_user_assigned_identity" "maplayer" {
   # The pipeline's db-aad-user step must reference this exact name/casing.
   name                = "neptune-${var.environment}-maplayer-identity"
@@ -587,6 +589,21 @@ resource "azurerm_federated_identity_credential" "maplayer" {
   issuer              = var.clusterOidcIssuerUrl
   parent_id           = azurerm_user_assigned_identity.maplayer.id
   subject             = "system:serviceaccount:${var.aksNamespace}:neptune-api"
+}
+
+# The OGC API - Features endpoints in neptune-externalapi read map layers as the
+# same read-only identity. That pod reads MapLayerConnectionString from the same
+# Key Vault, so nothing else changes for it.
+resource "azurerm_federated_identity_credential" "maplayer_externalapi" {
+  name                = "neptune-externalapi"
+  resource_group_name = azurerm_resource_group.web.name
+  audience            = ["api://AzureADTokenExchange"]
+  issuer              = var.clusterOidcIssuerUrl
+  parent_id           = azurerm_user_assigned_identity.maplayer.id
+  subject             = "system:serviceaccount:${var.aksNamespace}:neptune-externalapi"
+
+  # Azure refuses two credentials written to one identity at the same moment.
+  depends_on = [azurerm_federated_identity_credential.maplayer]
 }
 
 # --- H2O group access matrix -------------------------------------------------
