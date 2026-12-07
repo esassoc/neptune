@@ -84,10 +84,16 @@ namespace Neptune.Web
 
             app.UseResponseCompression();
             app.UseDefaultFiles();
-            // The static file middleware answers 404 for an extension it has no content type for, and it has
-            // none for .pbf: the map's label glyphs (assets/glyphs/{font}/{range}.pbf).
+            // The static file middleware answers 404 for an extension it has no content type for. These are
+            // the ones the app ships that it has none for; a new kind of asset needs a line here.
             var contentTypeProvider = new FileExtensionContentTypeProvider();
+            // The map's label glyphs (assets/glyphs/{font}/{range}.pbf).
             contentTypeProvider.Mappings[".pbf"] = GlyphContentType;
+            // The PDF viewer (assets/pdfjs/web): character maps for fonts a PDF doesn't embed, the viewer's
+            // translations, and the colour profile it converts CMYK with.
+            contentTypeProvider.Mappings[".bcmap"] = "application/octet-stream";
+            contentTypeProvider.Mappings[".ftl"] = "text/plain";
+            contentTypeProvider.Mappings[".icc"] = "application/vnd.iccprofile";
             app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = contentTypeProvider, OnPrepareResponse = SetSpaCacheHeaders });
         }
 
