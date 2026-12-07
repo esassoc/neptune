@@ -1,0 +1,147 @@
+import type { Locator, Page } from "@playwright/test";
+import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
+import type { TreatmentBMPGridDto } from "src/app/shared/generated/model/treatment-bmp-grid-dto";
+import { expect, STUB_LAYER_VERSION, test } from "./support/stubbed-network";
+
+/**
+ * The Treatment BMP list (/treatment-bmps), signed out: a grid beside a MapLibre map that shows each BMP as a
+ * pin, with reference layers to switch on. The page is real; everything it asks a server for is stubbed.
+ */
+
+function bmp(id: number, name: string, typeName: string, longitude: number | null, latitude: number | null): TreatmentBMPGridDto {
+    return {
+        TreatmentBMPID: id,
+        TreatmentBMPName: name,
+        TreatmentBMPTypeID: id,
+        TreatmentBMPTypeName: typeName,
+        StormwaterJurisdictionID: 1,
+        StormwaterJurisdictionName: "Test Jurisdiction",
+        Longitude: longitude,
+        Latitude: latitude,
+    };
+}
+
+// Two BMPs far apart, two a few feet from each other, and one with no position.
+const ALPHA = bmp(101, "Alpha Basin", "Bioretention", -118.0, 33.8);
+const BRAVO = bmp(102, "Bravo Swale", "Vegetated Swale", -117.6, 33.5);
+const CHARLIE = bmp(103, "Charlie Vault", "Underground Infiltration", -117.8, 33.65);
+const DELTA = bmp(104, "Delta Vault", "Dry Well", -117.8005, 33.6505);
+const ECHO = bmp(105, "Echo Unplaced", "Wet Basin", null, null);
+
+test.use({ api: { "/treatment-bmps": [ALPHA, BRAVO, CHARLIE, DELTA, ECHO] } });
+
+const mapFrame = (page: Page): Locator => page.locator("neptune-maplibre-map .map-frame");
+const pin = (page: Page, treatmentBMP: TreatmentBMPGridDto): Locator => page.getByRole("button", { name: `BMP ${treatmentBMP.TreatmentBMPName}`, exact: true });
+const popup = (page: Page): Locator => page.locator(".maplibregl-popup");
+
+/** Open the page and wait until the map has drawn its pins, which it can only do once its style has loaded. */
+async function openTreatmentBMPList(page: Page): Promise<void> {
+    await page.goto("/treatment-bmps");
+    await expect(pin(page, ALPHA)).toBeVisible();
+}
+
+/**
+ * How many pixels of a picture are the orange the jurisdiction outlines are drawn in, counting the paler
+ * pixels along a line's edge as well. The picture is read in the page, which needs nothing installed.
+ */
+async function countOrangePixels(page: Page, png: Buffer): Promise<number> {
+    return page.evaluate(
+        async (dataUrl) => {
+            const image = new Image();
+            image.src = dataUrl;
+            await image.decode();
+            const canvas = document.createElement("canvas");
+            canvas.width = image.width;
+            canvas.height = image.height;
+            const context = canvas.getContext("2d")!;
+            context.drawImage(image, 0, 0);
+            const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+            let count = 0;
+            for (let offset = 0; offset < data.length; offset += 4) {
+                const [red, green, blue] = [data[offset], data[offset + 1], data[offset + 2]];
+                if (red > 200 && red - blue > 60 && green > blue && green < red) {
+                    count++;
+                }
+            }
+            return count;
+        },
+        `data:image/png;base64,${png.toString("base64")}`
+    );
+}
+
+/** A picture of the map taken once it has stopped changing: two in a row that are the same. */
+async function settledScreenshot(target: Locator): Promise<Buffer> {
+    let previous = await target.screenshot();
+    await expect(async () => {
+        await target.page().waitForTimeout(300);
+        const current = await target.screenshot();
+        const isSame = current.equals(previous);
+        previous = current;
+        expect(isSame, "the map is still changing").toBe(true);
+    }).toPass();
+    return previous;
+}
+
+test("the map draws, with a pin for each BMP that has a position", async ({ page, network }) => {
+    await openTreatmentBMPList(page);
+
+    // WebGL is there, and the map has a canvas with a size.
+    await expect(page.locator(".map-unavailable")).toHaveCount(0);
+    const box = await page.locator("canvas.maplibregl-canvas").boundingBox();
+    expect(box?.width).toBeGreaterThan(200);
+    expect(box?.height).toBeGreaterThan(200);
+    expect(network.basemapRequests().length).toBeGreaterThan(0);
+
+    // The two BMPs on their own are pins; the two side by side are one cluster, which the map's worker builds.
+    await expect(pin(page, BRAVO)).toBeVisible();
+    await expect(page.getByRole("button", { name: "2 BMPs. Zoom in to see them." })).toBeVisible();
+    await expect(pin(page, CHARLIE)).toHaveCount(0);
+
+    // The BMP with no position is in the grid and not on the map.
+    await expect(page.getByRole("link", { name: ECHO.TreatmentBMPName! })).toBeVisible();
+    await expect(pin(page, ECHO)).toHaveCount(0);
+
+    // The page read the layer list once, and with no layer switched on it asked for no layer's tiles.
+    expect(network.apiRequests("/map-layers")).toHaveLength(1);
+    expect(network.tileRequests(MapLayerKey.Jurisdictions)).toHaveLength(0);
+});
+
+test("a pin opens its popup and picks its row; a row moves the map to its pin", async ({ page }) => {
+    await openTreatmentBMPList(page);
+
+    await pin(page, ALPHA).click();
+    await expect(popup(page).getByRole("link", { name: ALPHA.TreatmentBMPName! })).toHaveAttribute("href", `/treatment-bmps/${ALPHA.TreatmentBMPID}`);
+    await expect(popup(page)).toContainText(ALPHA.TreatmentBMPTypeName!);
+    await expect(page.locator(".ag-row-selected")).toContainText(ALPHA.TreatmentBMPName!);
+
+    // Picking a row in the grid goes to that BMP on the map and opens its popup.
+    await page.getByRole("gridcell", { name: BRAVO.TreatmentBMPTypeName!, exact: true }).click();
+    await expect(page.locator(".ag-row-selected")).toContainText(BRAVO.TreatmentBMPName!);
+    await expect(popup(page).getByRole("link", { name: BRAVO.TreatmentBMPName! })).toBeVisible();
+    await expect(pin(page, BRAVO)).toHaveAttribute("aria-pressed", "true");
+});
+
+test("switching a layer on fetches its tiles and draws them", async ({ page, network }) => {
+    await openTreatmentBMPList(page);
+    const before = await countOrangePixels(page, await settledScreenshot(mapFrame(page)));
+
+    await page.getByRole("button", { name: "Layers" }).click();
+    await page.getByRole("checkbox", { name: "Jurisdictions" }).check();
+
+    // The layer's tiles are asked for, at the version the layer list gave.
+    await expect.poll(() => network.tileRequests(MapLayerKey.Jurisdictions).length).toBeGreaterThan(0);
+    for (const url of network.tileRequests(MapLayerKey.Jurisdictions)) {
+        expect(url.searchParams.get("v")).toBe(String(STUB_LAYER_VERSION));
+    }
+
+    // And drawn: every stubbed tile holds one square, outlined in the jurisdictions' orange.
+    await expect(async () => {
+        const after = await countOrangePixels(page, await mapFrame(page).screenshot());
+        expect(after - before).toBeGreaterThan(500);
+    }).toPass();
+
+    // A layer that only draws closer in says so, and asks for nothing until then.
+    await page.getByRole("checkbox", { name: "Regional Subbasins" }).check();
+    await expect(page.getByText("Zoom in to see this layer.")).toBeVisible();
+    expect(network.tileRequests(MapLayerKey.RegionalSubbasins)).toHaveLength(0);
+});
