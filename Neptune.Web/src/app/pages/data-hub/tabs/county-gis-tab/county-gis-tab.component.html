@@ -84,6 +84,15 @@
             [disabledTooltip]="adminOnlyTooltip"
             (action)="refresh('octa-prioritizations', 'OCTA Prioritization')"
         ></data-hub-action-button>
+
+        @if (isSitkaAdmin()) {
+            <h3>Map Tiles</h3>
+            <p>
+                The map layers that rarely change are drawn from tile files built from the database. Refreshing a layer above rebuilds its own file. Build them all here after a new
+                environment is set up or a database is restored. Until a layer's file is built, the layer is drawn from the database, which is slower.
+            </p>
+            <data-hub-action-button label="Build Map Tiles" icon="refresh" [disabled]="refreshing() !== null" (action)="buildMapTiles()"></data-hub-action-button>
+        }
     </div>
     <data-hub-quick-links tab="county"></data-hub-quick-links>
 </div>
