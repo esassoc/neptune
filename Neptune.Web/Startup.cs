@@ -49,7 +49,9 @@ namespace Neptune.Web
                 // NOTE: It's not recommended to compress images or other binary files
                 options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(new[]
                 {
-                    "image/svg+xml"
+                    "image/svg+xml",
+                    // Map label glyphs are uncompressed protobuf.
+                    GlyphContentType
                 });
                 options.EnableForHttps = true; 
             });
@@ -82,8 +84,20 @@ namespace Neptune.Web
 
             app.UseResponseCompression();
             app.UseDefaultFiles();
-            app.UseStaticFiles(new StaticFileOptions { OnPrepareResponse = SetSpaCacheHeaders });
+            // The static file middleware answers 404 for an extension it has no content type for. These are
+            // the ones the app ships that it has none for; a new kind of asset needs a line here.
+            var contentTypeProvider = new FileExtensionContentTypeProvider();
+            // The map's label glyphs (assets/glyphs/{font}/{range}.pbf).
+            contentTypeProvider.Mappings[".pbf"] = GlyphContentType;
+            // The PDF viewer (assets/pdfjs/web): character maps for fonts a PDF doesn't embed, the viewer's
+            // translations, and the colour profile it converts CMYK with.
+            contentTypeProvider.Mappings[".bcmap"] = "application/octet-stream";
+            contentTypeProvider.Mappings[".ftl"] = "text/plain";
+            contentTypeProvider.Mappings[".icc"] = "application/vnd.iccprofile";
+            app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = contentTypeProvider, OnPrepareResponse = SetSpaCacheHeaders });
         }
+
+        private const string GlyphContentType = "application/x-protobuf";
 
         // Hashed Angular bundles can be cached forever because their URLs change every build.
         // Stable URLs, especially index.html, must revalidate so the browser does not keep

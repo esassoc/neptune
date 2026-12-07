@@ -2,6 +2,7 @@ import { AfterViewInit, ChangeDetectionStrategy, Component, computed, effect, El
 import { FullscreenControl, LngLatBoundsLike, Map as MapLibreMap, NavigationControl, PaddingOptions, ScaleControl, setWorkerUrl, StyleSpecification } from "maplibre-gl";
 import { isSameMapBounds, MapBounds } from "src/app/shared/components/map/map-bounds";
 import { MapDrainageAreaTraceComponent } from "src/app/shared/components/map/map-drainage-area-trace/map-drainage-area-trace.component";
+import { mapGlyphsUrl } from "src/app/shared/components/map/map-glyphs";
 import { MapLocationSearchComponent } from "src/app/shared/components/map/map-location-search/map-location-search.component";
 import { drawStyleImage, STYLE_IMAGE_PIXEL_RATIO } from "src/app/shared/components/map/map-style-images";
 
@@ -35,8 +36,8 @@ const basemapLayerID = (key: BasemapKey) => `basemap-${key}`;
 function buildBasemapStyle(visibleBasemap: BasemapKey): StyleSpecification {
     return {
         version: 8,
-        // No `glyphs` on purpose: the map draws no text yet, so no layer with a text label may be added to it.
-        // Labels arrive once the glyph ranges are built and served from the app's assets.
+        // The fonts a layer's text label can use are the app's own files; see map-glyphs.ts.
+        glyphs: mapGlyphsUrl(document.baseURI),
         sources: Object.fromEntries(
             BASEMAPS.map((basemap) => [
                 basemapLayerID(basemap.key),

@@ -52,6 +52,10 @@ npm run lint-fix
 
 # Unit tests (Karma)
 npm test
+
+# Browser tests (Playwright; serves the app on http://localhost:8219 and stubs every API call,
+# so no API, database or sign-in is needed). First time: npx playwright install chromium
+npm run e2e
 ```
 
 ### Database & Code Generation (from Build/ directory)
