@@ -74,7 +74,7 @@ npm test
 | Project | Role |
 |---|---|
 | **Neptune.API** | REST API (JWT Bearer auth, Swagger/OpenAPI) — consumed by Angular SPA |
-| **Neptune.ExternalAPI** | Public-facing external API (Scalar docs, API-key auth) — e.g. PowerBI/Web Services consumers |
+| **Neptune.ExternalAPI** | Public-facing external API (Scalar docs, API-key auth) — e.g. PowerBI/Web Services consumers. The one exception to the API key is `/ogc` (OGC API – Features, for GIS software): open to anyone, rate limited per address, and serving only map layers whose registry entry lists `PublicAttributes` (none yet) |
 | **Neptune.Web** | Angular 21 SPA — outputs to `wwwroot/`, served as static files |
 | **Neptune.EFModels** | Database-first EF Core entities, generated from SQL Server schema |
 | **Neptune.Models** | Hand-written DTOs (Dto, UpsertDto, SimpleDto, GridDto variants) |
@@ -83,7 +83,7 @@ npm test
 | **Neptune.Jobs** | Hangfire background jobs (HRU refresh, trash stats, network solves) |
 | **Neptune.GDALAPI** | Microservice for File Geodatabase ↔ GeoJSON conversions, running GDAL in-process via MaxRev.Gdal (formerly shelled out to ogr2ogr/ogrinfo on the osgeo image) |
 | **Neptune.OverlayAPI** | Microservice computing LGU/TGU/PLGU polygon overlays in-process on NetTopologySuite (formerly Neptune.QGISAPI/QGIS) |
-| **Neptune.MapLayers** | Map layers served by Neptune.API under `map-layers/*` (vector tiles, PMTiles, GeoJSON): a reusable kit (`Kit/`) plus Neptune's layer registry (`Layers/`). Reads the database with its own read-only connection (`MapLayerConnectionString`) |
+| **Neptune.MapLayers** | Map layers served by Neptune.API under `map-layers/*` (vector tiles, PMTiles, GeoJSON): a reusable kit (`Kit/`) plus Neptune's layer registry (`Layers/`). Reads the database with its own read-only connection (`MapLayerConnectionString`). Also holds the `/ogc` endpoints (`Ogc/`), which only Neptune.ExternalAPI serves |
 | **Neptune.Tests** | MSTest unit tests with ApprovalTests |
 
 ### Data Flow
