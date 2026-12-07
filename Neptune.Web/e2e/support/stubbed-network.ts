@@ -220,20 +220,28 @@ export class NetworkLog {
     public geoServerRequests(): URL[] {
         return this.requests.filter((url) => GEOSERVER_URL.test(url.href));
     }
+
+    /** Drop what has been recorded so far: for a test that makes a stray request on purpose. */
+    public forget(): void {
+        this.requests.length = 0;
+        this.unstubbed.length = 0;
+    }
 }
 
 /**
- * Route every request the page makes. `api` gives the JSON for API paths a page needs beyond the defaults
- * (or in place of one): `{ "/treatment-bmps": [...] }`.
+ * Route every request the page makes. `appOrigin` is the server the app itself is served from; only requests
+ * to it go through. `api` gives the JSON for API paths a page needs beyond the defaults (or in place of one):
+ * `{ "/treatment-bmps": [...] }`.
  */
-export async function stubNetwork(page: Page, api: Record<string, unknown> = {}): Promise<NetworkLog> {
+export async function stubNetwork(page: Page, appOrigin: string, api: Record<string, unknown> = {}): Promise<NetworkLog> {
     const log = new NetworkLog();
 
     await page.route("**/*", async (route: Route) => {
         const request = route.request();
         const url = new URL(request.url());
-        if (url.hostname === "localhost" || url.protocol === "data:" || url.protocol === "blob:") {
-            // The app's own files, from the dev server.
+        if (url.origin === appOrigin || url.protocol === "data:" || url.protocol === "blob:") {
+            // The app's own files, from the dev server. Another port on this machine is another server (a local
+            // API or GeoServer, say) and is held to the stubs like any other.
             return route.continue();
         }
         log.requests.push(url);
@@ -276,11 +284,14 @@ export const test = base.extend<StubbedNetworkFixtures>({
     api: [{}, { option: true }],
     // Automatic: a test that never mentions `network` is stubbed and checked all the same.
     network: [
-        async ({ page, api }, use) => {
+        async ({ page, api, baseURL }, use) => {
+            if (!baseURL) {
+                throw new Error("The browser tests need `use.baseURL` (playwright.config.ts): it is the one server a page may reach.");
+            }
             const pageErrors: string[] = [];
             page.on("pageerror", (error) => pageErrors.push(error.message));
 
-            const log = await stubNetwork(page, api);
+            const log = await stubNetwork(page, new URL(baseURL).origin, api);
             await use(log);
 
             expect(log.unstubbed, "requests no stub answered").toEqual([]);
