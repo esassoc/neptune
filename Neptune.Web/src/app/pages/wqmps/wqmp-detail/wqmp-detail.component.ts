@@ -163,7 +163,7 @@ export class WqmpDetailComponent implements OnInit, OnChanges {
             items.push(panelItemForMapLayer("delineations", MapLayerKey.Delineations, "delineation", on.delineations, this.delineationsLayer()));
         }
         if (view?.treatmentBMPs) {
-            items.push({ key: "treatmentBMPs", title: "Treatment BMPs", visible: on.treatmentBMPs });
+            items.push({ key: "treatmentBMPs", title: "Treatment BMPs", visible: on.treatmentBMPs, pin: "orange" });
         }
         return items;
     });

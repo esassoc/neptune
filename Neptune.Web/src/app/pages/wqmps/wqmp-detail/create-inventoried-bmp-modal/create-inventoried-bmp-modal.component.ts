@@ -82,7 +82,7 @@ export class CreateInventoriedBMPModalComponent implements OnInit {
             });
         }
         if (this.existingBMPs) {
-            items.push({ key: "existingBMPs", title: "Existing BMPs on this WQMP", visible: on.existingBMPs });
+            items.push({ key: "existingBMPs", title: "Existing BMPs on this WQMP", visible: on.existingBMPs, pin: "orange" });
         }
         return items;
     });

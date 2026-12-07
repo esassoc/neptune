@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, model, signal, untracked } from "@angular/core";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { ringsOfGeometry } from "src/app/shared/components/map/map-draw-rings";
-import { MapDrawGeometry, MapDrawService } from "src/app/shared/components/map/map-draw.service";
+import { MapDrawGeometry, MapDrawService, MapSnapShapes } from "src/app/shared/components/map/map-draw.service";
 import { MapGeojsonLayerComponent } from "src/app/shared/components/map/map-geojson-layer/map-geojson-layer.component";
 import { isMapUsable } from "src/app/shared/components/map/map-layer-order";
 import { MapLayerStyleLayer, outlineStyleLayers } from "src/app/shared/components/map/map-layer-styles";
@@ -54,6 +54,12 @@ export class MapPolygonEditorComponent {
     public readonly sortOrder = input(0);
     /** How the shape is drawn while it is not being edited. */
     public readonly styleLayers = input<MapLayerStyleLayer[]>(outlineStyleLayers(POLYGON_EDITOR_COLOR, 2, 0.4));
+    /**
+     * What else on the map a corner of this shape snaps to, when it is placed or dragged within 20 pixels:
+     * the corners and edges of neighbouring shapes, a line, a pin's point. One collection or a list of
+     * them. The shape's own other parts and holes are always snapped to.
+     */
+    public readonly snapTo = input<MapSnapShapes>(null);
 
     /** "idle", "drawing" a new shape, or "editing" one. */
     public readonly mode = this.draw.mode;
@@ -64,6 +70,16 @@ export class MapPolygonEditorComponent {
     public readonly hasSeveralOutlines = computed(() => {
         const geometry = this.geometry();
         return geometry ? ringsOfGeometry(geometry).length > 1 : false;
+    });
+    /** True while a shape being drawn has a corner to take back. */
+    public readonly canUndoCorner = this.draw.canUndoCorner;
+    /** Whether corners snap. The user switches it with the Snapping button. */
+    public readonly isSnapping = this.draw.isSnapping;
+    /** True when there is something for a corner to snap to, and so a reason to offer the switch. */
+    public readonly hasSnapTargets = computed(() => {
+        const shapes = this.snapTo();
+        const collections = !shapes ? [] : "features" in shapes ? [shapes] : shapes;
+        return collections.some((collection) => (collection?.features.length ?? 0) > 0) || this.hasSeveralOutlines();
     });
 
     /** The shape at rest, as GeoJSON for the layer that draws it; nothing while the drawing tool has it. */
@@ -84,6 +100,11 @@ export class MapPolygonEditorComponent {
             if (map && isMapUsable(map)) {
                 untracked(() => this.draw.attach(map));
             }
+        });
+
+        effect(() => {
+            const shapes = this.snapTo();
+            untracked(() => this.draw.setSnapShapes(shapes));
         });
 
         // What the user does to the shape goes to the page as it happens.
@@ -185,6 +206,16 @@ export class MapPolygonEditorComponent {
         this.draw.stop();
         this.error.set(null);
         this.write(null);
+    }
+
+    /** Take back the corner placed last in the shape being drawn. */
+    public undoLastCorner(): void {
+        this.draw.undoLastCorner();
+    }
+
+    /** Turn snapping off, to put a corner near another shape without landing on it, or back on. */
+    public toggleSnapping(): void {
+        this.draw.setSnapping(!this.draw.isSnapping());
     }
 
     /**

@@ -13,6 +13,9 @@
                 <label class="panel-item__toggle">
                     <input type="checkbox" [checked]="item.visible" (change)="onToggle(item, $event)" />
                     <span class="panel-item__title">{{ item.title }}</span>
+                    @if (item.pin) {
+                        <img class="legend-pin" [src]="pinUrl(item.pin)" alt="" />
+                    }
                     @if (item.legend?.length === 1) {
                         <span
                             class="legend-swatch"

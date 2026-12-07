@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, effect, inject, input, output, sign
 import type { FilterSpecification, LngLat, Map as MapLibreMap, MapMouseEvent, MapSourceDataEvent, PointLike, VectorTileSource } from "maplibre-gl";
 import { MapLayerManifestService } from "src/app/shared/components/map/map-layer-manifest.service";
 import { findLayerToInsertBelow, forgetStyleLayers, isMapUsable, rememberStyleLayers } from "src/app/shared/components/map/map-layer-order";
-import { combineFilters, getMapLayerStyle, MapLayerStyleDefinition, toLayerSpecifications, withClickTarget } from "src/app/shared/components/map/map-layer-styles";
+import { combineFilters, getMapLayerStyle, MapLayerStyleDefinition, toLayerSpecifications, withClickTarget, withHover } from "src/app/shared/components/map/map-layer-styles";
 import { addStyleImages } from "src/app/shared/components/map/map-style-images";
 import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
 import { MapLayerManifestItemDto } from "src/app/shared/generated/model/map-layer-manifest-item-dto";
@@ -86,6 +86,13 @@ export class MapLayerComponent {
     private layerIDs: string[] = [];
     private isOverFeature = false;
     private wasHidden = false;
+
+    /**
+     * The feature-state key that marks the shape under the pointer. Components showing one layer key share a
+     * source, and so its feature state; a key of its own keeps one component's highlight out of another's style.
+     */
+    private readonly hoverStateKey = `hover${this.instanceNumber}`;
+    private hoveredID: number | string | null = null;
 
     constructor() {
         // Add the layer when the map arrives; rebuild it if the layer key or the style variant changes, or
@@ -257,8 +264,9 @@ export class MapLayerComponent {
             return;
         }
         this.error.set(null);
-        // A layer that takes clicks must be clickable anywhere inside a shape, also when its style only outlines it.
-        const definition = isInteractive ? withClickTarget(style) : style;
+        // A layer that takes clicks must be clickable anywhere inside a shape, also when its style only outlines
+        // it, and its shapes fill in under the pointer to show that they can be clicked.
+        const definition = isInteractive ? withHover(withClickTarget(style), this.hoverStateKey) : style;
 
         const sourceID = `map-layer-${layerKey}`;
         const useCounts = sourceUseCounts.get(map) ?? new Map<string, number>();
@@ -290,10 +298,13 @@ export class MapLayerComponent {
 
         map.on("click", this.onMapClick);
         map.on("mousemove", this.onMapMouseMove);
+        map.on("mouseout", this.onMapMouseOut);
         this.isAttached.set(true);
     }
 
     private detach(): void {
+        // While the source can still be named: its other users keep its feature state.
+        this.setHovered(null);
         const map = this.attachedMap;
         const sourceID = this.currentSourceID;
         const layerIDs = this.layerIDs;
@@ -320,6 +331,7 @@ export class MapLayerComponent {
         }
         map.off("click", this.onMapClick);
         map.off("mousemove", this.onMapMouseMove);
+        map.off("mouseout", this.onMapMouseOut);
         if (this.isOverFeature) {
             map.getCanvas().style.cursor = "";
             this.isOverFeature = false;
@@ -342,6 +354,9 @@ export class MapLayerComponent {
         }
         for (const layerID of this.layerIDs) {
             map.setLayoutProperty(layerID, "visibility", visible ? "visible" : "none");
+        }
+        if (!visible) {
+            this.setHovered(null);
         }
         // A hidden live layer stops checking for new versions, so it catches up when it is shown again.
         if (visible && this.wasHidden && this.manifestItem?.Refresh === RefreshPattern.Live) {
@@ -375,18 +390,15 @@ export class MapLayerComponent {
         }
         // The first feature is the one drawn on top. A feature with no id is a dot standing in for a shape too
         // small to see at this zoom; it can't be identified, so it is skipped.
-        const idAttribute = this.manifestItem?.IDAttribute;
-        const idOf = (candidate: { id?: number | string; properties?: unknown }): number | string | null =>
-            candidate.id ?? (idAttribute ? ((candidate.properties ?? {}) as Record<string, number | string | undefined>)[idAttribute] : undefined) ?? null;
-        const identifiable = this.featuresAt(map, event.point).filter((candidate) => idOf(candidate) != null);
+        const identifiable = this.featuresAt(map, event.point).filter((candidate) => this.idOf(candidate) != null);
         const feature = identifiable[0];
         if (!feature) {
             return;
         }
         const properties = (feature.properties ?? {}) as Record<string, unknown>;
-        const id = idOf(feature);
+        const id = this.idOf(feature);
         // A shape comes back once per style layer and once per tile it crosses; each id is listed once.
-        const ids = [...new Set(identifiable.map((candidate) => idOf(candidate)!))];
+        const ids = [...new Set(identifiable.map((candidate) => this.idOf(candidate)!))];
         this.featureClick.emit({ layerKey: this.layerKey(), id, ids, properties, lngLat: event.lngLat });
     };
 
@@ -395,10 +407,41 @@ export class MapLayerComponent {
         if (!map) {
             return;
         }
-        const isOver = this.interactive() && this.visible() && this.layerIDs.length > 0 && this.featuresAt(map, event.point).length > 0;
+        const features = this.interactive() && this.visible() && this.layerIDs.length > 0 ? this.featuresAt(map, event.point) : [];
+        const isOver = features.length > 0;
         if (isOver !== this.isOverFeature) {
             this.isOverFeature = isOver;
             map.getCanvas().style.cursor = isOver ? "pointer" : "";
         }
+        // The shape a click here would pick.
+        this.setHovered(features.map((candidate) => this.idOf(candidate)).find((id) => id != null) ?? null);
     };
+
+    private readonly onMapMouseOut = (): void => this.setHovered(null);
+
+    private idOf(candidate: { id?: number | string; properties?: unknown }): number | string | null {
+        const idAttribute = this.manifestItem?.IDAttribute;
+        return candidate.id ?? (idAttribute ? ((candidate.properties ?? {}) as Record<string, number | string | undefined>)[idAttribute] : undefined) ?? null;
+    }
+
+    /** Moves this component's highlight to the shape with `id`, or takes it away. */
+    private setHovered(id: number | string | null): void {
+        const previous = this.hoveredID;
+        if (id === previous) {
+            return;
+        }
+        this.hoveredID = id;
+        const map = this.attachedMap;
+        const source = this.currentSourceID;
+        const sourceLayer = this.manifestItem?.SourceLayer;
+        if (!map || !source || !sourceLayer || !isMapUsable(map) || !map.getSource(source)) {
+            return;
+        }
+        if (previous != null) {
+            map.setFeatureState({ source, sourceLayer, id: previous }, { [this.hoverStateKey]: false });
+        }
+        if (id != null) {
+            map.setFeatureState({ source, sourceLayer, id }, { [this.hoverStateKey]: true });
+        }
+    }
 }

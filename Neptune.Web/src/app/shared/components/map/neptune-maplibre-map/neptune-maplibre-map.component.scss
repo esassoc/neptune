@@ -34,6 +34,15 @@
     gap: $spacing-100;
 }
 
+// The street labels switch, then the basemap picker; on a narrow map the picker drops under the switch.
+.basemap-controls {
+    flex-shrink: 0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: $spacing-100;
+}
+
 .basemap-picker {
     flex-shrink: 0;
     display: flex;
@@ -66,6 +75,51 @@
         background: $primary;
         color: $white;
         font-weight: 600;
+    }
+}
+
+// Bottom centre, clear of the scale (left) and the attribution (right). It says a layer is on its way and
+// never takes a click from the map under it.
+.map-loading {
+    position: absolute;
+    bottom: $spacing-200;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 2;
+    pointer-events: none;
+}
+
+.map-loading__note {
+    display: inline-flex;
+    align-items: center;
+    gap: $spacing-100;
+    padding: $spacing-100 $spacing-200;
+    border: 2px solid rgba(0, 0, 0, 0.2);
+    border-radius: $border-radius-200;
+    background: $white;
+    color: $gray-900;
+    font-size: $type-size-200;
+    white-space: nowrap;
+}
+
+.map-loading__spinner {
+    width: 0.9em;
+    height: 0.9em;
+    border: 2px solid $gray-300;
+    border-top-color: $primary;
+    border-radius: 50%;
+    animation: map-loading-spin 0.8s linear infinite;
+}
+
+@keyframes map-loading-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .map-loading__spinner {
+        animation-duration: 3s;
     }
 }
 

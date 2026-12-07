@@ -4,6 +4,7 @@ import { findLayerToInsertBelow, forgetStyleLayers, isMapUsable, rememberStyleLa
 import { createMapPinElement, MAP_PIN_HEIGHT, MapPinColor, setMapPinColor, togglePopupFromKeyboard } from "src/app/shared/components/map/map-marker/map-marker.component";
 import {
     ClusterSighting,
+    coverageOfPoints,
     findPinByID,
     groupPinsByPosition,
     isSameCluster,
@@ -24,6 +25,11 @@ const CLUSTER_MAX_ZOOM = 16;
 /** The zoom the map goes to for one chosen point: the first at which it is sure to have a pin of its own. */
 const SINGLE_PIN_ZOOM = CLUSTER_MAX_ZOOM + 1;
 
+/** The ground a cluster's pins cover, shown while the pointer is on the cluster: the blue of the Leaflet maps' clusters. */
+const COVERAGE_COLOR = "#3388ff";
+const COVERAGE_FILL_OPACITY = 0.2;
+const COVERAGE_OUTLINE_WIDTH = 3;
+
 let nextInstanceNumber = 1;
 
 /** A click on a pin whose points have ids (`idProperty`). */
@@ -42,7 +48,8 @@ interface ShownPin {
 /**
  * Many points on a MapLibre map, drawn as pins, with nearby pins gathered into a numbered cluster while
  * zoomed out. Clicking a cluster zooms in to open it; clicking a pin shows `popupContent` for that point,
- * and for any other points at the same spot.
+ * and for any other points at the same spot. While the pointer, or the keyboard focus, is on a cluster the
+ * map outlines the ground its pins cover (`showCoverageOnHover`).
  *
  * With `idProperty` the points are records one of which can be the selected one: its pin is drawn in
  * `selectedPinColor`, a click on a pin emits `pinClick`, and with `goToSelected` the map goes to the
@@ -86,6 +93,8 @@ export class MapPointClusterLayerComponent {
      * zoom: right for a handful of points the page is about, each of which the user came to see.
      */
     public readonly cluster = input(true);
+    /** Outline the ground a cluster's pins cover while the pointer or the keyboard focus is on it. */
+    public readonly showCoverageOnHover = input(true);
     /** The property that holds a point's id. Null when the points are not records to pick between. */
     public readonly idProperty = input<string | null>(null);
     /** The id of the selected record; its pin is drawn in `selectedPinColor`. */
@@ -107,7 +116,18 @@ export class MapPointClusterLayerComponent {
      * It also gives the pins and clusters their place in the page's draw order.
      */
     private readonly sourceLayerID = `${this.sourceID}-points`;
-    private readonly layerIDs: readonly string[] = [this.sourceLayerID];
+    /** The ground the cluster under the pointer covers; empty the rest of the time. */
+    private readonly coverageSourceID = `${this.sourceID}-coverage`;
+    private readonly coverageFillLayerID = `${this.coverageSourceID}-fill`;
+    private readonly coverageLineLayerID = `${this.coverageSourceID}-line`;
+    private readonly layerIDs: readonly string[] = [this.coverageFillLayerID, this.coverageLineLayerID, this.sourceLayerID];
+    /** The cluster the pointer is on, and the cluster with the keyboard focus. Either keeps its coverage shown; the pointer's comes first. */
+    private hoveredCluster: { id: number; count: number } | null = null;
+    private focusedCluster: { id: number; count: number } | null = null;
+    /** The cluster whose coverage is shown, or was last asked for. */
+    private coveredClusterID: number | null = null;
+    /** Counts up each time the coverage is shown or cleared, so an answer that comes back late is dropped. */
+    private coverageRequest = 0;
     private readonly isAttached = signal(false);
     private attachedMap: MapLibreMap | null = null;
     private clusterMarkers = new Map<number, { marker: Marker; sighting: ClusterSighting }>();
@@ -277,6 +297,28 @@ export class MapPointClusterLayerComponent {
             data: data ? withPinIndex(data) : EMPTY_FEATURE_COLLECTION,
             ...(this.cluster() ? { cluster: true, clusterRadius: CLUSTER_RADIUS_PIXELS, clusterMaxZoom: CLUSTER_MAX_ZOOM } : {}),
         });
+        const beforeID = findLayerToInsertBelow(map, this.sortOrder());
+        map.addSource(this.coverageSourceID, { type: "geojson", data: EMPTY_FEATURE_COLLECTION });
+        map.addLayer(
+            {
+                id: this.coverageFillLayerID,
+                type: "fill",
+                source: this.coverageSourceID,
+                filter: ["==", ["geometry-type"], "Polygon"],
+                paint: { "fill-color": COVERAGE_COLOR, "fill-opacity": COVERAGE_FILL_OPACITY },
+            },
+            beforeID
+        );
+        map.addLayer(
+            {
+                id: this.coverageLineLayerID,
+                type: "line",
+                source: this.coverageSourceID,
+                layout: { "line-join": "round", "line-cap": "round" },
+                paint: { "line-color": COVERAGE_COLOR, "line-width": COVERAGE_OUTLINE_WIDTH },
+            },
+            beforeID
+        );
         map.addLayer(
             {
                 id: this.sourceLayerID,
@@ -285,7 +327,7 @@ export class MapPointClusterLayerComponent {
                 paint: { "circle-radius": 0, "circle-opacity": 0 },
                 layout: { visibility: this.visible() ? "visible" : "none" },
             },
-            findLayerToInsertBelow(map, this.sortOrder())
+            beforeID
         );
         this.attachedMap = map;
         rememberStyleLayers(map, this.layerIDs, this.sortOrder());
@@ -318,11 +360,74 @@ export class MapPointClusterLayerComponent {
         map.off("move", this.queueUpdate);
         map.off("moveend", this.updateMarkers);
         map.off("idle", this.updateMarkers);
-        if (map.getLayer(this.sourceLayerID)) {
-            map.removeLayer(this.sourceLayerID);
+        for (const layerID of this.layerIDs) {
+            if (map.getLayer(layerID)) {
+                map.removeLayer(layerID);
+            }
         }
-        if (map.getSource(this.sourceID)) {
-            map.removeSource(this.sourceID);
+        for (const sourceID of [this.sourceID, this.coverageSourceID]) {
+            if (map.getSource(sourceID)) {
+                map.removeSource(sourceID);
+            }
+        }
+    }
+
+    /** Outline the ground a cluster's pins cover. The map is asked for the cluster's points, which it holds. */
+    private async showCoverage(clusterID: number, pointCount: number): Promise<void> {
+        const map = this.attachedMap;
+        const source = this.source();
+        if (!map || !source || !this.showCoverageOnHover()) {
+            return;
+        }
+        const request = ++this.coverageRequest;
+        this.coveredClusterID = clusterID;
+        try {
+            const points = await source.getClusterLeaves(clusterID, pointCount, 0);
+            if (request !== this.coverageRequest || this.attachedMap !== map || !isMapUsable(map)) {
+                return;
+            }
+            const coverage = coverageOfPoints(points.flatMap((point) => (point.geometry.type === "Point" ? [point.geometry.coordinates] : [])));
+            const coverageSource = map.getSource(this.coverageSourceID) as GeoJSONSource | undefined;
+            coverageSource?.setData(coverage ? { type: "Feature", geometry: coverage, properties: {} } : EMPTY_FEATURE_COLLECTION);
+        } catch {
+            // The cluster is gone (the data changed under the pointer); there is nothing to outline.
+        }
+    }
+
+    /**
+     * Show the coverage of the cluster the pointer is on, or failing that of the one with the keyboard focus,
+     * and none when there is neither. The pointer leaving a cluster that still has the focus, or the focus
+     * leaving one the pointer is still on, changes nothing.
+     */
+    private refreshCoverage(): void {
+        const cluster = this.hoveredCluster ?? this.focusedCluster;
+        if (!cluster) {
+            this.hideCoverage();
+        } else if (cluster.id !== this.coveredClusterID) {
+            void this.showCoverage(cluster.id, cluster.count);
+        }
+    }
+
+    /** A cluster taken off the map from under the pointer or the focus never sees either leave. */
+    private forgetCluster(clusterID: number): void {
+        if (this.hoveredCluster?.id === clusterID) {
+            this.hoveredCluster = null;
+        }
+        if (this.focusedCluster?.id === clusterID) {
+            this.focusedCluster = null;
+        }
+        this.refreshCoverage();
+    }
+
+    private hideCoverage(): void {
+        this.coverageRequest++;
+        if (this.coveredClusterID === null) {
+            return;
+        }
+        this.coveredClusterID = null;
+        const map = this.attachedMap;
+        if (map && isMapUsable(map)) {
+            (map.getSource(this.coverageSourceID) as GeoJSONSource | undefined)?.setData(EMPTY_FEATURE_COLLECTION);
         }
     }
 
@@ -393,6 +498,7 @@ export class MapPointClusterLayerComponent {
             if (!feature || !isSameCluster(shown.sighting, sighting(feature), twoPixelsInDegrees)) {
                 shown.marker.remove();
                 this.clusterMarkers.delete(clusterID);
+                this.forgetCluster(clusterID);
             }
         }
         for (const [clusterID, feature] of current) {
@@ -520,6 +626,27 @@ export class MapPointClusterLayerComponent {
             event.stopPropagation();
             void this.openCluster(clusterID, center);
         });
+        const cluster = { id: clusterID, count };
+        button.addEventListener("mouseenter", () => {
+            this.hoveredCluster = cluster;
+            this.refreshCoverage();
+        });
+        button.addEventListener("mouseleave", () => {
+            if (this.hoveredCluster === cluster) {
+                this.hoveredCluster = null;
+            }
+            this.refreshCoverage();
+        });
+        button.addEventListener("focus", () => {
+            this.focusedCluster = cluster;
+            this.refreshCoverage();
+        });
+        button.addEventListener("blur", () => {
+            if (this.focusedCluster === cluster) {
+                this.focusedCluster = null;
+            }
+            this.refreshCoverage();
+        });
         return button;
     }
 
@@ -544,6 +671,9 @@ export class MapPointClusterLayerComponent {
             shown.marker.remove();
         }
         this.clusterMarkers.clear();
+        this.hoveredCluster = null;
+        this.focusedCluster = null;
+        this.hideCoverage();
     }
 
     private clearPinMarkers(): void {

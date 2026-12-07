@@ -103,6 +103,13 @@
     }
 }
 
+// A layer of pins shows one of its pins, at the height the Leaflet layer list drew it.
+.legend-pin {
+    flex-shrink: 0;
+    height: 17px;
+    width: auto;
+}
+
 .legend-image {
     display: block;
     max-width: 100%;

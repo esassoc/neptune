@@ -108,3 +108,39 @@ export function pinGroupID(group: PinGroup, idProperty: string | null): number |
     }
     return null;
 }
+
+/**
+ * The ground a set of points covers: the smallest outline with no dents that holds them all, as a polygon
+ * whose ring ends where it starts. Points all in one line give that line, and a single place gives nothing.
+ * It is what a cluster shows while the pointer is on it, to say where its pins are.
+ *
+ * Longitude and latitude are treated as flat, which is true enough across one cluster.
+ */
+export function coverageOfPoints(points: Iterable<readonly number[]>): GeoJSON.Polygon | GeoJSON.LineString | null {
+    // Each place once, left to right and then bottom to top.
+    const places = [...new Map([...points].map((point) => [`${point[0]}|${point[1]}`, [point[0], point[1]] as [number, number]])).values()].sort(
+        (a, b) => a[0] - b[0] || a[1] - b[1]
+    );
+    if (places.length < 2) {
+        return null;
+    }
+    // Which way the path origin → a → b turns: above zero to the left, below to the right, zero for straight on.
+    const turn = (origin: [number, number], a: [number, number], b: [number, number]) => (a[0] - origin[0]) * (b[1] - origin[1]) - (a[1] - origin[1]) * (b[0] - origin[0]);
+    // Walk the places one way for the lower edge and back for the upper, dropping any that would dent it.
+    const edge = (ordered: [number, number][]): [number, number][] => {
+        const kept: [number, number][] = [];
+        for (const place of ordered) {
+            while (kept.length >= 2 && turn(kept[kept.length - 2], kept[kept.length - 1], place) <= 0) {
+                kept.pop();
+            }
+            kept.push(place);
+        }
+        // Its last place is the other edge's first.
+        return kept.slice(0, -1);
+    };
+    const outline = [...edge(places), ...edge([...places].reverse())];
+    if (outline.length < 3) {
+        return { type: "LineString", coordinates: [places[0], places[places.length - 1]] };
+    }
+    return { type: "Polygon", coordinates: [[...outline, outline[0]]] };
+}

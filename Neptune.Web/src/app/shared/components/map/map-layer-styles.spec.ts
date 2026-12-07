@@ -6,6 +6,8 @@ import {
     CURRENT_LOAD_CLASSES,
     DELINEATION_RULES,
     getMapLayerStyle,
+    HOVER_FILL_OPACITY,
+    HOVER_LAYER_ID,
     keepIDsFilter,
     LAND_USE_BLOCK_RULES,
     LOAD_DELTA_CLASSES,
@@ -19,6 +21,7 @@ import {
     TRASH_CAPTURE_STATUS_RULES,
     toLayerSpecifications,
     withClickTarget,
+    withHover,
 } from "src/app/shared/components/map/map-layer-styles";
 import { MAP_GLYPH_FONT_STACKS, mapGlyphsUrl } from "src/app/shared/components/map/map-glyphs";
 import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
@@ -57,6 +60,12 @@ describe("map layer styles", () => {
                 const style = asStyle(definition);
                 style.layers = toLayerSpecifications(definition, "test", "layer", "layer", ["==", ["get", "StormwaterJurisdictionID"], 1]);
                 expect(validateStyleMin(style).map((error) => error.message)).toEqual([]);
+            });
+
+            it("is still valid as a layer that takes clicks, with its click target and hover fill", () => {
+                const clickable = withHover(withClickTarget(definition), "hover1");
+                expect(clickable.layers.filter((layer) => layer.id === HOVER_LAYER_ID).length).toBe(1);
+                expect(validateStyleMin(asStyle(clickable)).map((error) => error.message)).toEqual([]);
             });
 
             it("has a legend row for something it draws, with unique labels", () => {
@@ -153,6 +162,56 @@ describe("map layer styles", () => {
         const filled = getMapLayerStyle(MapLayerKey.Parcels, "parcel");
 
         expect(withClickTarget(filled)).toBe(filled);
+    });
+
+    it("fills the shape under the pointer, and no other, in the style's own colour", () => {
+        const outlined = getMapLayerStyle(MapLayerKey.RegionalSubbasins, "regionalSubbasin");
+        const hoverable = withHover(withClickTarget(outlined), "hover7");
+        const hover = hoverable.layers.find((layer) => layer.id === HOVER_LAYER_ID)!;
+        const paint = hover.paint as Record<string, unknown>;
+
+        // An outline-only style has no fill colour to deepen; its line's colour is used.
+        const line = outlined.layers.find((layer) => layer.type === "line")!;
+        expect(paint["fill-color"]).toEqual((line.paint as Record<string, unknown>)["line-color"]);
+        expect(hover.minzoom).toBe(REGIONAL_SUBBASIN_MIN_ZOOM);
+
+        const opacity = expression.createExpression(paint["fill-opacity"], "layers[0].paint.fill-opacity");
+        if (opacity.result !== "success") {
+            throw new Error(opacity.value.map((error) => error.message).join("; "));
+        }
+        const shape = { type: 3, properties: {} } as any;
+        expect(opacity.value.evaluate({ zoom: 12 }, shape, {})).toBe(0);
+        expect(opacity.value.evaluate({ zoom: 12 }, shape, { hover7: true })).toBe(HOVER_FILL_OPACITY);
+        // Another component's highlight on the same source is not this one's.
+        expect(opacity.value.evaluate({ zoom: 12 }, shape, { hover8: true })).toBe(0);
+        // The style itself is not changed.
+        expect(outlined.layers.some((layer) => layer.id === HOVER_LAYER_ID)).toBe(false);
+    });
+
+    it("puts the hover fill over a style's shapes and under its labels", () => {
+        const parcels = getMapLayerStyle(MapLayerKey.Parcels, "parcel");
+        const layers = withHover(parcels, "hover1").layers;
+        const firstLabel = layers.findIndex((layer) => layer.type === "symbol");
+
+        expect(firstLabel).toBeGreaterThan(0);
+        expect(layers[firstLabel - 1].id).toBe(HOVER_LAYER_ID);
+
+        // A hatched fill has no one colour; the outline's colour stands in.
+        const hatched = getMapLayerStyle(MapLayerKey.OnlandVisualTrashAssessmentAreas, "ovtaScore");
+        const hover = withHover(hatched, "hover1").layers.find((layer) => layer.id === HOVER_LAYER_ID)!;
+        expect((hover.paint as Record<string, unknown>)["fill-color"]).toEqual(
+            (hatched.layers.find((layer) => layer.type === "line")!.paint as Record<string, unknown>)["line-color"]
+        );
+    });
+
+    it("fills a parcel under the pointer in a colour of its own, its fill being too pale to show", () => {
+        const parcels = getMapLayerStyle(MapLayerKey.Parcels, "parcel");
+        const hover = withHover(parcels, "hover1").layers.find((layer) => layer.id === HOVER_LAYER_ID)!;
+        const ownFill = parcels.layers.find((layer) => layer.type === "fill")!;
+
+        expect(parcels.hoverColor).toBeDefined();
+        expect((hover.paint as Record<string, unknown>)["fill-color"]).toBe(parcels.hoverColor);
+        expect(parcels.hoverColor).not.toBe((ownFill.paint as Record<string, unknown>)["fill-color"]);
     });
 
     it("filters a layer to some ids: no list keeps everything, an empty list keeps nothing", () => {

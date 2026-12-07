@@ -6,23 +6,42 @@
         <div #container class="map-canvas"></div>
         <div class="map-top-right">
             @if (showBasemapPicker()) {
-                <div class="basemap-picker" role="group" aria-label="Basemap">
-                    @for (basemap of basemaps; track basemap.key) {
+                <div class="basemap-controls">
+                    <div class="basemap-picker">
                         <button
                             type="button"
                             class="basemap-option"
-                            [class.basemap-option--active]="basemap.key === activeBasemap()"
-                            [attr.aria-pressed]="basemap.key === activeBasemap()"
-                            (click)="setBasemap(basemap.key)">
-                            {{ basemap.label }}
+                            [class.basemap-option--active]="streetLabelsOn()"
+                            [attr.aria-pressed]="streetLabelsOn()"
+                            title="Show road names over the basemap"
+                            (click)="toggleStreetLabels()">
+                            Street Labels
                         </button>
-                    }
+                    </div>
+                    <div class="basemap-picker" role="group" aria-label="Basemap">
+                        @for (basemap of basemaps; track basemap.key) {
+                            <button
+                                type="button"
+                                class="basemap-option"
+                                [class.basemap-option--active]="basemap.key === activeBasemap()"
+                                [attr.aria-pressed]="basemap.key === activeBasemap()"
+                                (click)="setBasemap(basemap.key)">
+                                {{ basemap.label }}
+                            </button>
+                        }
+                    </div>
                 </div>
             }
             <!-- A page's own controls (the layer panel, say) stack under the basemap picker. -->
             <ng-content select="[mapTopRight]"></ng-content>
             @if (showDrainageAreaTrace()) {
                 <map-drainage-area-trace [map]="map()"></map-drainage-area-trace>
+            }
+        </div>
+        <!-- Always in the page, so a screen reader announces the note when it comes up. -->
+        <div class="map-loading" role="status">
+            @if (isLoadingLayers()) {
+                <span class="map-loading__note"><span class="map-loading__spinner" aria-hidden="true"></span> Loading map layers&hellip;</span>
             }
         </div>
         <ng-content></ng-content>

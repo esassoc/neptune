@@ -83,7 +83,7 @@ export class TrashOvtaRefineAssessmentAreaComponent {
     public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => {
         const on = this.mapLayersOn();
         return [
-            { key: "observations", title: "Observations", visible: on.observations },
+            { key: "observations", title: "Observations", visible: on.observations, pin: "violet" },
             { key: "transect", title: OVTA_TRANSECT_LAYER_TITLE, visible: on.transect, legend: OVTA_TRANSECT_LEGEND },
             parcelsWithPlansPanelItem("parcels", on.parcels, this.parcelsLayer(), this.parcelsWithPlansLayer()),
             panelItemForMapLayer("landUseBlocks", MapLayerKey.LandUseBlocks, "landUseBlock", on.landUseBlocks, this.landUseBlocksLayer()),

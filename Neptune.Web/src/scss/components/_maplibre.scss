@@ -58,6 +58,13 @@
     cursor: crosshair !important;
 }
 
+// While a polygon is being drawn (map-draw.service) every click places a corner, and one on a pin snaps to
+// the pin's point. So pins and clusters let the pointer through to the map until the drawing is finished,
+// and again for as long as a corner of the finished shape is being dragged.
+.maplibregl-canvas-container.map-drawing-shape .maplibregl-marker {
+    pointer-events: none;
+}
+
 // Popups hold links to records; keep them readable at the app's base size.
 .maplibregl-popup-content {
     font-size: $type-size-200;

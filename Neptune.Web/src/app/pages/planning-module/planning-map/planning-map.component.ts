@@ -135,7 +135,7 @@ export class PlanningMapComponent implements OnInit {
 
     private readonly referenceLayers = viewChild(MapReferenceLayersComponent);
     public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => [
-        { key: "projectBMPs", title: "Project BMPs", visible: this.projectBMPsOn(), legend: [] },
+        { key: "projectBMPs", title: "Project BMPs", visible: this.projectBMPsOn(), legend: [], pin: "violet" },
         ...(this.referenceLayers()?.panelItems() ?? []),
     ]);
 

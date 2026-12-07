@@ -104,6 +104,8 @@ export class DelineationsComponent implements OnInit {
         const selectedID = this.selectedPinID();
         return { type: "FeatureCollection", features: this.delineationShapes().features.filter((x) => x.properties?.["TreatmentBMPID"] != selectedID) };
     });
+    /** What a corner of the delineation being drawn snaps to: the other delineations, and the BMPs' pins while they show. */
+    public readonly snapShapes = computed<(GeoJSON.FeatureCollection | null)[]>(() => [this.otherDelineations(), this.projectBMPsOn() ? this.treatmentBMPPins() : null]);
     /** The selected BMP's delineation, which the drawing tool shows and edits; null when it has none. */
     public readonly selectedGeometry = computed<MapDrawGeometry | null>(() => {
         const selectedID = this.selectedPinID();
@@ -122,7 +124,7 @@ export class DelineationsComponent implements OnInit {
     public readonly referenceLayersStartOn: readonly MapReferenceLayerKey[] = [];
     private readonly referenceLayers = viewChild(MapReferenceLayersComponent);
     public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => [
-        { key: "projectBMPs", title: "Project BMPs", visible: this.projectBMPsOn(), legend: [] },
+        { key: "projectBMPs", title: "Project BMPs", visible: this.projectBMPsOn(), legend: [], pin: "violet" },
         { key: "projectDelineations", title: "Project Delineations", visible: this.projectDelineationsOn(), legend: [] },
         ...(this.referenceLayers()?.panelItems() ?? []),
     ]);

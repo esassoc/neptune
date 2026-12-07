@@ -25,6 +25,7 @@
                 noun="OVTA Area"
                 [editOnLoad]="true"
                 [editOnClick]="true"
+                [snapTo]="layersOn.transect ? transectLayer.transect() : null"
                 [sortOrder]="40"></map-polygon-editor>
         }
         <map-zoom-hint
@@ -87,6 +88,7 @@
     }
     <!-- The area's transect. The area itself is the editor's in Draw mode, and the selection in the others. -->
     <map-ovta-area-layer
+        #transectLayer
         [map]="areaMap.map()"
         [areaID]="onlandVisualTrashAssessmentArea.OnlandVisualTrashAssessmentAreaID"
         [areaVisible]="false"
