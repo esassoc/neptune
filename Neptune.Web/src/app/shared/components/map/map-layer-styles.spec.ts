@@ -10,6 +10,7 @@ import {
     LAND_USE_BLOCK_RULES,
     LOAD_DELTA_CLASSES,
     OVTA_SCORE_RULES,
+    PARCEL_LABEL_MIN_ZOOM,
     PERMIT_TYPE_RULES,
     listMapLayerStyles,
     MapLayerStyleDefinition,
@@ -19,12 +20,15 @@ import {
     toLayerSpecifications,
     withClickTarget,
 } from "src/app/shared/components/map/map-layer-styles";
+import { MAP_GLYPH_FONT_STACKS, mapGlyphsUrl } from "src/app/shared/components/map/map-glyphs";
 import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
 
 /** The style's layers on a stand-in vector source, as the layer component would add them to a map. */
 function asStyle(definition: MapLayerStyleDefinition): StyleSpecification {
     return {
         version: 8,
+        // As the map's own style has.
+        glyphs: mapGlyphsUrl("https://example.invalid/"),
         sources: { layer: { type: "vector", tiles: ["https://example.invalid/{z}/{x}/{y}.pbf"], minzoom: 0, maxzoom: 14 } },
         layers: toLayerSpecifications(definition, "test", "layer", "layer"),
     };
@@ -67,8 +71,36 @@ describe("map layer styles", () => {
             it("can be looked up by layer key and variant", () => {
                 expect(getMapLayerStyle(layerKey, styleVariant)).toBe(definition);
             });
+
+            it("labels only in a font the map has glyphs for", () => {
+                for (const layer of definition.layers) {
+                    if (layer.type !== "symbol" || layer.layout?.["text-field"] === undefined) {
+                        continue;
+                    }
+                    // Named outright: MapLibre's default fonts are not among the app's glyph files.
+                    const fonts = layer.layout["text-font"];
+                    expect(Array.isArray(fonts) && fonts.length > 0, layer.id).toBe(true);
+                    for (const font of fonts as string[]) {
+                        expect(MAP_GLYPH_FONT_STACKS, layer.id).toContain(font);
+                    }
+                }
+            });
         });
     }
+
+    it("labels each parcel with its parcel number, close in only", () => {
+        const label = getMapLayerStyle(MapLayerKey.Parcels, "parcel").layers.find((layer) => layer.type === "symbol");
+
+        expect(label.minzoom).toBe(PARCEL_LABEL_MIN_ZOOM);
+        const textFor = (properties: Record<string, unknown>) => evaluate((label.layout as Record<string, unknown>)["text-field"], properties);
+        expect(textFor({ ParcelNumber: "123-456-78" })).toBe("123-456-78");
+        // No number, no label: an empty text is not drawn.
+        expect(textFor({})).toBe("");
+    });
+
+    it("asks for glyphs from the app's own assets, leaving MapLibre's placeholders as they are", () => {
+        expect(mapGlyphsUrl("https://example.invalid/app/")).toBe("https://example.invalid/app/assets/glyphs/{fontstack}/{range}.pbf");
+    });
 
     it("rejects a broken style, so a passing check above means something", () => {
         const definition = getMapLayerStyle(MapLayerKey.Parcels, "parcel");

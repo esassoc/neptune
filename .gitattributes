@@ -25,3 +25,7 @@ Makefile          text eol=lf
 *.png     binary
 *.jepg    binary
 *.sdf     binary
+
+# Map glyph ranges (Neptune.Web/src/assets/glyphs). A small range can look like text, and a line-ending
+# conversion would corrupt it.
+*.pbf     binary

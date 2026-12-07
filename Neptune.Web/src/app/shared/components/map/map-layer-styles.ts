@@ -7,6 +7,7 @@ import type {
     LineLayerSpecification,
     SymbolLayerSpecification,
 } from "maplibre-gl";
+import { MAP_FONT_BOLD_ITALIC } from "src/app/shared/components/map/map-glyphs";
 import { hatchPatternID } from "src/app/shared/components/map/map-hatch-pattern";
 import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
 
@@ -17,12 +18,13 @@ import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
  * those when it knows which source the manifest gave it. The legend rows come from the same rule tables the
  * paint expressions are built from, so the legend can't drift from what is drawn.
  *
- * The map draws no text yet: its style sets no `glyphs`, so no layer defined here may have a text label.
+ * A text label must name its `text-font`, and only a font from map-glyphs.ts: the map has glyphs for those
+ * and no others, and MapLibre draws nothing, without an error, for a font it can't fetch.
  */
 
 /**
  * A fill, line, circle or symbol layer without its source. `id` is a suffix; the caller prefixes it to make
- * it unique on the map. A symbol layer may place an image (an arrowhead along a line, say) but not text.
+ * it unique on the map. A symbol layer may place an image (an arrowhead along a line, say) or a text label.
  */
 export type MapLayerStyleLayer =
     | Omit<FillLayerSpecification, "source" | "source-layer">
@@ -85,7 +87,7 @@ export function highlightLegendRow(label: string): MapLayerLegendRow {
 // ---------------------------------------------------------------------------------------------------------
 // parcel (from the GeoServer style parcel.sld): a faint grey fill and a grey outline.
 // The fill is nearly invisible on purpose; it is what makes a parcel clickable anywhere inside it.
-// The SLD's parcel-number labels are left out until glyphs are served.
+// Close in, each parcel carries its parcel number, in white with a grey halo as the SLD drew it.
 // ---------------------------------------------------------------------------------------------------------
 
 const PARCEL_FILL_COLOR = "#dddddd";
@@ -93,11 +95,34 @@ const PARCEL_FILL_OPACITY = 0.1;
 const PARCEL_OUTLINE_COLOR = "#bbbbbb";
 const PARCEL_OUTLINE_WIDTH = 1;
 
+/**
+ * The SLD labelled parcels below a scale of 1:10,000, which the old map reached at its zoom 16. MapLibre's
+ * zoom for the same view is one lower.
+ */
+export const PARCEL_LABEL_MIN_ZOOM = 15;
+const PARCEL_LABEL_COLOR = "#ffffff";
+const PARCEL_LABEL_HALO_COLOR = "#777777";
+
 const PARCEL_STYLE: MapLayerStyleDefinition = {
     title: "Parcels",
     layers: [
         { id: "fill", type: "fill", paint: { "fill-color": PARCEL_FILL_COLOR, "fill-opacity": PARCEL_FILL_OPACITY } },
         { id: "line", type: "line", paint: { "line-color": PARCEL_OUTLINE_COLOR, "line-width": PARCEL_OUTLINE_WIDTH } },
+        // One label inside each parcel. Where two would overlap MapLibre draws one of them, so a block of
+        // narrow lots fills in as the map is zoomed.
+        {
+            id: "label",
+            type: "symbol",
+            minzoom: PARCEL_LABEL_MIN_ZOOM,
+            layout: {
+                "text-field": ["to-string", ["get", "ParcelNumber"]],
+                "text-font": [MAP_FONT_BOLD_ITALIC],
+                "text-size": 11,
+                "text-max-width": 8,
+                "text-padding": 2,
+            },
+            paint: { "text-color": PARCEL_LABEL_COLOR, "text-halo-color": PARCEL_LABEL_HALO_COLOR, "text-halo-width": 1.5 },
+        },
     ],
     legend: [{ label: "Parcel", fill: withOpacity(PARCEL_FILL_COLOR, PARCEL_FILL_OPACITY), stroke: PARCEL_OUTLINE_COLOR }],
 };
@@ -678,7 +703,8 @@ export function toLayerSpecifications(
         const specification = { ...layer, "id": `${idPrefix}-${layer.id}`, "source": sourceID, "source-layer": sourceLayer } as
             | FillLayerSpecification
             | LineLayerSpecification
-            | CircleLayerSpecification;
+            | CircleLayerSpecification
+            | SymbolLayerSpecification;
         const filter = combineFilters(layer.filter, callerFilter);
         if (filter) {
             specification.filter = filter;
