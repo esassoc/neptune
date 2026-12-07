@@ -9,7 +9,8 @@ import { Alert } from "src/app/shared/models/alert";
 import { AlertContext } from "src/app/shared/models/enums/alert-context.enum";
 import { AlertService } from "src/app/shared/services/alert.service";
 import { CustomDropdownFilterComponent } from "src/app/shared/components/custom-dropdown-filter/custom-dropdown-filter.component";
-import { environment } from "src/environments/environment";
+import { HttpResponse } from "@angular/common/http";
+import { saveBlobResponse } from "src/app/shared/helpers/download-file";
 import { ProjectService } from "src/app/shared/generated/api/project.service";
 import { NeptunePageTypeEnum } from "src/app/shared/generated/enum/neptune-page-type-enum";
 import { NeptuneGridComponent } from "src/app/shared/components/neptune-grid/neptune-grid.component";
@@ -181,17 +182,22 @@ export class ProjectListComponent implements OnInit {
         );
     }
 
-    public downloadTreatmentBMPDelineationShapefile() {
-        return (
-            environment.geoserverMapServiceUrl +
-            "/ows?service=WFS&version=2.0&request=GetFeature&typeName=OCStormwater:TreatmentBMPDelineation&outputFormat=shape-zip&SrsName=EPSG:4326"
-        );
+    // The two spatial downloads are zipped File Geodatabases the API builds, for the projects in this list (NPT-1165).
+    public downloadTreatmentBMPDelineationGeodatabase() {
+        this.saveGeodatabase(this.projectService.downloadTreatmentBMPDelineationsForProjectsAsGdbProject("response"), "project-bmp-delineations-export.zip");
     }
 
-    public downloadTreatmentBMPLocationPointShapefile() {
-        return (
-            environment.geoserverMapServiceUrl +
-            "/ows?service=WFS&version=2.0&request=GetFeature&typeName=OCStormwater:TreatmentBMPPointLocation&outputFormat=shape-zip&SrsName=EPSG:4326"
-        );
+    public downloadTreatmentBMPLocationPointGeodatabase() {
+        this.saveGeodatabase(this.projectService.downloadTreatmentBMPLocationsForProjectsAsGdbProject("response"), "project-bmp-locations-export.zip");
+    }
+
+    /** Save the file under the name the API gave it; `fallbackFileName` is for a response that names none. */
+    private saveGeodatabase(download$: Observable<HttpResponse<Blob>>, fallbackFileName: string) {
+        download$.subscribe({
+            next: (response) => saveBlobResponse(response, fallbackFileName),
+            error: () => {
+                this.alertService.pushAlert(new Alert(`There was an error while downloading the file. Please refresh the page and try again.`, AlertContext.Danger));
+            },
+        });
     }
 }

@@ -1,7 +1,6 @@
 using Neptune.Common;
 using Neptune.GDALAPI.Services;
 using Microsoft.AspNetCore.Mvc;
-using System.IO.Compression;
 using Neptune.Common.GeoSpatial.Gdal;
 using Neptune.Common.Services.GDAL;
 
@@ -28,13 +27,17 @@ namespace Neptune.GDALAPI.Controllers
         [HttpPost("ogr2ogr/upsert-gdb-as-zip")]
         public async Task<FileStreamResult> UpsertGdbAndReturnAsZip([FromBody] GdbInputsToGdbRequestDto requestDto)
         {
-            using var disposableTempGdbFile = DisposableTempDirectory.MakeDisposableTempDirectoryEndingIn(".gdb");
-            var gdbFileFolder = disposableTempGdbFile.DirectoryInfo;
+            // The geodatabase is built in a folder of this request's own. It is renamed to the name the caller
+            // asked for before it is zipped, and two requests asking for the same name at the same time must
+            // not rename onto each other.
+            using var disposableWorkFolder = DisposableTempDirectory.MakeDisposableTempDirectoryEndingIn("-gdb-export");
+            var workFolder = Directory.CreateDirectory(disposableWorkFolder.DirectoryInfo.FullName);
+            var gdbFileFolder = new DirectoryInfo(Path.Combine(workFolder.FullName, "export.gdb"));
 
             await GdbInputsToGdb(requestDto, gdbFileFolder.FullName);
 
             using var disposableTempGdbZipFile = DisposableTempFile.MakeDisposableTempFileEndingIn(".gdb.zip");
-            GdbFolderToZipFile(gdbFileFolder, requestDto.GdbName, disposableTempGdbZipFile);
+            FileGdbZip.ZipAs(gdbFileFolder, requestDto.GdbName, disposableTempGdbZipFile.FileInfo.FullName);
 
             var stream = new StreamContent(disposableTempGdbZipFile.FileInfo.OpenRead());
             return new FileStreamResult(await stream.ReadAsStreamAsync(), "application/zip");
@@ -143,19 +146,6 @@ namespace Neptune.GDALAPI.Controllers
             _logger.LogInformation($"Retrieving GDB File from blob storage: {requestDto.CanonicalName}");
             await _azureStorage.DownloadToAsync(requestDto.BlobContainer, requestDto.CanonicalName,
                 disposableTempGdbZip.FileInfo.FullName);
-        }
-
-        private static void GdbFolderToZipFile(DirectoryInfo folderToZip, string desiredName, DisposableTempFile zipDestination)
-        {
-            var directoryInfo = new DirectoryInfo(folderToZip.FullName);
-            var gdbDirectoryFullPath = $"{directoryInfo.Parent}/{desiredName}.gdb";
-            if (directoryInfo.FullName != gdbDirectoryFullPath)
-            {
-                directoryInfo.MoveTo(gdbDirectoryFullPath);
-            }
-
-            ZipFile.CreateFromDirectory(gdbDirectoryFullPath, zipDestination.FileInfo.FullName, CompressionLevel.Optimal, true);
-            Directory.Delete(gdbDirectoryFullPath, true);
         }
     }
 }

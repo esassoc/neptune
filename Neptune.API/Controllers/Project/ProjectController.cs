@@ -8,6 +8,7 @@ using CsvHelper;
 using Hangfire;
 using Neptune.Models.DataTransferObjects;
 using Neptune.Common.Services;
+using Neptune.Common.Services.GDAL;
 using Neptune.API.Services;
 using Neptune.API.Services.Authorization;
 using Neptune.EFModels.Entities;
@@ -30,7 +31,8 @@ namespace Neptune.API.Controllers
         NeptuneDbContext dbContext,
         ILogger<ProjectController> logger,
         IOptions<NeptuneConfiguration> neptuneConfiguration,
-        AzureBlobStorageService azureBlobStorageService)
+        AzureBlobStorageService azureBlobStorageService,
+        GDALAPIService gdalApiService)
         : SitkaController<ProjectController>(dbContext, logger, neptuneConfiguration)
     {
         [HttpGet]
@@ -557,6 +559,31 @@ namespace Neptune.API.Controllers
             stream.Seek(0, SeekOrigin.Begin);
 
             return File(stream.ToArray(), "text/csv");
+        }
+
+        // NPT-1165: the two spatial downloads on the project list, as File Geodatabases. Like the two CSV
+        // downloads above, each covers the projects the caller's list shows. The response type is declared
+        // so the API description says "a file" and the generated client hands back a Blob.
+        [HttpGet("treatmentBMPs/delineations/download-gdb")]
+        [JurisdictionEditFeature]
+        [Produces("application/zip")]
+        [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(FileStreamResult))]
+        public async Task<IActionResult> DownloadTreatmentBMPDelineationsForProjectsAsGdb()
+        {
+            var projectIDs = await ListProjectIDsForCallingUserAsync();
+            var (bytes, fileName) = await ProjectGdbExport.BuildDelineationGdbExportAsync(DbContext, gdalApiService, projectIDs);
+            return File(bytes, "application/zip", fileName);
+        }
+
+        [HttpGet("treatmentBMPs/locations/download-gdb")]
+        [JurisdictionEditFeature]
+        [Produces("application/zip")]
+        [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(FileStreamResult))]
+        public async Task<IActionResult> DownloadTreatmentBMPLocationsForProjectsAsGdb()
+        {
+            var projectIDs = await ListProjectIDsForCallingUserAsync();
+            var (bytes, fileName) = await ProjectGdbExport.BuildLocationGdbExportAsync(DbContext, gdalApiService, projectIDs);
+            return File(bytes, "application/zip", fileName);
         }
 
         [HttpGet("OCTAM2Tier2GrantProgram")]

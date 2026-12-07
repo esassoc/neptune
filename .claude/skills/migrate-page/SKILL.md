@@ -166,9 +166,9 @@ If the page contains data grids, follow the `/migrate-grid` skill for:
 ### 5.3 Maps
 
 If the page contains maps, follow the `/migrate-map` skill for:
-- GeoJSON endpoint patterns
-- Map component integration (`neptune-map`)
-- Layer component usage
+- Map component integration (`neptune-maplibre-map`)
+- Layer component usage (served layers, the page's own GeoJSON, pins)
+- Serving a new layer from the API when no existing one has the data
 
 ### 5.4 CRUD Modals
 

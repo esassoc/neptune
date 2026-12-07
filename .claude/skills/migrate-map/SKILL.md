@@ -1,319 +1,137 @@
 ---
 name: migrate-map
-description: Migrate Leaflet maps from legacy MVC to Angular using neptune-map and layer components.
+description: Put a map on a page, or change one, using the MapLibre map components and the layers the API serves.
 allowed-tools: [Read, Glob, Grep, Edit, Write, Bash(dotnet build:*), Bash(npm run gen-model:*)]
 argument-hint: <EntityName>
 ---
 
-# Migrate Map Skill
+# Map Skill
 
 When the user invokes `/migrate-map <EntityName>`:
 
 ## Overview
 
-This skill guides the migration of Leaflet maps from legacy MVC views to Angular using the `neptune-map` component and associated layer components.
+Every map in Neptune.Web is drawn with MapLibre GL by the components in `src/app/shared/components/map/`. The layers come from Neptune.API's `map-layers/*` endpoints (the `Neptune.MapLayers` project), not from a separate map server. There is no Leaflet in the web app; do not add it back.
+
+Read the closest existing page before writing a new one. Good references:
+
+| Kind of page | Reference |
+|---|---|
+| Detail page with a record's own shape and reference layers | `pages/wqmps/wqmp-detail`, `pages/treatment-bmps/treatment-bmp-detail` |
+| Grid with a map beside it | `pages/jurisdictions`, `pages/parcels`, `pages/treatment-bmps` (list) |
+| Styles switched by a control | `pages/trash-module/trash-home` |
+| Draw or reshape a polygon | `pages/wqmps/wqmp-detail/edit-boundary`, `pages/delineation/delineation-map` |
+| Pick parcels or other shapes on the map | `pages/wqmps/wqmp-detail/edit-parcels` |
+| Pick a point | `shared/components/lat-lon-picker` |
 
 ---
 
-## 1. Analyze Legacy Map Implementation
+## 1. How a map is put together
 
-First, examine the legacy MVC implementation:
-
-- **Views**: Look for map containers in `Neptune.WebMvc/Views/{Entity}/`
-  - Search for `<div id="*Map*">` or similar map containers
-  - Check for `leaflet` or map-related classes
-- **JavaScript**: Search `Neptune.WebMvc/Scripts/` for map initialization
-  - Look for `L.map()`, `L.geoJSON()`, `L.tileLayer()` calls
-  - Identify layer sources (WMS, GeoJSON, markers)
-- **Controllers**: Check `Neptune.WebMvc/Controllers/{Entity}Controller.cs`
-  - Look for methods returning GeoJSON or map data
-  - Identify boundary/location data retrieval patterns
-
-### Questions to Answer:
-
-1. What data is displayed on the map? (boundaries, points, polygons)
-2. How is the data retrieved? (inline JSON, API calls, WMS services)
-3. Are there multiple layers? What are they?
-4. Does the map zoom to fit specific features?
-5. Are there popups or tooltips on features?
-6. What is the default tile layer? (Terrain, Street, Satellite)
-
----
-
-## 2. Plan Backend API Endpoints
-
-### GeoJSON Feature Collection Pattern
-
-For entity boundaries or spatial data, create endpoints returning `FeatureCollection`:
-
-```csharp
-// In EntityController.cs
-[HttpGet("{entityID}/boundary")]
-[UserViewFeature]
-public ActionResult<FeatureCollection> GetBoundary([FromRoute] int entityID)
-{
-    var features = Entities.GetBoundaryAsFeatureCollection(DbContext, entityID);
-    return Ok(features);
-}
-```
-
-### Static Helper Pattern
-
-```csharp
-// In Entities.cs
-public static FeatureCollection GetBoundaryAsFeatureCollection(
-    NeptuneDbContext dbContext, int entityID)
-{
-    var entity = dbContext.Entities
-        .AsNoTracking()
-        .Where(x => x.EntityID == entityID && x.EntityGeometry != null)
-        .Select(x => new { x.EntityID, x.EntityGeometry })
-        .SingleOrDefault();
-
-    if (entity?.EntityGeometry == null)
-        return new FeatureCollection();
-
-    var feature = new Feature(entity.EntityGeometry, new AttributesTable
-    {
-        { "EntityID", entity.EntityID }
-    });
-
-    return new FeatureCollection(new[] { feature });
-}
-```
-
----
-
-## 3. Update Detail DTO for Map Flags
-
-Add boolean flags to the detail DTO to indicate if map data exists:
-
-```csharp
-// In EntityDto.cs
-public bool HasBoundary { get; set; }
-public BoundingBoxDto? BoundingBox { get; set; }
-```
-
----
-
-## 4. Angular Component Integration
-
-### Available Map and Layer Components
-
-| Component | Selector | Purpose |
-|-----------|----------|---------|
-| `NeptuneMapComponent` | `neptune-map` | Base map container |
-| `DelineationsLayerComponent` | `delineations-layer` | BMP delineation polygons |
-| `JurisdictionsLayerComponent` | `jurisdictions-layer` | Stormwater jurisdiction boundaries |
-| `LandUseBlockLayerComponent` | `land-use-block-layer` | Land use block polygons |
-| `InventoriedBmpsLayerComponent` | `inventoried-bmps-layer` | Inventoried BMP locations |
-| `OvtaAreaLayerComponent` | `ovta-area-layer` | Single OVTA area |
-| `OvtaAreasLayerComponent` | `ovta-areas-layer` | Multiple OVTA areas |
-| `ParcelLayerComponent` | `parcel-layer` | Parcels |
-| `PermitTypeLayerComponent` | `permit-type-layer` | Permit type boundaries |
-| `TrashGeneratingUnitLayerComponent` | `trash-generating-unit-layer` | Trash generating units |
-| `StormwaterNetworkLayerComponent` | `stormwater-network-layer` | Stormwater network |
-| `WqmpsLayerComponent` | `wqmps-layer` | Water quality management plans |
-| `RegionalSubbasinsLayerComponent` | `regional-subbasins-layer` | Regional subbasins |
-| `LoadGeneratingUnitsLayerComponent` | `load-generating-units-layer` | Load generating units |
-| `GenericWmsWfsLayerComponent` | `generic-wms-wfs-layer` | Generic WMS/WFS with `OverlayMode` |
-
-### OverlayMode Enum
-
-```typescript
-import { OverlayMode } from "src/app/shared/components/leaflet/layers/generic-wms-wfs-layer/overlay-mode.enum";
-```
-
-### Component TypeScript Pattern
-
-```typescript
-import { Component } from "@angular/core";
-import { Observable } from "rxjs";
-import { Map } from "leaflet";
-import { NeptuneMapComponent } from "src/app/shared/components/leaflet/neptune-map/neptune-map.component";
-import { DelineationsLayerComponent } from "src/app/shared/components/leaflet/layers/delineations-layer/delineations-layer.component";
-import { JurisdictionsLayerComponent } from "src/app/shared/components/leaflet/layers/jurisdictions-layer/jurisdictions-layer.component";
-
-@Component({
-    // ...
-    imports: [
-        NeptuneMapComponent,
-        DelineationsLayerComponent,
-        JurisdictionsLayerComponent,
-        // other layer components as needed
-    ],
-})
-export class EntityDetailComponent {
-    public map: Map;
-    public layerControl: L.Control.Layers;
-    public mapIsReady: boolean = false;
-
-    handleMapReady(event: MapInitEvent): void {
-        this.map = event.map;
-        this.layerControl = event.layerControl;
-        this.mapIsReady = true;
-    }
-}
-```
-
-### Template Pattern
+The host is `neptune-maplibre-map`. Layers are **siblings of the host, not children**: each takes the host's `map()` signal and draws on it. Only controls that sit on the map (the layer panel, the polygon editor's buttons) go inside the host.
 
 ```html
-@if (entity.HasBoundary) {
-<div class="card">
-    <div class="card-header"><span class="card-title">Map</span></div>
-    <div class="card-body">
-        <neptune-map
-            [mapHeight]="'400px'"
-            [boundingBox]="entity.BoundingBox"
-            (onMapLoad)="handleMapReady($event)">
+<neptune-maplibre-map #entityMap height="500px" [bounds]="bounds" [boundsPadding]="50">
+    <map-layer-panel mapTopRight [map]="entityMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+</neptune-maplibre-map>
 
-            <!-- Delineation layer -->
-            @if (mapIsReady) {
-            <delineations-layer
-                [map]="map"
-                [layerControl]="layerControl"
-                [treatmentBMPID]="entity.TreatmentBMPID">
-            </delineations-layer>
-            }
-
-            <!-- Jurisdiction reference layer -->
-            @if (mapIsReady) {
-            <jurisdictions-layer
-                [map]="map"
-                [layerControl]="layerControl">
-            </jurisdictions-layer>
-            }
-
-        </neptune-map>
-    </div>
-</div>
-}
+<!-- The layers draw on the map above; none renders anything here. A higher sortOrder is drawn on top. -->
+<map-layer-features [map]="entityMap.map()" [layerKey]="MapLayerKey.WaterQualityManagementPlans" [ids]="[entity.EntityID]" [styleLayers]="boundaryStyleLayers" [sortOrder]="10"></map-layer-features>
+<map-layer [map]="entityMap.map()" [layerKey]="MapLayerKey.Delineations" styleVariant="delineationVerified" [visible]="layersOn().delineations" [sortOrder]="20"></map-layer>
+<map-point-cluster-layer [map]="entityMap.map()" [data]="treatmentBMPs" pinColor="orange" pluralNoun="BMPs" [sortOrder]="30"></map-point-cluster-layer>
 ```
 
----
+Host inputs: `height`, `bounds` (`MapBounds`: west, south, east, north; defaults to Orange County), `boundsPadding`, `initialBasemap`, `showBasemapPicker`, `showLocationSearch`, `showDrainageAreaTrace`. The host refits when `bounds` changes to different numbers. Helpers for bounds are in `map-bounds.ts`: `boundsOfBoundingBox` (for the API's `BoundingBoxDto`), `boundsOfGeoJSON`, `boundsOfPoints`.
 
-## 5. GeoServer Views
-
-Neptune uses `vGeoServer*` views for WMS/WFS layers served by GeoServer. Common views:
-
-- `vGeoServerTreatmentBMP` — BMP locations
-- `vGeoServerDelineation` — BMP delineation polygons
-- `vGeoServerTrashGeneratingUnit` — Trash generating units
-- `vGeoServerLandUseBlock` — Land use blocks
-- `vGeoServerOnlandVisualTrashAssessmentArea` — OVTA areas
-- `vGeoServerRegionalSubbasin` — Regional subbasins
-- `vGeoServerWaterQualityManagementPlan` — WQMPs
-- `vGeoServerStormwaterNetwork` — Stormwater network
+Draw order is the `sortOrder` input on each layer component, not the order of the tags.
 
 ---
 
-## 6. Map Component Configuration Reference
+## 2. Which component draws what
 
-### Input Properties
+| What you have | Component | Notes |
+|---|---|---|
+| A layer the API serves, drawn across the map | `map-layer` | `layerKey` + `styleVariant`. `filter` is a MapLibre filter applied in the browser. `[interactive]="true"` gives `(featureClick)`. |
+| A few records of a served layer, by id | `map-layer-features` | Fetches the whole shapes; `[fitBounds]="true"` zooms to them. Use for "this record's own shape" and for a highlighted selection. |
+| A set of shapes the user toggles on the map | `map-layer-selection` | Two-way `ids`; `(toggled)` and `(refused)`. Used by the parcel pickers. |
+| The page's own GeoJSON | `map-geojson-layer` | `data` + `styleLayers`. `interactive`, `(featureClick)`, `hoverKey`. |
+| Points | `map-point-cluster-layer` | Pins are HTML markers a keyboard can reach. `[cluster]="false"` for a handful; `idProperty` + `selectedID` for a selected pin. |
+| One point | `map-marker` | |
+| The standard reference layers and their panel rows | `map-reference-layers` | Regional subbasins, stormwater network, jurisdictions, WQMPs, delineations, inventoried BMPs. `startOn` lists the ones switched on at first. |
+| An OVTA area and its transect | `map-ovta-area-layer` | By `areaID` or `assessmentID`. |
+| Tiles another server draws | `map-raster-layer` | The OCGIS stormwater network uses it. |
+| A polygon the user draws or reshapes | `map-polygon-editor` | Inside the host. Two-way `geometry`; handles multi-part shapes and holes. |
+| A grid with a map | `map-grid` | Wraps the host and `neptune-grid`. See section 4. |
+| "Zoom in to see this layer" | `map-zoom-hint` | For layers with a minimum zoom (parcels, regional subbasins). |
 
-| Input | Type | Default | Description |
-|-------|------|---------|-------------|
-| `mapHeight` | string | `'500px'` | CSS height of map container |
-| `selectedTileLayer` | string | `'Terrain'` | Default base layer (`'Terrain'`, `'Street'`, `'Satellite'`) |
-| `boundingBox` | `BoundingBoxDto` | Orange County, CA | Initial bounds |
-| `showLegend` | boolean | `false` | Show legend control |
-| `disableMapInteraction` | boolean | `false` | Lock map (no pan/zoom) |
-| `collapseLayerControlOnLoad` | boolean | `false` | Start with layers control collapsed |
+Styles for served layers live in `map-layer-styles.ts`, keyed by `MapLayerKey` then by style variant, and the legend is built from the same definition. Use `outlineStyleLayers(color, width, fillOpacity)` and `highlightStyleLayers()` for the page's own shapes rather than writing paint objects by hand.
 
-### Output Events
-
-| Output | Type | Description |
-|--------|------|-------------|
-| `onMapLoad` | `MapInitEvent` | Fired when map is ready; provides `map` and `layerControl` |
+The layer panel (`map-layer-panel`) takes `MapLayerPanelItem[]` (`key`, `title`, `visible`, `legend`) and reports `(visibleChange)`. Keep the on/off state in a signal on the page and bind each layer's `[visible]` to it.
 
 ---
 
-## 7. Map Layout Patterns
+## 3. Detail page
 
-### Side-by-side with details (6-6 grid)
+1. Get bounds for the record: a `BoundingBoxDto` from the API through `boundsOfBoundingBox`, or let `map-layer-features` fit to the record's shape with `[fitBounds]="true"`.
+2. Draw the record's own shape with `map-layer-features` (served layer, by id) or `map-geojson-layer` (data the page already has).
+3. Add `map-reference-layers` when the old page offered the reference layers. They start off unless `startOn` names them.
+4. Show a "no location" message instead of an empty map when the record has no shape and no point.
+
+A page does not need a `HasBoundary` flag or its own GeoJSON endpoint when the shape is in a served layer: ask for it by id.
+
+---
+
+## 4. Grid page with a map
 
 ```html
-<div class="grid-12">
-    <div class="g-col-6">
-        <!-- Map card -->
-    </div>
-    <div class="g-col-6">
-        <!-- Details card -->
-    </div>
-</div>
+<map-grid #grid [rowData]="rows$ | async" [columnDefs]="columnDefs" downloadFileName="entities" entityIDField="EntityID" [bounds]="mapBounds">
+    <map-layer-panel mapTopRight [map]="grid.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+</map-grid>
+
+<map-layer [map]="grid.map()" [layerKey]="MapLayerKey.Jurisdictions" styleVariant="jurisdictionOrange" [interactive]="true" [sortOrder]="10" (featureClick)="grid.selectFromMap($event.id)"></map-layer>
+<map-layer-features [map]="grid.map()" [layerKey]="MapLayerKey.Jurisdictions" [ids]="grid.selectedIDs()" [styleLayers]="selectedStyleLayers" [fitBounds]="grid.selectedInGrid()" [sortOrder]="20"></map-layer-features>
 ```
 
-### Full-width map above grid
-
-```html
-<div class="grid-12">
-    <div class="g-col-12">
-        <!-- Map card -->
-    </div>
-    <div class="g-col-12">
-        <!-- Grid card -->
-    </div>
-</div>
-```
-
-### Map with "No Location" fallback
-
-```html
-@if (entity.HasBoundary) {
-<div class="card">
-    <div class="card-header"><span class="card-title">Location</span></div>
-    <div class="card-body">
-        <neptune-map ...>
-            <!-- layers -->
-        </neptune-map>
-    </div>
-</div>
-} @else {
-<div class="card">
-    <div class="card-header"><span class="card-title">Location</span></div>
-    <div class="card-body">
-        <p class="text-muted">No location data available for this entity.</p>
-    </div>
-</div>
-}
-```
+A row picked in the grid zooms the map to it; a shape picked on the map selects its row without moving the map.
 
 ---
 
-## 8. Migration Checklist
+## 5. Serving a new layer
 
-- [ ] Identified all map layers from legacy implementation
-- [ ] Created API endpoints for custom GeoJSON data (if needed)
-- [ ] Added `HasBoundary` / spatial flags to detail DTO
-- [ ] Added `BoundingBox` to detail DTO (if applicable)
-- [ ] Added `neptune-map` component to component imports
-- [ ] Added appropriate layer components to imports
-- [ ] Implemented `handleMapReady` method
-- [ ] Added map template with conditional rendering
-- [ ] Verified map displays correctly (default bounds: Orange County, CA)
-- [ ] Verified layers toggle correctly
-- [ ] Verified zoom/bounds behavior
-- [ ] Ran `npm run gen-model` after API changes
+Do this only when no existing layer has the data. Each step is needed; the web build fails until the last one is done.
+
+1. **View.** A database view with an integer id column and a geometry column in EPSG:4326. Leave out shapes SQL Server calls invalid (`STIsValid() = 1`), or one bad row stops the layer drawing.
+2. **Registry entry** in `Neptune.MapLayers/Layers/NeptuneMapLayers.cs`, and the key in `MapLayerKey.cs`. Read the neighbouring entries: `Refresh`, `Serving`, `MinZoom`/`MaxZoom`, `Filters`, `Access`, and `Overview` for layers that are slow zoomed out.
+3. **Attributes are public.** `TileAttributes` and `FeatureAttributes` can be read without signing in. Keep them to ids and what a style or popup needs, never names, addresses or contact details, and list them in the PR for approval.
+4. **Grant** `SELECT` on the view to `MapLayerReader` in `Neptune.Database/Security/MapLayerReader.sql`. The map endpoints read as that role and nothing else.
+5. **Version bump.** Tiles are cached per layer version. Whatever changes the data must raise the version: a rule in `MapLayerChangeInterceptor` for edits saved through EF, an explicit `MapLayerVersionBumps` call for `ExecuteDelete`, stored procedures and jobs. Both are in `Neptune.EFModels/Entities/MapLayerVersionBumps.cs`.
+6. **Tests** in `Neptune.Tests` beside the other `MapLayer*Tests`.
+7. **Client key.** `dotnet build Neptune.API` regenerates `swagger.json`; then run `/codegen` and keep `model/map-layer-key.ts`.
+8. **Style** in `map-layer-styles.ts`. `MAP_LAYER_STYLES` must have an entry for every `MapLayerKey`.
+
+Measure a new layer's tiles at county zoom before calling it done. Spatial expressions in a view's select list are slow; a `WHERE` on a derived column can be slower still.
 
 ---
 
-## Common Issues and Solutions
+## 6. Rules
 
-### Map doesn't display
-- Ensure `handleMapReady` is called and sets `mapIsReady = true`
-- Layer components need `@if (mapIsReady)` guard
-- Check that `map` and `layerControl` are passed to layer components
+- The app is zoneless. Keep map state in signals; assign anything a template reads with `| async` in `ngOnInit`.
+- Do not import `maplibre-gl` in a spec. Put logic worth testing in a plain `.ts` file beside the component (see `map-draw-rings.ts`, `planning-map-shapes.ts`) and test that.
+- A marker that has a popup must be reachable by keyboard: use `map-point-cluster-layer` or `map-marker`, not a bare `maplibregl.Marker`.
+- A layer drawn with only an outline takes clicks along the line. `map-layer` with `[interactive]="true"` adds an unseen fill so a click anywhere inside counts.
+- Tiles are cached by the browser for a day per version. After changing what a tile holds without raising the version, check with a request, not the map.
+- A file download belongs to the API (see the File Geodatabase exports), never to a link at another server.
 
-### Features don't appear
-- Check browser console for GeoJSON parsing errors
-- Verify API endpoint returns valid GeoJSON structure
-- Ensure observable is subscribed (use `| async`)
+---
 
-### Map is wrong size
-- Set explicit `mapHeight` input
-- Ensure parent container has defined height
+## 7. Checklist
 
-### Wrong initial bounds
-- Pass `boundingBox` input to map component
-- Default bounds are Orange County, CA
+- [ ] Read the closest existing page and matched its layout
+- [ ] Layers are siblings of the host and take `map()`
+- [ ] Each layer has a `sortOrder`; the selected or edited shape is on top
+- [ ] Layer on/off state is a signal, bound to the panel and to each layer
+- [ ] Opening view is right for a record with a shape, with only a point, and with neither
+- [ ] New served layer: view, registry entry, grant, version bump, tests, client key, style
+- [ ] Public attribute list is in the PR for approval
+- [ ] Testable logic is in a plain file with a spec
+- [ ] Checked in the browser signed in, including a keyboard pass over any pins
