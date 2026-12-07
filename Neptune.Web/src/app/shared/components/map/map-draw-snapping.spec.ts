@@ -4,7 +4,8 @@ import { SNAP_PIXELS, snapLineOf, snapLinesOfFeatures, snapLinesOfGeometry, snap
 /** A flat map where one degree is 100 pixels and north is up. */
 const view: SnapView = {
     project: (longitude, latitude) => ({ x: longitude * 100, y: -latitude * 100 }),
-    unproject: (x, y) => ({ lng: x / 100, lat: -y / 100 }),
+    // Taken from zero so the equator comes back as 0 and not -0.
+    unproject: (x, y) => ({ lng: x / 100, lat: (0 - y) / 100 }),
 };
 
 function pointerAt(longitude: number, latitude: number): { x: number; y: number } {
@@ -160,6 +161,33 @@ describe("snapPosition", () => {
         expect(snapped![0] / 3).toBeCloseTo(snapped![1], 2);
     });
 
+    it("puts a spot on an edge where the map draws the edge, not half way in latitude", () => {
+        // A map as the web draws one: evenly spaced in longitude, stretched in latitude towards the poles.
+        const toRadians = Math.PI / 180;
+        const mercator: SnapView = {
+            project: (longitude, latitude) => ({ x: longitude * 10, y: (-10 * Math.log(Math.tan(Math.PI / 4 + (latitude * toRadians) / 2))) / toRadians }),
+            unproject: (x, y) => ({ lng: x / 10, lat: (2 * Math.atan(Math.exp((-y / 10) * toRadians))) / toRadians - 90 }),
+        };
+        const edge = snapLinesOfGeometry({
+            type: "LineString",
+            coordinates: [
+                [0, 0],
+                [10, 60],
+            ],
+        });
+        const from = mercator.project(0, 0);
+        const to = mercator.project(10, 60);
+        const middle = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+
+        const snapped = snapPosition(middle, edge, mercator)!;
+        const drawnAt = mercator.project(snapped[0], snapped[1]);
+        expect(drawnAt.x).toBeCloseTo(middle.x, 6);
+        expect(drawnAt.y).toBeCloseTo(middle.y, 6);
+        // Half way in latitude would be 30 degrees, well off the line as drawn.
+        expect(snapped[0]).toBeCloseTo(5, 6);
+        expect(snapped[1]).toBeGreaterThan(34);
+    });
+
     it("rounds a corner that has more places than the drawing tool takes", () => {
         const point = snapLinesOfGeometry({ type: "Point", coordinates: [1.23456789012, 2.98765432109] });
         expect(snapPosition(pointerAt(1.2346, 2.9877), point, { ...view, precision: 9 })).toEqual([1.23456789, 2.987654321]);
@@ -204,6 +232,15 @@ describe("snapPosition", () => {
             // The bottom edge is 5 pixels from the pointer; the pin stands 30 pixels under it.
             const pinUnderEdge = snapLinesOfGeometry({ type: "Point", coordinates: [5, -0.25] });
             expect(snapPosition(pointerAt(5, 0.05), [...squareLines, ...pinUnderEdge], pinView)).toEqual([5, -0.25]);
+        });
+
+        it("takes the nearer of a pin's point and an outline's corner when both are within reach", () => {
+            // The pin stands 15 pixels to the right of the square's corner at (10, 10).
+            const pinBesideCorner = snapLinesOfGeometry({ type: "Point", coordinates: [10.15, 10] });
+            const lines = [...squareLines, ...pinBesideCorner];
+            // 3 pixels from the pin and 12 from the corner, then the other way round.
+            expect(snapPosition(pointerAt(10.12, 10), lines, pinView)).toEqual([10.15, 10]);
+            expect(snapPosition(pointerAt(10.03, 10), lines, pinView)).toEqual([10, 10]);
         });
 
         it("treats only a lone point as a pin, not the corners of a line or an outline", () => {

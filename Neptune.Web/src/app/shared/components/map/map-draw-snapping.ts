@@ -88,8 +88,11 @@ function round(value: number, precision: number | undefined): number {
  * where the pointer is.
  *
  * A corner wins over an edge even when the edge is nearer, so two shapes meant to share a corner end up
- * sharing it and not a spot a pixel along from it. A pin whose picture is under the pointer (`pointPicture`)
- * comes between the two: it loses to a corner within reach and wins over an edge.
+ * sharing it and not a spot a pixel along from it.
+ *
+ * A pin's point within reach is a corner like any other: of a pin and an outline's corner both within reach,
+ * the nearer wins. A pin whose point is out of reach but whose picture is under the pointer (`pointPicture`)
+ * comes between corners and edges: it loses to any corner within reach and wins over an edge.
  */
 export function snapPosition(pointer: { x: number; y: number }, lines: readonly SnapLine[], view: SnapView): GeoJSON.Position | undefined {
     const pixels = view.pixels ?? SNAP_PIXELS;
@@ -149,8 +152,10 @@ export function snapPosition(pointer: { x: number; y: number }, lines: readonly 
                 const along = lengthSquared === 0 ? 0 : Math.max(0, Math.min(1, ((pointer.x - previous.x) * dx + (pointer.y - previous.y) * dy) / lengthSquared));
                 const toEdge = Math.hypot(pointer.x - (previous.x + along * dx), pointer.y - (previous.y + along * dy));
                 if (toEdge <= pixels && toEdge < edgeDistance) {
-                    const from = line.coordinates[index - 1];
-                    onEdge = [from[0] + along * (position[0] - from[0]), from[1] + along * (position[1] - from[1])];
+                    // The spot is read back from its pixel, so it lies on the edge as the map draws it. An edge is
+                    // drawn straight in pixels, which on a map is not evenly spaced in latitude.
+                    const spot = view.unproject(previous.x + along * dx, previous.y + along * dy);
+                    onEdge = [spot.lng, spot.lat];
                     edgeDistance = toEdge;
                 }
             }

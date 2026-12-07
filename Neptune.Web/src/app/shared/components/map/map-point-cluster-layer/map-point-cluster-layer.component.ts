@@ -121,6 +121,9 @@ export class MapPointClusterLayerComponent {
     private readonly coverageFillLayerID = `${this.coverageSourceID}-fill`;
     private readonly coverageLineLayerID = `${this.coverageSourceID}-line`;
     private readonly layerIDs: readonly string[] = [this.coverageFillLayerID, this.coverageLineLayerID, this.sourceLayerID];
+    /** The cluster the pointer is on, and the cluster with the keyboard focus. Either keeps its coverage shown; the pointer's comes first. */
+    private hoveredCluster: { id: number; count: number } | null = null;
+    private focusedCluster: { id: number; count: number } | null = null;
     /** The cluster whose coverage is shown, or was last asked for. */
     private coveredClusterID: number | null = null;
     /** Counts up each time the coverage is shown or cleared, so an answer that comes back late is dropped. */
@@ -391,6 +394,31 @@ export class MapPointClusterLayerComponent {
         }
     }
 
+    /**
+     * Show the coverage of the cluster the pointer is on, or failing that of the one with the keyboard focus,
+     * and none when there is neither. The pointer leaving a cluster that still has the focus, or the focus
+     * leaving one the pointer is still on, changes nothing.
+     */
+    private refreshCoverage(): void {
+        const cluster = this.hoveredCluster ?? this.focusedCluster;
+        if (!cluster) {
+            this.hideCoverage();
+        } else if (cluster.id !== this.coveredClusterID) {
+            void this.showCoverage(cluster.id, cluster.count);
+        }
+    }
+
+    /** A cluster taken off the map from under the pointer or the focus never sees either leave. */
+    private forgetCluster(clusterID: number): void {
+        if (this.hoveredCluster?.id === clusterID) {
+            this.hoveredCluster = null;
+        }
+        if (this.focusedCluster?.id === clusterID) {
+            this.focusedCluster = null;
+        }
+        this.refreshCoverage();
+    }
+
     private hideCoverage(): void {
         this.coverageRequest++;
         if (this.coveredClusterID === null) {
@@ -470,10 +498,7 @@ export class MapPointClusterLayerComponent {
             if (!feature || !isSameCluster(shown.sighting, sighting(feature), twoPixelsInDegrees)) {
                 shown.marker.remove();
                 this.clusterMarkers.delete(clusterID);
-                // A cluster taken off the map from under the pointer never sees the pointer leave.
-                if (clusterID === this.coveredClusterID) {
-                    this.hideCoverage();
-                }
+                this.forgetCluster(clusterID);
             }
         }
         for (const [clusterID, feature] of current) {
@@ -601,12 +626,27 @@ export class MapPointClusterLayerComponent {
             event.stopPropagation();
             void this.openCluster(clusterID, center);
         });
-        for (const arrival of ["mouseenter", "focus"]) {
-            button.addEventListener(arrival, () => void this.showCoverage(clusterID, count));
-        }
-        for (const departure of ["mouseleave", "blur"]) {
-            button.addEventListener(departure, () => this.hideCoverage());
-        }
+        const cluster = { id: clusterID, count };
+        button.addEventListener("mouseenter", () => {
+            this.hoveredCluster = cluster;
+            this.refreshCoverage();
+        });
+        button.addEventListener("mouseleave", () => {
+            if (this.hoveredCluster === cluster) {
+                this.hoveredCluster = null;
+            }
+            this.refreshCoverage();
+        });
+        button.addEventListener("focus", () => {
+            this.focusedCluster = cluster;
+            this.refreshCoverage();
+        });
+        button.addEventListener("blur", () => {
+            if (this.focusedCluster === cluster) {
+                this.focusedCluster = null;
+            }
+            this.refreshCoverage();
+        });
         return button;
     }
 
@@ -631,6 +671,8 @@ export class MapPointClusterLayerComponent {
             shown.marker.remove();
         }
         this.clusterMarkers.clear();
+        this.hoveredCluster = null;
+        this.focusedCluster = null;
         this.hideCoverage();
     }
 
