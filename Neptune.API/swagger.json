@@ -7114,6 +7114,48 @@
         }
       }
     },
+    "/projects/treatmentBMPs/delineations/download-gdb": {
+      "get": {
+        "tags": [
+          "Project"
+        ],
+        "operationId": "DownloadTreatmentBMPDelineationsForProjectsAsGdb_Project",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/treatmentBMPs/locations/download-gdb": {
+      "get": {
+        "tags": [
+          "Project"
+        ],
+        "operationId": "DownloadTreatmentBMPLocationsForProjectsAsGdb_Project",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/projects/OCTAM2Tier2GrantProgram": {
       "get": {
         "tags": [
