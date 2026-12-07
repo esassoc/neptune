@@ -12,6 +12,8 @@ using Neptune.ExternalAPI;
 using Neptune.ExternalAPI.Filters;
 using Neptune.ExternalAPI.Logging;
 using Neptune.ExternalAPI.Middleware;
+using Neptune.MapLayers.Kit;
+using Neptune.MapLayers.Ogc;
 using Scalar.AspNetCore;
 using Serilog;
 
@@ -66,13 +68,48 @@ builder.Services.AddSingleton<IHttpContextAccessor, HttpContextAccessor>();
 
 builder.Services.AddSingleton(_ => new AzureBlobStorageService(configuration.AzureBlobStorageConnectionString));
 
+// NPT-1165: OGC API – Features over the map-layer registry, for people who read the layers from their
+// own GIS software. Only layers whose registry entry lists PublicAttributes are served, with those
+// columns only. The endpoints take no API key, so they read the database through the map layers' own
+// read-only connection and never through the application's. The connection is resolved when a layer is
+// first read and not here, so a missing setting fails those endpoints and leaves the rest of the API up.
+var isDevelopment = builder.Environment.IsDevelopment();
+var environmentName = builder.Environment.EnvironmentName;
+builder.Services.AddMapLayers(options =>
+{
+    options.ConnectionString = MapLayerConnections.ResolveConnectionString(configuration.MapLayerConnectionString,
+        configuration.DatabaseConnectionString, isDevelopment, environmentName);
+    // And the connection it is given must not be able to write, whichever identity it resolves to.
+    options.RequireReadOnlyConnection = !isDevelopment;
+});
+builder.Services.AddOgcFeatures(options =>
+{
+    options.Title = "Orange County Stormwater Tools — map layers";
+    options.Description = "Published map layers of the Orange County Stormwater Tools, as OGC API – Features. Read-only; no API key is needed.";
+    options.ServiceDescriptionPath = "/openapi/v1.json";
+    options.ServiceDocumentationPath = "/docs";
+});
+
+// One address may make so many requests a minute to the OGC endpoints. The address is the caller's own
+// because of the forwarded-headers handling below.
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddOgcFeaturesPolicy(configuration.OgcRequestsPerMinutePerAddress);
+});
+
 // PascalCase JSON property names everywhere — matches the legacy PowerBI controller
 // response shape that existing client dashboards parse. Both config blocks are required:
 //   - AddControllers().AddJsonOptions → runtime JSON bytes from MVC controller actions.
 //   - ConfigureHttpJsonOptions       → OpenAPI schema that Scalar renders.
 // ASP.NET Core defaults to JsonSerializerDefaults.Web (camelCase) on both sides; we
 // override both to get PascalCase + a schema that matches the runtime bytes.
-builder.Services.AddControllers().AddJsonOptions(options =>
+builder.Services.AddControllers()
+    // NPT-1165: this project references the map-layer library for its OGC endpoints, and a referenced
+    // library's controllers are picked up without being asked. The map's own endpoints (map-layers/*)
+    // belong to the main API only.
+    .WithoutMapLayerControllers()
+    .AddJsonOptions(options =>
 {
     options.JsonSerializerOptions.PropertyNamingPolicy = null;
 });
@@ -87,7 +124,8 @@ builder.Services.AddResponseCompression(options =>
     options.EnableForHttps = true;
     options.Providers.Add<BrotliCompressionProvider>();
     options.Providers.Add<GzipCompressionProvider>();
-    options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(new[] { "application/json" });
+    // GeoJSON too: a page of the OGC endpoints' features is mostly coordinates and compresses well.
+    options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(new[] { "application/json", OgcFeaturesEndpoints.GeoJsonContentType });
 });
 builder.Services.Configure<BrotliCompressionProviderOptions>(options => options.Level = CompressionLevel.Optimal);
 builder.Services.Configure<GzipCompressionProviderOptions>(options => options.Level = CompressionLevel.Optimal);
@@ -104,7 +142,8 @@ builder.Services.AddOpenApi(options =>
             Version = "1.0",
             Description = "Read-only data endpoints for external consumers (PowerBI dashboards, partner reporting). " +
                           "All requests require an `x-api-key` header containing your personal access token. " +
-                          "Generate or rotate your token from the Web Services tab inside the Data Hub of the OC Stormwater Tools site.",
+                          "Generate or rotate your token from the Web Services tab inside the Data Hub of the OC Stormwater Tools site. " +
+                          "The one exception is the OGC API – Features endpoints under `/ogc`, which serve published map layers to GIS software and need no key.",
             Contact = new OpenApiContact
             {
                 Name = "OC Stormwater Tools Support",
@@ -182,12 +221,18 @@ app.UseCors(policy =>
     policy.AllowAnyMethod();
     policy.WithExposedHeaders("WWW-Authenticate");
 });
+// After routing, so the limiter sees which endpoint a request is for: only the OGC endpoints carry a policy.
+// Before authentication, so a request over the limit is turned away before anything is read for it: the
+// API key handler looks a key up in the database for every request that carries one, whatever the endpoint.
+// The limit goes by the caller's address alone, so it needs nothing authentication would add.
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseMiddleware<AccessDeniedMiddleware>();
 app.UseMiddleware<WebServiceAccessLogMiddleware>();
 app.UseMiddleware<LogHelper>();
 app.MapControllers();
+app.MapOgcFeatures().RequireRateLimiting(OgcFeaturesEndpoints.RateLimitPolicy);
 app.MapHealthChecks("/healthz");
 
 app.MapOpenApi();

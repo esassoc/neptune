@@ -42,6 +42,29 @@ public static class MapLayerConnections
                user_name()
         """;
 
+    /// <summary>
+    /// Which connection string a host gives the kit. In local development the kit shares the
+    /// application's. Anywhere else it must have its own, naming a principal that can read the map-layer
+    /// views and nothing more: endpoints open to anyone never fall back to a connection that can write.
+    /// Call it from inside the options delegate, so a missing setting fails the endpoints that read
+    /// layers and leaves the rest of the host up.
+    /// </summary>
+    public static string ResolveConnectionString(string? ownConnectionString, string? applicationConnectionString, bool isDevelopment, string environmentName)
+    {
+        if (!string.IsNullOrWhiteSpace(ownConnectionString))
+        {
+            return ownConnectionString;
+        }
+
+        if (isDevelopment && !string.IsNullOrWhiteSpace(applicationConnectionString))
+        {
+            return applicationConnectionString;
+        }
+
+        throw new InvalidOperationException(
+            $"MapLayerConnectionString is not set. Outside local development (this is '{environmentName}') the map layers need their own read-only connection.");
+    }
+
     public static async Task<SqlConnection> OpenAsync(MapLayerOptions options, CancellationToken cancellationToken)
     {
         var connection = new SqlConnection(options.ConnectionString);
