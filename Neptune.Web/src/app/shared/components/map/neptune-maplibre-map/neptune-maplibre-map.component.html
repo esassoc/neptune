@@ -33,7 +33,7 @@
                 </div>
             }
             <!-- A page's own controls (the layer panel, say) stack under the basemap picker. -->
-            <ng-content select="[mapTopRight]"></ng-content>
+            <div class="map-top-right__page"><ng-content select="[mapTopRight]"></ng-content></div>
             @if (showDrainageAreaTrace()) {
                 <map-drainage-area-trace [map]="map()"></map-drainage-area-trace>
             }

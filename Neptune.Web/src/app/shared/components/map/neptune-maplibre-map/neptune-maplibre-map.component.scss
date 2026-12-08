@@ -32,6 +32,16 @@
     flex-direction: column;
     align-items: flex-end;
     gap: $spacing-100;
+    // The stack is as wide as its widest control, which leaves empty room beside the narrower ones. That room
+    // takes nothing from the map under it: only the controls themselves take the pointer, each saying so.
+    pointer-events: none;
+}
+
+// Holds the page's own controls without being a box itself, so each still sits in the stack above. What a
+// page puts here takes the pointer unless it says otherwise.
+.map-top-right__page {
+    display: contents;
+    pointer-events: auto;
 }
 
 // The street labels switch, then the basemap picker; on a narrow map the picker drops under the switch.
@@ -46,6 +56,7 @@
 .basemap-picker {
     flex-shrink: 0;
     display: flex;
+    pointer-events: auto;
     border: 2px solid rgba(0, 0, 0, 0.2);
     border-radius: $border-radius-200;
     background: $white;

@@ -7,6 +7,13 @@
     // The panel never grows past the map: the list scrolls instead.
     min-height: 0;
     max-width: 18rem;
+    // The button and the open list differ in width; the room beside the narrower one leaves the map to the pointer.
+    pointer-events: none;
+}
+
+.panel-toggle,
+.panel-list {
+    pointer-events: auto;
 }
 
 .panel-toggle {

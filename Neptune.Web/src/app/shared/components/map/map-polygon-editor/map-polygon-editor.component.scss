@@ -11,6 +11,14 @@
     align-items: flex-start;
     gap: $spacing-100;
     max-width: 50%;
+    // The row of buttons and the note under it differ in width; the room beside the narrower one leaves the map,
+    // and any corner under it, to the pointer.
+    pointer-events: none;
+}
+
+.polygon-editor__button,
+.polygon-editor__note {
+    pointer-events: auto;
 }
 
 .polygon-editor__buttons {

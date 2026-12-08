@@ -9,6 +9,13 @@
     flex-shrink: 0;
     gap: $spacing-100;
     max-width: 16rem;
+    // The button is narrower than the note under it; the room beside it leaves the map to the pointer.
+    pointer-events: none;
+}
+
+.trace-toggle,
+.trace-note {
+    pointer-events: auto;
 }
 
 // Signed out there is nothing to show, and an empty box would still take a gap in the stack.
