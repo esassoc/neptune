@@ -7,7 +7,6 @@ global:
     dbServer: "db-server.database.windows.net"
     databaseName: "NeptuneDB"
     sqlUsername: "SqlAdministrator"
-    sqlGeoserverUsername: "NeptuneGeo"
     # NPT-1112: non-secret app config, moved out of the deleted API k8s secret
     # into the ConfigMap.
     claudeModelId: "claude-sonnet-5-5"
@@ -19,14 +18,11 @@ global:
     api: "api-neptune.aks-qa.sitkatech.com"
     externalApi: "externalapi-neptune.aks-qa.sitkatech.com"
     web: "web-neptune.aks-qa.sitkatech.com"
-    geoserver: "geoserver-neptune.aks-qa.sitkatech.com"
     nereid: "neptune-nereid"
     gdalApi: "neptune-gdalapi"
     overlayApi: "neptune-overlayapi"
     nereidRedis: "neptune-nereid-redis:6379"
   secrets:
-    geoserverSqlServerPassword: "passwordhere"
-    geoserverAdminPassword: "geomaster"
     applicationStorageAccountName: "neptuneapplicationgrsqa"
     applicationStorageAccountKey:  "longkeyreplacedhere"
     sendGridApiKey: "sendgridapikeyhere"
@@ -210,74 +206,6 @@ web:
       name: apps-gateway
       namespace: default
     requestTimeout: 300s   # matches the Ingress's appgw request-timeout of 300
-  autoscaling:
-    enabled: false
-    minReplicas: 1
-    maxReplicas: 100
-    targetCPUUtilizationPercentage: 80
-    # targetMemoryUtilizationPercentage: 80
-  nodeSelector: 
-    agentpool: appnodepool
-  tolerations: []
-  affinity: {}
-
-geoserver:
-  replicaCount: 1
-  image:
-    repository: kartoza/geoserver
-    pullPolicy: Always
-    tag: "3.0.2"
-    # Overrides the image tag whose default is the chart appVersion.
-  nameOverride: ""
-  fullnameOverride: ""
-  namespace: h2o
-  resources: 
-    requests:
-      memory: "4G"
-    limits:
-      memory: "8Gi"
-  serviceAccount:
-    # Specifies whether a service account should be created
-    create: true
-    # Annotations to add to the service account
-    annotations: {}
-    # The name of the service account to use.
-    # If not set and create is true, a name is generated using the fullname template
-    name: ""
-  podAnnotations: {}
-  podSecurityContext: {}
-    # fsGroup: 2000
-  securityContext: {}
-    # capabilities:
-    #   drop:
-    #   - ALL
-    # readOnlyRootFilesystem: true
-    # runAsNonRoot: true
-    # runAsUser: 1000
-  service:
-    type: ClusterIP
-    port: 80
-  ingress:
-    enabled: true
-    className: "azure-application-gateway"
-    annotations:
-      cert-manager.io/cluster-issuer: letsencrypt
-      acme.cert-manager.io/http01-edit-in-place: "true"
-      appgw.ingress.kubernetes.io/ssl-redirect: "true"
-      cert-manager.io/issue-temporary-certificate: "true"
-      appgw.ingress.kubernetes.io/connection-draining: "true"
-      appgw.ingress.kubernetes.io/connection-draining-timeout: "30"
-  # AGC migration: route served by the in-cluster Envoy (apps-gateway) instead of
-  # AGIC. Runs alongside the Ingress until deploy two flips ingress.enabled off.
-  httproute:
-    enabled: true
-    gateway:
-      name: apps-gateway
-      namespace: default
-    # The Ingress sets no appgw request-timeout for geoserver, so it runs on the
-    # AGIC default today. 60s here is the plan's value; if a slow WMS/WFS render
-    # needs longer, raise this (AGC ceiling is 1200s) and the grace period below.
-    requestTimeout: 60s
   autoscaling:
     enabled: false
     minReplicas: 1

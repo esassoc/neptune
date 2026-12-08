@@ -8,8 +8,8 @@ using Neptune.EFModels.Entities;
 namespace Neptune.Tests
 {
     /// <summary>
-    /// NPT-1115 — an invalid Delineation geometry (self-intersecting freehand draw) makes GeoServer's
-    /// WMS GetMap throw SQL error 24144, blanking the Delineations layer. These integration tests
+    /// NPT-1115 — an invalid Delineation geometry (self-intersecting freehand draw) makes a spatial
+    /// read throw SQL error 24144, which once blanked the Delineations layer. These integration tests
     /// (real local DB, rolled back) cover the two SQL-side guards: dbo.pDelineationMakeValid repairs
     /// invalid rows (whole-table and scoped by @DelineationID), and dbo.vGeoServerDelineation returns
     /// valid geometry even when the underlying row is invalid. Requires the updated view + sproc to be
@@ -116,7 +116,7 @@ namespace Neptune.Tests
             Assert.AreEqual(0, Valid4326(id.Value), "Precondition: the stored 4326 geometry is invalid.");
 
             var viewValid = ScalarInt($"SELECT CAST(DelineationGeometry.STIsValid() AS int) AS Value FROM dbo.vGeoServerDelineation WHERE DelineationID = {id.Value}");
-            Assert.AreEqual(1, viewValid, "vGeoServerDelineation must never expose invalid geometry to GeoServer.");
+            Assert.AreEqual(1, viewValid, "vGeoServerDelineation must never expose invalid geometry to the map layer.");
         }
     }
 }

@@ -230,7 +230,6 @@ Services are containerized with multi-stage Dockerfiles (aspnet:10.0 runtime / s
 | neptune.api | 8211 |
 | neptune.gdalapi | 8231 |
 | neptune.overlayapi | 8232 |
-| geoserver | 8780 |
 
 CI/CD is Azure Pipelines (`Build/azure-pipelines.yml`) deploying to Azure Kubernetes via Helm. Infrastructure managed by Terraform (`neptune.tf/`).
 

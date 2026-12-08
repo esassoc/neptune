@@ -111,8 +111,6 @@
     <Build Include="dbo\Tables\dbo.FundingEventFundingSource.sql" />
     <Build Include="dbo\Tables\dbo.FundingEventType.sql" />
     <Build Include="dbo\Tables\dbo.FundingSource.sql" />
-    <Build Include="dbo\Tables\dbo.geometry_columns.sql" />
-    <Build Include="dbo\Tables\dbo.gt_pk_metadata.sql" />
     <Build Include="dbo\Tables\dbo.HRUCharacteristic.sql" />
     <Build Include="dbo\Tables\dbo.HRUCharacteristicLandUseCode.sql" />
     <Build Include="dbo\Tables\dbo.HydrologicSubarea.sql" />
@@ -185,7 +183,6 @@
     <Build Include="dbo\Tables\dbo.SourceControlBMP.sql" />
     <Build Include="dbo\Tables\dbo.SourceControlBMPAttribute.sql" />
     <Build Include="dbo\Tables\dbo.SourceControlBMPAttributeCategory.sql" />
-    <Build Include="dbo\Tables\dbo.spatial_ref_sys.sql" />
     <Build Include="dbo\Tables\dbo.StateProvince.sql" />
     <Build Include="dbo\Tables\dbo.StormwaterBreadCrumbEntity.sql" />
     <Build Include="dbo\Tables\dbo.StormwaterJurisdiction.sql" />
@@ -307,14 +304,12 @@
     <Build Include="dbo\Views\dbo.vGeoServerDelineation.sql" />
     <Build Include="dbo\Views\dbo.vGeoServerJurisdiction.sql" />
     <Build Include="dbo\Views\dbo.vGeoServerLandUseBlock.sql" />
-    <Build Include="dbo\Views\dbo.vGeoServerMaskLayer.sql" />
     <Build Include="dbo\Views\dbo.vGeoServerOCTAPrioritization.sql" />
     <Build Include="dbo\Views\dbo.vGeoServerOnlandVisualTrashAssessmentArea.sql" />
     <Build Include="dbo\Views\dbo.vGeoServerParcel.sql" />
     <Build Include="dbo\Views\dbo.vGeoServerRegionalSubbasin.sql" />
     <Build Include="dbo\Views\dbo.vGeoServerTrashGeneratingUnit.sql" />
     <Build Include="dbo\Views\dbo.vGeoServerWaterQualityManagementPlan.sql" />
-    <Build Include="dbo\Views\dbo.vGeoServerWatershed.sql" />
     <Build Include="dbo\Views\dbo.vMapLayerParcelWithWaterQualityManagementPlan.sql" />
     <Build Include="dbo\Views\dbo.vModelingResultUnitConversion.sql" />
     <Build Include="dbo\Views\dbo.vMostRecentTreatmentBMPAssessment.sql" />
@@ -383,8 +378,6 @@
     <Build Include="HangFire\Tables\HangFire.Server.sql" />
     <Build Include="HangFire\Tables\HangFire.Set.sql" />
     <Build Include="HangFire\Tables\HangFire.State.sql" />
-    <Build Include="dbo\Views\dbo.vGeoServerTreatmentBMPDelineation.sql" />
-    <Build Include="dbo\Views\dbo.vGeoServerTreatmentBMPPointLocation.sql" />
     <Build Include="dbo\Views\dbo.vWaterQualityManagementPlanDetailed.sql" />
     <Build Include="dbo\Views\dbo.vLoadReducingResult.sql" />
     <Build Include="dbo\Views\dbo.vLoadGeneratingResult.sql" />
@@ -453,6 +446,7 @@
     <None Include="Scripts\ReleaseScripts\043 - NPT-1137 Add Field Definitions for Simple BMP grid.sql" />
     <None Include="Scripts\ReleaseScripts\044 - NPT-1137 Update Simple BMP area field definitions.sql" />
     <None Include="Scripts\ReleaseScripts\045 - NPT-1112 Drop the legacy NeptuneWeb database user.sql" />
+    <None Include="Scripts\ReleaseScripts\046 - NPT-1165 Drop the NeptuneGeo database user.sql" />
     <Build Include="dbo\Tables\dbo.WaterQualityManagementPlanExtractionResult.sql" />
     <Build Include="dbo\Tables\dbo.AITokenUsage.sql" />
   </ItemGroup>

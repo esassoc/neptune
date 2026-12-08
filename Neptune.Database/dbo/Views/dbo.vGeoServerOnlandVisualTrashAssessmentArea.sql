@@ -29,8 +29,8 @@ create view dbo.vGeoServerOnlandVisualTrashAssessmentArea as
 	left join dbo.OnlandVisualTrashAssessmentScore baselineScore on area.OnlandVisualTrashAssessmentBaselineScoreID = baselineScore.OnlandVisualTrashAssessmentScoreID
 	left join dbo.OnlandVisualTrashAssessmentScore progressScore on area.OnlandVisualTrashAssessmentProgressScoreID = progressScore.OnlandVisualTrashAssessmentScoreID
 	where
-		-- NPT-1099: exclude SQL-invalid geometry rows so GeoServer's WMS/WFS render never hits SQL error
-		-- 24144 (a single invalid row blanks the whole layer). STIsValid() tests validity without throwing.
+		-- NPT-1099: exclude SQL-invalid geometry rows so a spatial read of the layer never hits SQL error
+		-- 24144 (a single invalid row fails the whole read). STIsValid() tests validity without throwing.
 		-- Invalid rows are repaired at the source (save-path MakeValid, plus a one-time manual cleanup of
 		-- existing rows) and reappear here once valid. Deliberately NOT MakeValid-ing on read (unlike
 		-- vGeoServerDelineation).

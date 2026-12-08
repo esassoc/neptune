@@ -74,27 +74,6 @@ services:
     ports:
       - "8232:8080"
 
-  geoserver:
-    container_name: neptune_geoserver
-    image: kartoza/geoserver:3.0.2
-    environment:
-      - ENABLE_JSONP=true
-      - CATALINA_OPTS=-DALLOW_ENV_PARAMETRIZATION=true
-      - ENV_PROPERTIES=/opt/geoserver/geoserver-environment.properties
-      - STABLE_EXTENSIONS=sqlserver-plugin
-      - TOMCAT_EXTRAS=false
-      - ROOT_WEBAPP_REDIRECT=true
-      - SAMPLE_DATA=false
-      - GEOSERVER_ADMIN_USER=admin
-      - GEOSERVER_ADMIN_PASSWORD=${GeoserverAdminPassword}
-      - INITIAL_MEMORY=4G
-      - MAXIMUM_MEMORY=8G
-    ports:
-      - 127.0.0.1:8780:8080
-    volumes:
-      - c:/git/esassoc/neptune/Neptune.GeoServer/data_dir:/opt/geoserver/data_dir
-      - c:/sitka/Neptune/GeoServer/geoserver-environment.properties:/opt/geoserver/geoserver-environment.properties
-
   neptune.celeryworker:
     container_name: nereid_celeryworker
     image: containersesaqa.azurecr.io/neptune/celeryworker:v0.11.0

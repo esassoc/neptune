@@ -72,8 +72,8 @@ public static class OnlandVisualTrashAssessmentAreas
             // or wiping the non-nullable area geometry — an empty save is a no-op.
             if (geometry != null)
             {
-                // NPT-1099: MakeValid before storing so GeoServer's WMS/WFS render (and the .NET GeoJSON
-                // path) never hit SQL-invalid geometry that throws SQL error 24144 and blanks the layer.
+                // NPT-1099: MakeValid before storing so spatial reads (the map layer, the .NET GeoJSON
+                // path) never hit SQL-invalid geometry, which throws SQL error 24144.
                 // Reprojection can re-introduce invalidity, so repair each stored SRID. Mirrors
                 // WaterQualityManagementPlanBoundaries.UpdateBoundary.
                 onlandVisualTrashAssessmentArea.OnlandVisualTrashAssessmentAreaGeometry = geometry.MakeValid();

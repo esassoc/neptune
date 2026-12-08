@@ -106,6 +106,21 @@ public class MapLayerHttpTests
             "Above the layer's maximum zoom: the map magnifies the maximum zoom's tiles, so nothing is built there.");
     }
 
+    /// <summary>
+    /// The address the uptime monitor fetches (neptune.tf, map_layer_tile_test), which expects a 200: the
+    /// zoom 8 Jurisdictions tile over Orange County. If this tile were ever empty the endpoint would answer
+    /// 204 and the monitor would alert.
+    /// </summary>
+    [TestMethod]
+    public async Task TheMonitoredTile_HasData()
+    {
+        var response = await _client.GetAsync("map-layers/Jurisdictions/tiles/8/44/102.pbf");
+
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+        Assert.AreEqual(MapLayersController.VectorTileContentType, response.Content.Headers.ContentType!.MediaType);
+        Assert.IsTrue((await response.Content.ReadAsByteArrayAsync()).Length > 0);
+    }
+
     [TestMethod]
     public async Task Tile_IsCompressedWhenTheClientAsks()
     {
