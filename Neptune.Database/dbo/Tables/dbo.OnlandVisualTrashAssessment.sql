@@ -34,7 +34,7 @@ WITH (BOUNDING_BOX =(-118, 33, -117, 34),
 CELLS_PER_OBJECT = 8, PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, SORT_IN_TEMPDB = OFF, DROP_EXISTING = OFF, ONLINE = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON)
 GO
 
--- Supports the per-area "most recent assessment" (ovtaad) and progress-score
+-- Supports the per-area "most recent assessment" (ovtaStats, NPT-1097) and progress-score
 -- (vOnlandVisualTrashAssessmentAreaProgress) subqueries used by vTrashGeneratingUnitLoadStatistic.
 -- Both do ROW_NUMBER() OVER (PARTITION BY OnlandVisualTrashAssessmentAreaID ORDER BY CompletedDate DESC);
 -- without this index the trash-analysis-areas grid re-scanned + re-sorted this table ~1,680x (4.4M rows, ~2s).

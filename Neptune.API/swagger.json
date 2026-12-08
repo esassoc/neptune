@@ -17974,10 +17974,6 @@
             "format": "int32",
             "nullable": true
           },
-          "PriorityLandUseTypeName": {
-            "type": "string",
-            "nullable": true
-          },
           "LandUseDescription": {
             "type": "string",
             "nullable": true
@@ -18001,10 +17997,6 @@
             "format": "double",
             "nullable": true
           },
-          "StormwaterJurisdictionID": {
-            "type": "integer",
-            "format": "int32"
-          },
           "StormwaterJurisdictionName": {
             "type": "string",
             "nullable": true
@@ -18012,10 +18004,6 @@
           "PermitTypeID": {
             "type": "integer",
             "format": "int32"
-          },
-          "PermitTypeName": {
-            "type": "string",
-            "nullable": true
           },
           "Area": {
             "type": "number",

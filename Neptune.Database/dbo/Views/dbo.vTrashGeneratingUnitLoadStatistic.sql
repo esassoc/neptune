@@ -75,7 +75,7 @@ From (
 		tbmpt.TreatmentBMPTypeID,
 		tbmpt.TreatmentBMPTypeName,
         tgu4326.TrashGeneratingUnit4326Geometry as TrashGeneratingUnitGeometry,
-        IsNull(tgu.TrashGeneratingUnitGeometry.STArea(), 0) as Area,
+        IsNull(tgu.AreaSquareMeters, 0) as Area,
 		tgu.StormwaterJurisdictionID,
 		o.OrganizationID,
 		o.OrganizationName,
@@ -152,10 +152,10 @@ From (
 		    when tbmp.TrashCaptureStatusTypeID = 3 or (wqmp.TrashCaptureStatusTypeID = 3 and wqmp.WaterQualityManagementPlanStatusID = 1) then 3
 		    else 4
 	    end as TrashCaptureStatusSortOrder,
-	    case when ovtaad.MostRecentAssessmentScore is null then 'NotProvided' else ovtaad.MostRecentAssessmentScore end as AssessmentScore,
-	    ovtaad.MostRecentAssessmentDate,
-		ovtacb.CompletedBaselineAssessmentCount,
-		ovtacp.CompletedProgressAssessmentCount,
+	    case when scoreMostRecent.OnlandVisualTrashAssessmentScoreDisplayName is null then 'NotProvided' else scoreMostRecent.OnlandVisualTrashAssessmentScoreDisplayName end as AssessmentScore,
+	    ovtaStats.MostRecentAssessmentDate,
+		ovtaStats.CompletedBaselineAssessmentCount,
+		ovtaStats.CompletedProgressAssessmentCount,
 	    Case when tgu.LandUseBlockID is null then 0 when plut.PriorityLandUseTypeName = 'ALU' then 0 else 1 end as IsPriorityLandUse -- ALUs are not PLUs
 
 	From
@@ -177,52 +177,36 @@ From (
 		left join dbo.OnlandVisualTrashAssessmentScore scoreBaseline on area.OnlandVisualTrashAssessmentBaselineScoreID = scoreBaseline.OnlandVisualTrashAssessmentScoreID
 		left join dbo.vOnlandVisualTrashAssessmentAreaProgress areaProgress on tgu.OnlandVisualTrashAssessmentAreaID = areaProgress.OnlandVisualTrashAssessmentAreaID
 		left join dbo.OnlandVisualTrashAssessmentScore scoreProgress on areaProgress.OnlandVisualTrashAssessmentScoreID = scoreProgress.OnlandVisualTrashAssessmentScoreID
-	    left join 
-        (
-            Select
-	            a.OnlandVisualTrashAssessmentAreaID,
-	            q.CompletedDate as MostRecentAssessmentDate,
-	            Score.OnlandVisualTrashAssessmentScoreDisplayName as MostRecentAssessmentScore
-            from dbo.OnlandVisualTrashAssessmentArea a
-	        join (
-		            Select
-			            ovta.OnlandVisualTrashAssessmentID,
-			            ovta.OnlandVisualTrashAssessmentAreaID,
-			            ovta.OnlandVisualTrashAssessmentScoreID,
-			            ovta.CompletedDate,
-			            rownumber = Row_Number() over (partition by ovta.OnlandVisualTrashAssessmentAreaID order by ovta.CompletedDate desc)
-		            from dbo.OnlandVisualTrashAssessment ovta
-		            where CompletedDate is not null
-			            and ovta.OnlandVisualTrashAssessmentStatusID = 2 -- Complete
-	            ) q on a.OnlandVisualTrashAssessmentAreaID = q.OnlandVisualTrashAssessmentAreaID
-	            join dbo.OnlandVisualTrashAssessmentScore score on score.OnlandVisualTrashAssessmentScoreID = q.OnlandVisualTrashAssessmentScoreID
-	            where rownumber = 1
-        ) ovtaad on tgu.OnlandVisualTrashAssessmentAreaID = ovtaad.OnlandVisualTrashAssessmentAreaID
-
-		left join 
+		-- NPT-1097: one pass over the completed assessments per area, kept live (a newly completed assessment
+		-- shows at once): the most recent dated one's score and date, and the baseline / progress counts.
+		-- The counts are null for an area with none, as they were when each came from its own subquery.
+		left join
 		(
 			Select
 				OnlandVisualTrashAssessmentAreaID,
-				count (*) as CompletedBaselineAssessmentCount
-			from dbo.OnlandVisualTrashAssessment ovta
-			where ovta.IsProgressAssessment = 0
-				and ovta.OnlandVisualTrashAssessmentStatusID = 2 -- Complete
+				max(case when RowNumber = 1 and CompletedDate is not null and OnlandVisualTrashAssessmentScoreID is not null then CompletedDate end) as MostRecentAssessmentDate,
+				max(case when RowNumber = 1 and CompletedDate is not null then OnlandVisualTrashAssessmentScoreID end) as MostRecentAssessmentScoreID,
+				nullif(sum(case when IsProgressAssessment = 0 then 1 else 0 end), 0) as CompletedBaselineAssessmentCount,
+				nullif(sum(case when IsProgressAssessment = 1 then 1 else 0 end), 0) as CompletedProgressAssessmentCount
+			from (
+				Select
+					ovta.OnlandVisualTrashAssessmentAreaID,
+					ovta.OnlandVisualTrashAssessmentScoreID,
+					ovta.CompletedDate,
+					ovta.IsProgressAssessment,
+					-- undated assessments sort last, so row 1 is the most recent dated one when there is any
+					-- (CompletedDate has no time, so break same-day ties on ID, as vOnlandVisualTrashAssessmentAreaProgress does)
+					RowNumber = Row_Number() over (partition by ovta.OnlandVisualTrashAssessmentAreaID order by case when ovta.CompletedDate is null then 1 else 0 end, ovta.CompletedDate desc, ovta.OnlandVisualTrashAssessmentID desc)
+				from dbo.OnlandVisualTrashAssessment ovta
+				where ovta.OnlandVisualTrashAssessmentStatusID = 2 -- Complete
+			) completed
 			group by OnlandVisualTrashAssessmentAreaID
-		) ovtacb on tgu.OnlandVisualTrashAssessmentAreaID = ovtacb.OnlandVisualTrashAssessmentAreaID
-		left join 
-		(
-			Select
-				OnlandVisualTrashAssessmentAreaID,
-				count (*) as CompletedProgressAssessmentCount
-			from dbo.OnlandVisualTrashAssessment ovta
-			where ovta.IsProgressAssessment = 1
-				and ovta.OnlandVisualTrashAssessmentStatusID = 2 -- Complete
-			group by OnlandVisualTrashAssessmentAreaID
-		) ovtacp on tgu.OnlandVisualTrashAssessmentAreaID = ovtacp.OnlandVisualTrashAssessmentAreaID
-	Where 
+		) ovtaStats on tgu.OnlandVisualTrashAssessmentAreaID = ovtaStats.OnlandVisualTrashAssessmentAreaID
+		left join dbo.OnlandVisualTrashAssessmentScore scoreMostRecent on ovtaStats.MostRecentAssessmentScoreID = scoreMostRecent.OnlandVisualTrashAssessmentScoreID
+	Where
 		tgu.LandUseBlockID is not null
 		and lub.PermitTypeID = 1
-		and tgu4326.TrashGeneratingUnit4326Geometry.STGeometryType() in ('POLYGON', 'MULTIPOLYGON')
+		and tgu4326.IsPolygonal = 1
 ) subq
 ) subq2
 GO
