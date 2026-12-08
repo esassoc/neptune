@@ -163,3 +163,34 @@ test("switching a layer on fetches its tiles and draws them", async ({ page, net
     await expect(page.getByText("Zoom in to see this layer.")).toBeVisible();
     expect(network.tileRequests(MapLayerKey.RegionalSubbasins)).toHaveLength(0);
 });
+
+test("the room beside the controls at the map's top right leaves the map to the pointer", async ({ page }) => {
+    await openTreatmentBMPList(page);
+    await expect(page.getByRole("button", { name: "Layers" })).toHaveAttribute("aria-expanded", "true");
+    const stack = page.locator("neptune-maplibre-map .map-top-right");
+    await stack.scrollIntoViewIfNeeded();
+
+    // The stack is as wide as the basemap row, and the layer list under it is narrower. Every few pixels across
+    // the stack, what the pointer would meet is one of the controls or the map, never the stack itself.
+    const under = await stack.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const met = { control: 0, map: 0, other: [] as string[] };
+        for (let y = box.top + 2; y < box.bottom; y += 6) {
+            for (let x = box.left + 2; x < box.right; x += 6) {
+                const hit = document.elementFromPoint(x, y);
+                if (hit?.closest("button, .basemap-picker, .panel-list, .trace-note")) {
+                    met.control++;
+                } else if (hit?.closest(".maplibregl-canvas-container")) {
+                    met.map++;
+                } else {
+                    met.other.push(`${hit?.tagName.toLowerCase()}.${hit?.className} at ${Math.round(x)},${Math.round(y)}`);
+                }
+            }
+        }
+        return met;
+    });
+
+    expect(under.other).toEqual([]);
+    expect(under.control).toBeGreaterThan(0);
+    expect(under.map).toBeGreaterThan(0);
+});
