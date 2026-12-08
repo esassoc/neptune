@@ -8,6 +8,7 @@ using NetTopologySuite.Geometries;
 namespace Neptune.EFModels.Entities;
 
 [Table("LandUseBlock")]
+[Index("StormwaterJurisdictionID", Name = "IX_LandUseBlock_StormwaterJurisdictionID")]
 [Index("LandUseBlockGeometry", Name = "SPATIAL_LandUseBlock_LandUseBlockGeometry")]
 [Index("LandUseBlockGeometry4326", Name = "SPATIAL_LandUseBlock_LandUseBlockGeometry4326")]
 public partial class LandUseBlock
@@ -48,6 +49,8 @@ public partial class LandUseBlock
 
     [Column(TypeName = "datetime")]
     public DateTime? DateUpdated { get; set; }
+
+    public double? AreaSquareMeters { get; set; }
 
     [ForeignKey("StormwaterJurisdictionID")]
     [InverseProperty("LandUseBlocks")]

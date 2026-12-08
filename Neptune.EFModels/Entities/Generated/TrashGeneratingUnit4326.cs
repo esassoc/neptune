@@ -8,6 +8,7 @@ using NetTopologySuite.Geometries;
 namespace Neptune.EFModels.Entities;
 
 [Table("TrashGeneratingUnit4326")]
+[Index("TrashGeneratingUnitID", Name = "IX_TrashGeneratingUnit4326_TrashGeneratingUnitID")]
 [Index("TrashGeneratingUnit4326Geometry", Name = "SPATIAL_TrashGeneratingUnit4326_TrashGeneratingUnit4326Geometry")]
 public partial class TrashGeneratingUnit4326
 {
@@ -45,6 +46,8 @@ public partial class TrashGeneratingUnit4326
     public double? MapShapeCornerX { get; set; }
 
     public double? MapShapeCornerY { get; set; }
+
+    public bool? IsPolygonal { get; set; }
 
     [ForeignKey("LandUseBlockID")]
     [InverseProperty("TrashGeneratingUnit4326s")]

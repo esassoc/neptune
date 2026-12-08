@@ -13,16 +13,13 @@ import { FormControl, FormControlOptions, FormControlState, Validators } from "@
 export class LandUseBlockGridDto { 
     LandUseBlockID?: number;
     PriorityLandUseTypeID?: number | null;
-    PriorityLandUseTypeName?: string | null;
     LandUseDescription?: string | null;
     TrashGenerationRate?: number | null;
     LandUseForTGR?: string | null;
     MedianHouseholdIncomeResidential?: number | null;
     MedianHouseholdIncomeRetail?: number | null;
-    StormwaterJurisdictionID?: number;
     StormwaterJurisdictionName?: string | null;
     PermitTypeID?: number;
-    PermitTypeName?: string | null;
     Area?: number;
     TrashGeneratingArea?: number;
     constructor(obj?: any) {
@@ -33,16 +30,13 @@ export class LandUseBlockGridDto {
 export interface LandUseBlockGridDtoForm { 
     LandUseBlockID?: FormControl<number>;
     PriorityLandUseTypeID?: FormControl<number>;
-    PriorityLandUseTypeName?: FormControl<string>;
     LandUseDescription?: FormControl<string>;
     TrashGenerationRate?: FormControl<number>;
     LandUseForTGR?: FormControl<string>;
     MedianHouseholdIncomeResidential?: FormControl<number>;
     MedianHouseholdIncomeRetail?: FormControl<number>;
-    StormwaterJurisdictionID?: FormControl<number>;
     StormwaterJurisdictionName?: FormControl<string>;
     PermitTypeID?: FormControl<number>;
-    PermitTypeName?: FormControl<string>;
     Area?: FormControl<number>;
     TrashGeneratingArea?: FormControl<number>;
 }
@@ -59,16 +53,6 @@ export class LandUseBlockGridDtoFormControls {
         }
     );
     public static PriorityLandUseTypeID = (value: FormControlState<number> | number = undefined, formControlOptions?: FormControlOptions | null) => new FormControl<number>(
-        value,
-        formControlOptions ?? 
-        {
-            nonNullable: false,
-            validators: 
-            [
-            ],
-        }
-    );
-    public static PriorityLandUseTypeName = (value: FormControlState<string> | string = undefined, formControlOptions?: FormControlOptions | null) => new FormControl<string>(
         value,
         formControlOptions ?? 
         {
@@ -128,16 +112,6 @@ export class LandUseBlockGridDtoFormControls {
             ],
         }
     );
-    public static StormwaterJurisdictionID = (value: FormControlState<number> | number = undefined, formControlOptions?: FormControlOptions | null) => new FormControl<number>(
-        value,
-        formControlOptions ?? 
-        {
-            nonNullable: false,
-            validators: 
-            [
-            ],
-        }
-    );
     public static StormwaterJurisdictionName = (value: FormControlState<string> | string = undefined, formControlOptions?: FormControlOptions | null) => new FormControl<string>(
         value,
         formControlOptions ?? 
@@ -149,16 +123,6 @@ export class LandUseBlockGridDtoFormControls {
         }
     );
     public static PermitTypeID = (value: FormControlState<number> | number = undefined, formControlOptions?: FormControlOptions | null) => new FormControl<number>(
-        value,
-        formControlOptions ?? 
-        {
-            nonNullable: false,
-            validators: 
-            [
-            ],
-        }
-    );
-    public static PermitTypeName = (value: FormControlState<string> | string = undefined, formControlOptions?: FormControlOptions | null) => new FormControl<string>(
         value,
         formControlOptions ?? 
         {

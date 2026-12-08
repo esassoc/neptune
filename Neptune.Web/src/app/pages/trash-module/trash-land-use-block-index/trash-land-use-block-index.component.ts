@@ -23,8 +23,8 @@ import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
 import { StormwaterJurisdictionService } from "src/app/shared/generated/api/stormwater-jurisdiction.service";
 import { TrashLandUseBlockAttributesEditModalComponent } from "src/app/shared/components/trash-land-use-blocks/modals/trash-land-use-block-attributes-edit-modal/trash-land-use-block-attributes-edit-modal.component";
 import { DialogService } from "@ngneat/dialog";
-import { PriorityLandUseTypeEnum } from "src/app/shared/generated/enum/priority-land-use-type-enum";
-import { PermitTypeEnum } from "src/app/shared/generated/enum/permit-type-enum";
+import { PriorityLandUseTypes } from "src/app/shared/generated/enum/priority-land-use-type-enum";
+import { PermitTypes } from "src/app/shared/generated/enum/permit-type-enum";
 import { Alert } from "src/app/shared/models/alert";
 import { AlertContext } from "src/app/shared/models/enums/alert-context.enum";
 import { AlertService } from "src/app/shared/services/alert.service";
@@ -99,8 +99,9 @@ export class TrashLandUseBlockIndexComponent {
         this.mapLayersOn.update((on) => ({ ...on, [change.key]: change.visible }));
     }
 
-    public priorityLandUseTypes = PriorityLandUseTypeEnum;
-    public permitTypes = PermitTypeEnum;
+    // NPT-1097: the grid rows carry only the type IDs (the names were ~127K copies each); these name them.
+    private readonly priorityLandUseTypeNames = new Map(PriorityLandUseTypes.map((x) => [x.Value, x.DisplayName]));
+    private readonly permitTypeNames = new Map(PermitTypes.map((x) => [x.Value, x.DisplayName]));
 
     constructor(
         private landUseBlockService: LandUseBlockService,
@@ -128,7 +129,9 @@ export class TrashLandUseBlockIndexComponent {
                 if (this.authenticationService.isUserUnassigned(user)) {
                     return of({ jurisdictionIDs: [], bounds: ORANGE_COUNTY_BOUNDS });
                 }
-                const bounds$ = this.stormwaterJurisdictionService.getBoundingBoxStormwaterJurisdiction().pipe(map((boundingBox) => boundsOfBoundingBox(boundingBox) ?? ORANGE_COUNTY_BOUNDS));
+                const bounds$ = this.stormwaterJurisdictionService
+                    .getBoundingBoxStormwaterJurisdiction()
+                    .pipe(map((boundingBox) => boundsOfBoundingBox(boundingBox) ?? ORANGE_COUNTY_BOUNDS));
                 if (this.authenticationService.isUserAnAdministrator(user)) {
                     return bounds$.pipe(map((bounds) => ({ jurisdictionIDs: undefined, bounds })));
                 }
@@ -165,8 +168,10 @@ export class TrashLandUseBlockIndexComponent {
         return [
             ...actionsColumnDefs,
             this.utilityFunctionsService.createBasicColumnDef("Block ID", "LandUseBlockID"),
-            this.utilityFunctionsService.createBasicColumnDef("Land Use Type", "PriorityLandUseTypeName", {
-                CustomDropdownFilterField: "PriorityLandUseTypeName",
+            this.utilityFunctionsService.createBasicColumnDef("Land Use Type", "PriorityLandUseTypeID", {
+                UseCustomDropdownFilter: true,
+                ValueGetter: (params) => this.priorityLandUseTypeName(params.data),
+                FilterValueGetter: (params) => this.priorityLandUseTypeName(params.data),
             }),
             this.utilityFunctionsService.createBasicColumnDef("Jurisdiction", "StormwaterJurisdictionName", {
                 CustomDropdownFilterField: "StormwaterJurisdictionName",
@@ -181,9 +186,20 @@ export class TrashLandUseBlockIndexComponent {
             this.utilityFunctionsService.createDecimalColumnDef("Median Household Income Residential", "MedianHouseholdIncomeResidential"),
             this.utilityFunctionsService.createDecimalColumnDef("Median Household Income Retail", "MedianHouseholdIncomeRetail"),
             this.utilityFunctionsService.createDecimalColumnDef("Trash Results Area", "TrashGeneratingArea"),
-            this.utilityFunctionsService.createBasicColumnDef("Permit Type", "PermitTypeName"),
+            this.utilityFunctionsService.createBasicColumnDef("Permit Type", "PermitTypeID", {
+                ValueGetter: (params) => this.permitTypeName(params.data),
+                FilterValueGetter: (params) => this.permitTypeName(params.data),
+            }),
             this.utilityFunctionsService.createBasicColumnDef("Land Use for TGR", "LandUseForTGR"),
         ];
+    }
+
+    private priorityLandUseTypeName(row: LandUseBlockGridDto): string {
+        return row?.PriorityLandUseTypeID != null ? (this.priorityLandUseTypeNames.get(row.PriorityLandUseTypeID) ?? null) : null;
+    }
+
+    private permitTypeName(row: LandUseBlockGridDto): string {
+        return row?.PermitTypeID != null ? (this.permitTypeNames.get(row.PermitTypeID) ?? null) : null;
     }
 
     public currentUserHasJurisdictionEditPermission(): boolean {
@@ -207,14 +223,13 @@ export class TrashLandUseBlockIndexComponent {
         dialogRef.afterClosed$.subscribe((result) => {
             if (result) {
                 let rowNodeUpdated = rowNode.data;
+                // the Land Use Type and Permit Type columns name the new IDs themselves
                 rowNodeUpdated.PriorityLandUseTypeID = result.PriorityLandUseTypeID;
-                rowNodeUpdated.PriorityLandUseTypeName = this.priorityLandUseTypes[result.PriorityLandUseTypeID];
                 rowNodeUpdated.TrashGenerationRate = result.TrashGenerationRate;
                 rowNodeUpdated.LandUseDescription = result.LandUseDescription;
                 rowNodeUpdated.MedianHouseholdIncomeResidential = result.MedianHouseholdIncomeResidential;
                 rowNodeUpdated.MedianHouseholdIncomeRetail = result.MedianHouseholdIncomeRetail;
                 rowNodeUpdated.PermitTypeID = result.PermitTypeID;
-                rowNodeUpdated.PermitTypeName = this.permitTypes[result.PermitTypeID];
                 rowNode.setData(rowNodeUpdated);
             }
         });

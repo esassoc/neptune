@@ -465,6 +465,8 @@ public partial class NeptuneDbContext : DbContext
         {
             entity.HasKey(e => e.LandUseBlockID).HasName("PK_LandUseBlock_LandUseBlockID");
 
+            entity.Property(e => e.AreaSquareMeters).HasComputedColumnSql("(case when [LandUseBlockGeometry].[STIsValid]()=(1) then [LandUseBlockGeometry].[STArea]()  end)", true);
+
             entity.HasOne(d => d.StormwaterJurisdiction).WithMany(p => p.LandUseBlocks).OnDelete(DeleteBehavior.ClientSetNull);
 
             entity.HasOne(d => d.UpdatePerson).WithMany(p => p.LandUseBlocks).HasConstraintName("FK_LandUseBlock_Person_UpdatePersonID_PersonID");
@@ -889,6 +891,7 @@ public partial class NeptuneDbContext : DbContext
         {
             entity.HasKey(e => e.TrashGeneratingUnitID).HasName("PK_TrashGeneratingUnit_TrashGeneratingUnitID");
 
+            entity.Property(e => e.AreaSquareMeters).HasComputedColumnSql("(case when [TrashGeneratingUnitGeometry].[STIsValid]()=(1) then [TrashGeneratingUnitGeometry].[STArea]()  end)", true);
             entity.Property(e => e.LastUpdateDate).HasDefaultValueSql("(getdate())", "DF_TrashGeneratingUnit_LastUpdateDate");
 
             entity.HasOne(d => d.StormwaterJurisdiction).WithMany(p => p.TrashGeneratingUnits).OnDelete(DeleteBehavior.ClientSetNull);
@@ -898,6 +901,7 @@ public partial class NeptuneDbContext : DbContext
         {
             entity.HasKey(e => e.TrashGeneratingUnit4326ID).HasName("PK_TrashGeneratingUnit4326_TrashGeneratingUnit4326ID");
 
+            entity.Property(e => e.IsPolygonal).HasComputedColumnSql("(CONVERT([bit],case when [TrashGeneratingUnit4326Geometry].[STIsValid]()=(1) AND ([TrashGeneratingUnit4326Geometry].[STGeometryType]()='MULTIPOLYGON' OR [TrashGeneratingUnit4326Geometry].[STGeometryType]()='POLYGON') then (1) else (0) end))", true);
             entity.Property(e => e.LastUpdateDate).HasDefaultValueSql("(getdate())", "DF_TrashGeneratingUnit4326_LastUpdateDate");
             entity.Property(e => e.MapShapeArea).HasComputedColumnSql("(case when [TrashGeneratingUnit4326Geometry].[STIsValid]()=(1) then [TrashGeneratingUnit4326Geometry].[STArea]()  end)", true);
             entity.Property(e => e.MapShapeCornerX).HasComputedColumnSql("(case when [TrashGeneratingUnit4326Geometry].[STIsValid]()=(1) then [TrashGeneratingUnit4326Geometry].[STPointN]((1)).STX  end)", true);
