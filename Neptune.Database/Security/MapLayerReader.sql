@@ -9,34 +9,34 @@ GO
 GRANT SELECT ON [dbo].[MapLayerVersion] TO [MapLayerReader];
 GO
 
-GRANT SELECT ON [dbo].[vGeoServerParcel] TO [MapLayerReader];
+GRANT SELECT ON [dbo].[vMapLayerParcel] TO [MapLayerReader];
 GO
 
-GRANT SELECT ON [dbo].[vGeoServerDelineation] TO [MapLayerReader];
+GRANT SELECT ON [dbo].[vMapLayerDelineation] TO [MapLayerReader];
 GO
 
-GRANT SELECT ON [dbo].[vGeoServerRegionalSubbasin] TO [MapLayerReader];
+GRANT SELECT ON [dbo].[vMapLayerRegionalSubbasin] TO [MapLayerReader];
 GO
 
-GRANT SELECT ON [dbo].[vGeoServerJurisdiction] TO [MapLayerReader];
+GRANT SELECT ON [dbo].[vMapLayerJurisdiction] TO [MapLayerReader];
 GO
 
-GRANT SELECT ON [dbo].[vGeoServerWaterQualityManagementPlan] TO [MapLayerReader];
+GRANT SELECT ON [dbo].[vMapLayerWaterQualityManagementPlan] TO [MapLayerReader];
 GO
 
-GRANT SELECT ON [dbo].[vGeoServerLoadGeneratingUnit] TO [MapLayerReader];
+GRANT SELECT ON [dbo].[vMapLayerLoadGeneratingUnit] TO [MapLayerReader];
 GO
 
-GRANT SELECT ON [dbo].[vGeoServerLandUseBlock] TO [MapLayerReader];
+GRANT SELECT ON [dbo].[vMapLayerLandUseBlock] TO [MapLayerReader];
 GO
 
-GRANT SELECT ON [dbo].[vGeoServerOnlandVisualTrashAssessmentArea] TO [MapLayerReader];
+GRANT SELECT ON [dbo].[vMapLayerOnlandVisualTrashAssessmentArea] TO [MapLayerReader];
 GO
 
-GRANT SELECT ON [dbo].[vGeoServerTrashGeneratingUnit] TO [MapLayerReader];
+GRANT SELECT ON [dbo].[vMapLayerTrashGeneratingUnit] TO [MapLayerReader];
 GO
 
-GRANT SELECT ON [dbo].[vGeoServerOCTAPrioritization] TO [MapLayerReader];
+GRANT SELECT ON [dbo].[vMapLayerOCTAPrioritization] TO [MapLayerReader];
 GO
 
 GRANT SELECT ON [dbo].[vMapLayerParcelWithWaterQualityManagementPlan] TO [MapLayerReader];

@@ -149,7 +149,7 @@ The 28-field schema lives at `C:/Users/<user>/Downloads/WaterQualityManagementPl
 
 ## Notes / Gotchas
 
-- **The map layer is not the right path** for bulk export. Its view (`vGeoServerWaterQualityManagementPlan`) doesn't expose `WaterQualityManagementPlanName`, and the map endpoints serve tiles and capped feature pages for drawing, not a full layer pull.
+- **The map layer is not the right path** for bulk export. Its view (`vMapLayerWaterQualityManagementPlan`) doesn't expose `WaterQualityManagementPlanName`, and the map endpoints serve tiles and capped feature pages for drawing, not a full layer pull.
 - **Don't reproject.** Clients ask for spatial data because they want to do their own analysis; reprojecting from the source projection introduces avoidable error. EPSG:2771 is the SRID stored in `dbo.WaterQualityManagementPlanBoundary.GeometryNative`. Only convert to feet (EPSG:2230) on explicit request.
 - **The view + config-bypass approach is a workaround** for two GDAL limitations: (a) MSSQL `-sql` queries return geometry as a binary blob in this GDAL version (no auto-detect), and (b) the `geometry_columns` registry doesn't list WQMP boundaries. Reading a transient view as a "table" sidesteps both.
 - **Output filename convention:** `WaterQualityManagementPlans_<ShortName>.gdb`, where ShortName is the jurisdiction with leading "City of " / "County of " / "Town of " stripped (e.g., `Tustin`, `Anaheim`, `Orange`, `OrangeCounty`).

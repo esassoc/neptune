@@ -1,5 +1,5 @@
 -- NPT-1165: the parcels a Water Quality Management Plan covers, for the map layer that shades them.
--- vGeoServerParcel holds the same count, but as a left join: asking it for "count above zero" counts the
+-- vMapLayerParcel holds the same count, but as a left join: asking it for "count above zero" counts the
 -- plans of every parcel in the county before looking at where the map is. Joined this way a read starts
 -- from the parcels in view.
 create view dbo.vMapLayerParcelWithWaterQualityManagementPlan

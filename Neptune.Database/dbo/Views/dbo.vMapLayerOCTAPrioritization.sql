@@ -1,4 +1,4 @@
-Create View dbo.vGeoServerOCTAPrioritization As
+Create View dbo.vMapLayerOCTAPrioritization As
 Select
 	o.OCTAPrioritizationID,
 	o.OCTAPrioritizationKey,

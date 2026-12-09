@@ -1,4 +1,4 @@
-Create view dbo.vGeoServerTrashGeneratingUnit as
+Create view dbo.vMapLayerTrashGeneratingUnit as
 
 Select
 	statistic.TrashGeneratingUnitID,

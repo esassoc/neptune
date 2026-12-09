@@ -13,7 +13,7 @@ public static class NeptuneMapLayers
     [
         new MapLayer(
             Key: MapLayerKey.Parcels,
-            View: "dbo.vGeoServerParcel",
+            View: "dbo.vMapLayerParcel",
             IDColumn: "ParcelID",
             GeometryColumn: "ParcelGeometry",
             Refresh: RefreshPattern.Static,
@@ -32,7 +32,7 @@ public static class NeptuneMapLayers
 
         new MapLayer(
             Key: MapLayerKey.Delineations,
-            View: "dbo.vGeoServerDelineation",
+            View: "dbo.vMapLayerDelineation",
             IDColumn: "DelineationID",
             GeometryColumn: "DelineationGeometry",
             Refresh: RefreshPattern.Live,
@@ -70,7 +70,7 @@ public static class NeptuneMapLayers
 
         new MapLayer(
             Key: MapLayerKey.RegionalSubbasins,
-            View: "dbo.vGeoServerRegionalSubbasin",
+            View: "dbo.vMapLayerRegionalSubbasin",
             IDColumn: "RegionalSubbasinID",
             GeometryColumn: "CatchmentGeometry",
             Refresh: RefreshPattern.Static,
@@ -86,7 +86,7 @@ public static class NeptuneMapLayers
 
         new MapLayer(
             Key: MapLayerKey.Jurisdictions,
-            View: "dbo.vGeoServerJurisdiction",
+            View: "dbo.vMapLayerJurisdiction",
             IDColumn: "StormwaterJurisdictionID",
             GeometryColumn: "StormwaterJurisdictionGeometry",
             Refresh: RefreshPattern.Static,
@@ -101,7 +101,7 @@ public static class NeptuneMapLayers
 
         new MapLayer(
             Key: MapLayerKey.WaterQualityManagementPlans,
-            View: "dbo.vGeoServerWaterQualityManagementPlan",
+            View: "dbo.vMapLayerWaterQualityManagementPlan",
             IDColumn: "WaterQualityManagementPlanID",
             GeometryColumn: "WaterQualityManagementPlanGeometry",
             Refresh: RefreshPattern.Live,
@@ -127,7 +127,7 @@ public static class NeptuneMapLayers
 
         new MapLayer(
             Key: MapLayerKey.LoadGeneratingUnits,
-            View: "dbo.vGeoServerLoadGeneratingUnit",
+            View: "dbo.vMapLayerLoadGeneratingUnit",
             IDColumn: "LoadGeneratingUnitID",
             GeometryColumn: "LoadGeneratingUnitGeometry4326",
             // Rebuilt by the load generating unit refresh job, which raises the layer's version when it ends.
@@ -161,7 +161,7 @@ public static class NeptuneMapLayers
 
         new MapLayer(
             Key: MapLayerKey.LandUseBlocks,
-            View: "dbo.vGeoServerLandUseBlock",
+            View: "dbo.vMapLayerLandUseBlock",
             IDColumn: "LandUseBlockID",
             GeometryColumn: "LandUseBlockGeometry",
             // Blocks change rarely: a jurisdiction uploads a new set, or someone corrects one block's
@@ -194,7 +194,7 @@ public static class NeptuneMapLayers
 
         new MapLayer(
             Key: MapLayerKey.OnlandVisualTrashAssessmentAreas,
-            View: "dbo.vGeoServerOnlandVisualTrashAssessmentArea",
+            View: "dbo.vMapLayerOnlandVisualTrashAssessmentArea",
             IDColumn: "OnlandVisualTrashAssessmentAreaID",
             GeometryColumn: "OnlandVisualTrashAssessmentAreaGeometry",
             Refresh: RefreshPattern.Live,
@@ -224,7 +224,7 @@ public static class NeptuneMapLayers
 
         new MapLayer(
             Key: MapLayerKey.TrashGeneratingUnits,
-            View: "dbo.vGeoServerTrashGeneratingUnit",
+            View: "dbo.vMapLayerTrashGeneratingUnit",
             IDColumn: "TrashGeneratingUnitID",
             GeometryColumn: "TrashGeneratingUnitGeometry",
             // The shapes are rebuilt nightly. What colours them is read through a view over tables people
@@ -268,7 +268,7 @@ public static class NeptuneMapLayers
 
         new MapLayer(
             Key: MapLayerKey.OCTAPrioritizations,
-            View: "dbo.vGeoServerOCTAPrioritization",
+            View: "dbo.vMapLayerOCTAPrioritization",
             IDColumn: "OCTAPrioritizationID",
             GeometryColumn: "OCTAPrioritizationGeometry",
             // The catchments and their scores come from the County's GIS server and change only when an
@@ -300,7 +300,7 @@ public static class NeptuneMapLayers
             // Which parcels those are changes whenever a plan's parcels are edited, so they can't come
             // from the Parcels file, which is rebuilt only when the County's parcels are synced.
             //
-            // Measured 2026-12-05 with 25,000 such parcels among 980,000: read from vGeoServerParcel with
+            // Measured 2026-12-05 with 25,000 such parcels among 980,000: read from vMapLayerParcel with
             // "count above zero", a first read of a tile took about a second at every zoom, because that view
             // counts every parcel's plans first. This view joins to the plans' parcels instead: about 0.2 s,
             // and up to 0.5 s for the densest zoom-13 tile (100 KB).

@@ -88,7 +88,7 @@ public abstract record LayerAccess
 /// reach nothing in the database beyond what is named here.
 /// </summary>
 /// <param name="Key">The layer's key.</param>
-/// <param name="View">Schema-qualified view or table, for example <c>dbo.vGeoServerDelineation</c>.</param>
+/// <param name="View">Schema-qualified view or table, for example <c>dbo.vMapLayerDelineation</c>.</param>
 /// <param name="IDColumn">Integer column that identifies a feature. Written as the tile feature id.</param>
 /// <param name="GeometryColumn">A <c>geometry</c> column in SRID 4326.</param>
 /// <param name="Refresh">How the data changes.</param>

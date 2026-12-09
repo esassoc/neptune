@@ -1,4 +1,4 @@
-Create View dbo.vGeoServerWaterQualityManagementPlan
+Create View dbo.vMapLayerWaterQualityManagementPlan
 as
 Select
 	w.WaterQualityManagementPlanID as PrimaryKey,

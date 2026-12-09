@@ -211,10 +211,6 @@ public partial class NeptuneDbContext : DbContext
 
     public virtual DbSet<vFieldVisitDetailed> vFieldVisitDetaileds { get; set; }
 
-    public virtual DbSet<vGeoServerLoadGeneratingUnit> vGeoServerLoadGeneratingUnits { get; set; }
-
-    public virtual DbSet<vGeoServerWaterQualityManagementPlan> vGeoServerWaterQualityManagementPlans { get; set; }
-
     public virtual DbSet<vHRUCharacteristic> vHRUCharacteristics { get; set; }
 
     public virtual DbSet<vLandUseBlockOVTAAssessmentCoverage> vLandUseBlockOVTAAssessmentCoverages { get; set; }
@@ -1168,18 +1164,6 @@ public partial class NeptuneDbContext : DbContext
         modelBuilder.Entity<vFieldVisitDetailed>(entity =>
         {
             entity.ToView("vFieldVisitDetailed");
-        });
-
-        modelBuilder.Entity<vGeoServerLoadGeneratingUnit>(entity =>
-        {
-            entity.ToView("vGeoServerLoadGeneratingUnit");
-
-            entity.Property(e => e.LoadGeneratingUnitID).ValueGeneratedOnAdd();
-        });
-
-        modelBuilder.Entity<vGeoServerWaterQualityManagementPlan>(entity =>
-        {
-            entity.ToView("vGeoServerWaterQualityManagementPlan");
         });
 
         modelBuilder.Entity<vHRUCharacteristic>(entity =>

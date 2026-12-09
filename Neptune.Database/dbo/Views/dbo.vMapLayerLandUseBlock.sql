@@ -1,4 +1,4 @@
-create view  dbo.vGeoServerLandUseBlock
+create view  dbo.vMapLayerLandUseBlock
 as
 select
 	-- Synthetic, stable, unique surrogate key that cannot be mistaken for a raw LandUseBlockID.
