@@ -32,7 +32,7 @@ create view dbo.vMapLayerOnlandVisualTrashAssessmentArea as
 		-- NPT-1099: exclude SQL-invalid geometry rows so a spatial read of the layer never hits SQL error
 		-- 24144 (a single invalid row fails the whole read). STIsValid() tests validity without throwing.
 		-- Invalid rows are repaired at the source (save-path MakeValid, plus a one-time manual cleanup of
-		-- existing rows) and reappear here once valid. Deliberately NOT MakeValid-ing on read (unlike
+		-- existing rows) and reappear here once valid. Deliberately NOT MakeValid-ing on read (like
 		-- vMapLayerDelineation).
 		area.OnlandVisualTrashAssessmentAreaGeometry4326.STIsValid() = 1
 go
