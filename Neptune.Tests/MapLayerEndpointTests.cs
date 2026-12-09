@@ -216,23 +216,24 @@ public class MapLayerEndpointTests
     [TestMethod]
     public async Task Read_FlagsACutShortResultWhenARowWithoutAShapeWasPassedOver()
     {
-        // Transect lines, because many assessment areas have none: one area without a line, then the
-        // next three that have one. Read with a cap of two, the statement returns three of the four rows.
-        // Two lines are kept, and a third exists that was not sent, so the result is cut short even though
-        // the row without a line left room under the cap.
+        // Transect lines, because many assessment areas have none: two areas without a line and two with
+        // one, read with a cap of three. The statement asks for four rows and gets all four, so it cannot
+        // tell whether more were waiting, and the result has to be reported as cut short. Only two
+        // features are kept, under the cap, whatever order the rows come in, so counting the features
+        // kept would never report it.
         var ids = new List<int>();
         await using (var connection = new SqlConnection(TestDatabase.ConnectionString))
         {
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
             command.CommandText = """
-                declare @without int = (select min(OnlandVisualTrashAssessmentAreaID) from dbo.OnlandVisualTrashAssessmentArea where TransectLine4326 is null);
-                select @without where @without is not null
+                select OnlandVisualTrashAssessmentAreaID from
+                    (select top 2 OnlandVisualTrashAssessmentAreaID from dbo.OnlandVisualTrashAssessmentArea
+                     where TransectLine4326 is null order by OnlandVisualTrashAssessmentAreaID) withoutLine
                 union all
                 select OnlandVisualTrashAssessmentAreaID from
-                    (select top 3 OnlandVisualTrashAssessmentAreaID from dbo.OnlandVisualTrashAssessmentArea
-                     where TransectLine4326 is not null and OnlandVisualTrashAssessmentAreaID > @without
-                     order by OnlandVisualTrashAssessmentAreaID) withLine
+                    (select top 2 OnlandVisualTrashAssessmentAreaID from dbo.OnlandVisualTrashAssessmentArea
+                     where TransectLine4326 is not null order by OnlandVisualTrashAssessmentAreaID) withLine
                 """;
             await using var row = await command.ExecuteReaderAsync();
             while (await row.ReadAsync())
@@ -243,7 +244,7 @@ public class MapLayerEndpointTests
 
         if (ids.Count < 4)
         {
-            Assert.Inconclusive("Need an assessment area without a transect line and three after it that have one.");
+            Assert.Inconclusive("Need two assessment areas without a transect line and two that have one.");
         }
 
         var transects = NeptuneMapLayers.CreateRegistry().Get(MapLayerKey.OnlandVisualTrashAssessmentAreas) with
@@ -256,13 +257,14 @@ public class MapLayerEndpointTests
             Where = null,
         };
         var reader = new MapLayerReader(
-            Options.Create(new MapLayerOptions { ConnectionString = TestDatabase.ConnectionString, MaxFeaturesPerResponse = 2 }),
+            Options.Create(new MapLayerOptions { ConnectionString = TestDatabase.ConnectionString, MaxFeaturesPerResponse = 3 }),
             NullLogger<MapLayerReader>.Instance);
 
         var result = await reader.ReadByIDsAsync(transects, ids, CancellationToken.None);
 
         Assert.AreEqual(2, result.Features.Count);
-        Assert.IsTrue(result.Truncated, "Three lines match and two were sent, so the result is cut short.");
+        Assert.AreEqual(2, result.SkippedRows);
+        Assert.IsTrue(result.Truncated, "The statement returned every row it was allowed, so the result is reported as cut short.");
     }
 
     [TestMethod]
