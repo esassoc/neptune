@@ -214,6 +214,58 @@ public class MapLayerEndpointTests
     }
 
     [TestMethod]
+    public async Task Read_FlagsACutShortResultWhenARowWithoutAShapeWasPassedOver()
+    {
+        // Transect lines, because many assessment areas have none: one area without a line, then the
+        // next three that have one. Read with a cap of two, the statement returns three of the four rows.
+        // Two lines are kept, and a third exists that was not sent, so the result is cut short even though
+        // the row without a line left room under the cap.
+        var ids = new List<int>();
+        await using (var connection = new SqlConnection(TestDatabase.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                declare @without int = (select min(OnlandVisualTrashAssessmentAreaID) from dbo.OnlandVisualTrashAssessmentArea where TransectLine4326 is null);
+                select @without where @without is not null
+                union all
+                select OnlandVisualTrashAssessmentAreaID from
+                    (select top 3 OnlandVisualTrashAssessmentAreaID from dbo.OnlandVisualTrashAssessmentArea
+                     where TransectLine4326 is not null and OnlandVisualTrashAssessmentAreaID > @without
+                     order by OnlandVisualTrashAssessmentAreaID) withLine
+                """;
+            await using var row = await command.ExecuteReaderAsync();
+            while (await row.ReadAsync())
+            {
+                ids.Add(row.GetInt32(0));
+            }
+        }
+
+        if (ids.Count < 4)
+        {
+            Assert.Inconclusive("Need an assessment area without a transect line and three after it that have one.");
+        }
+
+        var transects = NeptuneMapLayers.CreateRegistry().Get(MapLayerKey.OnlandVisualTrashAssessmentAreas) with
+        {
+            View = "dbo.OnlandVisualTrashAssessmentArea",
+            GeometryColumn = "TransectLine4326",
+            TileAttributes = [],
+            FeatureAttributes = [],
+            Overview = null,
+            Where = null,
+        };
+        var reader = new MapLayerReader(
+            Options.Create(new MapLayerOptions { ConnectionString = TestDatabase.ConnectionString, MaxFeaturesPerResponse = 2 }),
+            NullLogger<MapLayerReader>.Instance);
+
+        var result = await reader.ReadByIDsAsync(transects, ids, CancellationToken.None);
+
+        Assert.AreEqual(2, result.Features.Count);
+        Assert.IsTrue(result.Truncated, "Three lines match and two were sent, so the result is cut short.");
+    }
+
+    [TestMethod]
     [DataRow("LandUseBlocks", "StormwaterJurisdictionID", true)]
     [DataRow("WaterQualityManagementPlans", "StormwaterJurisdictionID", true)]
     [DataRow("Delineations", "IsAnalyzedInModelingModule", true)]
@@ -532,6 +584,19 @@ public class MapLayerEndpointTests
         Assert.IsInstanceOfType<BadRequestObjectResult>((await Controller().GetFeaturesIn("Delineations", "-119,33,-117,34", CancellationToken.None)).Result);
         Assert.IsInstanceOfType<BadRequestObjectResult>((await Controller().GetFeaturesIn("Delineations", "not,a,box", CancellationToken.None)).Result);
         Assert.IsInstanceOfType<BadRequestObjectResult>((await Controller().GetFeaturesIn("Delineations", "-117,34,-119,33", CancellationToken.None)).Result);
+    }
+
+    [TestMethod]
+    [DataRow("NaN,33.7,-117.8,33.8")]
+    [DataRow("-117.9,NaN,-117.8,33.8")]
+    [DataRow("-117.9,33.7,NaN,33.8")]
+    [DataRow("-117.9,33.7,-117.8,NaN")]
+    [DataRow("-Infinity,33.7,-117.8,33.8")]
+    [DataRow("-117.9,33.7,-117.8,Infinity")]
+    public async Task In_RejectsABoxWithANumberThatIsNotFinite(string bbox)
+    {
+        // "NaN" parses as a number, and every range comparison on it is false.
+        Assert.IsInstanceOfType<BadRequestObjectResult>((await Controller().GetFeaturesIn("Delineations", bbox, CancellationToken.None)).Result);
     }
 
     // ---- manifest and PMTiles ----

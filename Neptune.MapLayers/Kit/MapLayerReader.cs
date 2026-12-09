@@ -392,9 +392,11 @@ public sealed class MapLayerReader(IOptions<MapLayerOptions> options, ILogger<Ma
             }
 
             var factory = new GeometryFactory(new PrecisionModel(), 4326);
+            var pointRows = 0;
             await using var reader = await points.ExecuteReaderAsync(cancellationToken);
             while (await reader.ReadAsync(cancellationToken))
             {
+                pointRows++;
                 if (features.Count >= cap)
                 {
                     truncated = true;
@@ -417,6 +419,9 @@ public sealed class MapLayerReader(IOptions<MapLayerOptions> options, ILogger<Ma
 
                 features.Add(new Feature(factory.CreatePoint(new Coordinate(reader.GetDouble(attributes.Count), reader.GetDouble(attributes.Count + 1))), kept));
             }
+
+            // As for the shapes: a full statement may have left points out, whatever was skipped.
+            truncated = truncated || pointRows > cap;
         }
 
         return Finish(layer, features, truncated, skipped, cap);
@@ -427,10 +432,12 @@ public sealed class MapLayerReader(IOptions<MapLayerOptions> options, ILogger<Ma
         List<IFeature> features, CancellationToken cancellationToken)
     {
         var skipped = 0;
+        var rows = 0;
         var wkbReader = new WKBReader();
         await using var reader = await command.ExecuteReaderAsync(System.Data.CommandBehavior.SequentialAccess, cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
         {
+            rows++;
             if (features.Count >= cap)
             {
                 return (skipped, true);
@@ -446,7 +453,9 @@ public sealed class MapLayerReader(IOptions<MapLayerOptions> options, ILogger<Ma
             features.Add(feature);
         }
 
-        return (skipped, false);
+        // The statement asks for one row more than the cap. When it returns that many there may be more it
+        // did not return, even if a row that could not be read kept the features under the cap.
+        return (skipped, rows > cap);
     }
 
     private MapLayerReadResult Finish(MapLayer layer, List<IFeature> features, bool truncated, int skipped, int cap)
