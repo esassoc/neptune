@@ -349,7 +349,8 @@ public class MapLayersController(
         var numbers = new double[4];
         for (var i = 0; i < 4; i++)
         {
-            if (!double.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out numbers[i]))
+            // TryParse reads "NaN", and every comparison below is false for it, so it is turned away here.
+            if (!double.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out numbers[i]) || !double.IsFinite(numbers[i]))
             {
                 return false;
             }

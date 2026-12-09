@@ -214,6 +214,60 @@ public class MapLayerEndpointTests
     }
 
     [TestMethod]
+    public async Task Read_FlagsACutShortResultWhenARowWithoutAShapeWasPassedOver()
+    {
+        // Transect lines, because many assessment areas have none: two areas without a line and two with
+        // one, read with a cap of three. The statement asks for four rows and gets all four, so it cannot
+        // tell whether more were waiting, and the result has to be reported as cut short. Only two
+        // features are kept, under the cap, whatever order the rows come in, so counting the features
+        // kept would never report it.
+        var ids = new List<int>();
+        await using (var connection = new SqlConnection(TestDatabase.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                select OnlandVisualTrashAssessmentAreaID from
+                    (select top 2 OnlandVisualTrashAssessmentAreaID from dbo.OnlandVisualTrashAssessmentArea
+                     where TransectLine4326 is null order by OnlandVisualTrashAssessmentAreaID) withoutLine
+                union all
+                select OnlandVisualTrashAssessmentAreaID from
+                    (select top 2 OnlandVisualTrashAssessmentAreaID from dbo.OnlandVisualTrashAssessmentArea
+                     where TransectLine4326 is not null order by OnlandVisualTrashAssessmentAreaID) withLine
+                """;
+            await using var row = await command.ExecuteReaderAsync();
+            while (await row.ReadAsync())
+            {
+                ids.Add(row.GetInt32(0));
+            }
+        }
+
+        if (ids.Count < 4)
+        {
+            Assert.Inconclusive("Need two assessment areas without a transect line and two that have one.");
+        }
+
+        var transects = NeptuneMapLayers.CreateRegistry().Get(MapLayerKey.OnlandVisualTrashAssessmentAreas) with
+        {
+            View = "dbo.OnlandVisualTrashAssessmentArea",
+            GeometryColumn = "TransectLine4326",
+            TileAttributes = [],
+            FeatureAttributes = [],
+            Overview = null,
+            Where = null,
+        };
+        var reader = new MapLayerReader(
+            Options.Create(new MapLayerOptions { ConnectionString = TestDatabase.ConnectionString, MaxFeaturesPerResponse = 3 }),
+            NullLogger<MapLayerReader>.Instance);
+
+        var result = await reader.ReadByIDsAsync(transects, ids, CancellationToken.None);
+
+        Assert.AreEqual(2, result.Features.Count);
+        Assert.AreEqual(2, result.SkippedRows);
+        Assert.IsTrue(result.Truncated, "The statement returned every row it was allowed, so the result is reported as cut short.");
+    }
+
+    [TestMethod]
     [DataRow("LandUseBlocks", "StormwaterJurisdictionID", true)]
     [DataRow("WaterQualityManagementPlans", "StormwaterJurisdictionID", true)]
     [DataRow("Delineations", "IsAnalyzedInModelingModule", true)]
@@ -532,6 +586,19 @@ public class MapLayerEndpointTests
         Assert.IsInstanceOfType<BadRequestObjectResult>((await Controller().GetFeaturesIn("Delineations", "-119,33,-117,34", CancellationToken.None)).Result);
         Assert.IsInstanceOfType<BadRequestObjectResult>((await Controller().GetFeaturesIn("Delineations", "not,a,box", CancellationToken.None)).Result);
         Assert.IsInstanceOfType<BadRequestObjectResult>((await Controller().GetFeaturesIn("Delineations", "-117,34,-119,33", CancellationToken.None)).Result);
+    }
+
+    [TestMethod]
+    [DataRow("NaN,33.7,-117.8,33.8")]
+    [DataRow("-117.9,NaN,-117.8,33.8")]
+    [DataRow("-117.9,33.7,NaN,33.8")]
+    [DataRow("-117.9,33.7,-117.8,NaN")]
+    [DataRow("-Infinity,33.7,-117.8,33.8")]
+    [DataRow("-117.9,33.7,-117.8,Infinity")]
+    public async Task In_RejectsABoxWithANumberThatIsNotFinite(string bbox)
+    {
+        // "NaN" parses as a number, and every range comparison on it is false.
+        Assert.IsInstanceOfType<BadRequestObjectResult>((await Controller().GetFeaturesIn("Delineations", bbox, CancellationToken.None)).Result);
     }
 
     // ---- manifest and PMTiles ----
