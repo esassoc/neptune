@@ -1,4 +1,4 @@
-create view dbo.vGeoServerParcel
+create view dbo.vMapLayerParcel
 as
 select
 	p.ParcelID,

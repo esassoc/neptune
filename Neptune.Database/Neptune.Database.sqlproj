@@ -301,15 +301,15 @@
   </ItemGroup>
   <ItemGroup>
     <Build Include="dbo\Views\dbo.vFieldVisitDetailed.sql" />
-    <Build Include="dbo\Views\dbo.vGeoServerDelineation.sql" />
-    <Build Include="dbo\Views\dbo.vGeoServerJurisdiction.sql" />
-    <Build Include="dbo\Views\dbo.vGeoServerLandUseBlock.sql" />
-    <Build Include="dbo\Views\dbo.vGeoServerOCTAPrioritization.sql" />
-    <Build Include="dbo\Views\dbo.vGeoServerOnlandVisualTrashAssessmentArea.sql" />
-    <Build Include="dbo\Views\dbo.vGeoServerParcel.sql" />
-    <Build Include="dbo\Views\dbo.vGeoServerRegionalSubbasin.sql" />
-    <Build Include="dbo\Views\dbo.vGeoServerTrashGeneratingUnit.sql" />
-    <Build Include="dbo\Views\dbo.vGeoServerWaterQualityManagementPlan.sql" />
+    <Build Include="dbo\Views\dbo.vMapLayerDelineation.sql" />
+    <Build Include="dbo\Views\dbo.vMapLayerJurisdiction.sql" />
+    <Build Include="dbo\Views\dbo.vMapLayerLandUseBlock.sql" />
+    <Build Include="dbo\Views\dbo.vMapLayerOCTAPrioritization.sql" />
+    <Build Include="dbo\Views\dbo.vMapLayerOnlandVisualTrashAssessmentArea.sql" />
+    <Build Include="dbo\Views\dbo.vMapLayerParcel.sql" />
+    <Build Include="dbo\Views\dbo.vMapLayerRegionalSubbasin.sql" />
+    <Build Include="dbo\Views\dbo.vMapLayerTrashGeneratingUnit.sql" />
+    <Build Include="dbo\Views\dbo.vMapLayerWaterQualityManagementPlan.sql" />
     <Build Include="dbo\Views\dbo.vMapLayerParcelWithWaterQualityManagementPlan.sql" />
     <Build Include="dbo\Views\dbo.vModelingResultUnitConversion.sql" />
     <Build Include="dbo\Views\dbo.vMostRecentTreatmentBMPAssessment.sql" />
@@ -409,7 +409,7 @@
     <None Include="Scripts\ReleaseScripts\002- remove excess white space from TreatmentBMPType names.sql" />
     <None Include="Scripts\ReleaseScripts\003- Add neptune page for upload simplified bmps.sql" />
     <Build Include="dbo\Views\dbo.vLoadGeneratingUnit.sql" />
-    <Build Include="dbo\Views\dbo.vGeoServerLoadGeneratingUnit.sql" />
+    <Build Include="dbo\Views\dbo.vMapLayerLoadGeneratingUnit.sql" />
     <None Include="Scripts\ReleaseScripts\004 - Add neptune page for upload ovtas.sql" />
     <None Include="Scripts\ReleaseScripts\005 - Add neptune page for WQMP APN upload.sql" />
     <None Include="Scripts\ReleaseScripts\006 - Add neptune pages for data hub.sql" />

@@ -58,7 +58,7 @@ Index hints are table-level T-SQL syntax. EF Core has no API to emit them, and t
 |---|---|
 | Accept 14 s per grid load | Not acceptable. This is the symptom the PO reported. |
 | Raw SQL via `Database.SqlQueryRaw<T>` with the hint | Works and was tried first, but Neptune does not use raw SQL for reads; the convention is a view. |
-| Put the join in a database view that carries the hint, and read it with ordinary LINQ | Chosen. Matches how the other spatial and aggregate reads in Neptune are done (`vTrashGeneratingUnitLoadStatistic`, `vOnlandVisualTrashAssessmentAreaProgress`, the `vGeoServer*` views). |
+| Put the join in a database view that carries the hint, and read it with ordinary LINQ | Chosen. Matches how the other spatial and aggregate reads in Neptune are done (`vTrashGeneratingUnitLoadStatistic`, `vOnlandVisualTrashAssessmentAreaProgress`, the `vMapLayer*` views). |
 
 The view `dbo.vOnlandVisualTrashAssessmentAreaLandUseBlock` exposes one row per overlapping (area, block) pair with `StormwaterJurisdictionID`, `OnlandVisualTrashAssessmentAreaID`, `LandUseBlockID`, `PriorityLandUseTypeID`, and a synthetic bigint `PrimaryKey` for the keyless EF entity. The reader filters by jurisdiction IDs in LINQ and groups the rows into a dictionary keyed by area ID. Table hints are legal inside a view definition, so the hint travels with the query wherever it is used.
 

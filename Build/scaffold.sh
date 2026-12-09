@@ -28,7 +28,7 @@ EF_CONTEXT="NeptuneDbContext"
 EF_NAMESPACE="Neptune.EFModels.Entities"
 
 # Kept in sync with Build/build.ini TableExcludeList.
-TABLE_EXCLUDE_LIST="dbo.DatabaseMigration,dbo.__RefactorLog,dbo.MapLayerVersion,dbo.vGeoServerDelineation,dbo.vGeoServerJurisdiction,dbo.vGeoServerLandUseBlock,dbo.vGeoServerOCTAPrioritization,dbo.vGeoServerOnlandVisualTrashAssessmentArea,dbo.vGeoServerParcel,dbo.vGeoServerRegionalSubbasin,dbo.vGeoServerTrashGeneratingUnit,dbo.vMapLayerParcelWithWaterQualityManagementPlan,dbo.vStormwaterJurisdictionOrganizationMapping"
+TABLE_EXCLUDE_LIST="dbo.DatabaseMigration,dbo.__RefactorLog,dbo.MapLayerVersion,dbo.vMapLayerDelineation,dbo.vMapLayerJurisdiction,dbo.vMapLayerLandUseBlock,dbo.vMapLayerLoadGeneratingUnit,dbo.vMapLayerOCTAPrioritization,dbo.vMapLayerOnlandVisualTrashAssessmentArea,dbo.vMapLayerParcel,dbo.vMapLayerParcelWithWaterQualityManagementPlan,dbo.vMapLayerRegionalSubbasin,dbo.vMapLayerTrashGeneratingUnit,dbo.vMapLayerWaterQualityManagementPlan,dbo.vStormwaterJurisdictionOrganizationMapping"
 
 CONNECTION_STRING="Server=$DB_SERVER;Database=$DB_NAME;User Id=sa;Password=$DB_PASSWORD;TrustServerCertificate=True;"
 

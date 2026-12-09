@@ -107,10 +107,10 @@ public class MapLayerOgcFeaturesTests
             await using var command = connection.CreateCommand();
             command.CommandText = """
                 select top 1 DelineationID, DelineationGeometry.STPointOnSurface().STX, DelineationGeometry.STPointOnSurface().STY
-                from dbo.vGeoServerDelineation
+                from dbo.vMapLayerDelineation
                 where DelineationGeometry.STGeometryType() in ('Polygon', 'MultiPolygon') and DelineationGeometry.STArea() > 1e-9
                 order by DelineationID;
-                select count(*) from dbo.vGeoServerDelineation;
+                select count(*) from dbo.vMapLayerDelineation;
                 """;
             await using var reader = await command.ExecuteReaderAsync();
             if (await reader.ReadAsync())

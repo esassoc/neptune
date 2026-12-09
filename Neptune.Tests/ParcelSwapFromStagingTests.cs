@@ -151,7 +151,7 @@ namespace Neptune.Tests
             // And once live, the spatial test a map tile read makes over that area answers instead of throwing.
             await Parcels.SwapFromStagingAsync(_dbContext, 2);
             var found = await _dbContext.Database.SqlQueryRaw<int>("""
-                select count(*) as Value from dbo.vGeoServerParcel
+                select count(*) as Value from dbo.vMapLayerParcel
                 where ParcelGeometry.STIntersects(geometry::STGeomFromText('POLYGON((-118 33.5, -117.7 33.5, -117.7 33.8, -118 33.8, -118 33.5))', 4326)) = 1
                 """).SingleAsync();
             Assert.IsTrue(found >= 1, "The repaired parcel is still there to be drawn.");

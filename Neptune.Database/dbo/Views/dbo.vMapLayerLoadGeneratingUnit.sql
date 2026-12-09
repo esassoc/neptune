@@ -1,4 +1,4 @@
-create view  dbo.vGeoServerLoadGeneratingUnit
+create view  dbo.vMapLayerLoadGeneratingUnit
 as
 select
 	LoadGeneratingUnitID,

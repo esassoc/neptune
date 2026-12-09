@@ -1,4 +1,4 @@
-Create View dbo.vGeoServerDelineation as
+Create View dbo.vMapLayerDelineation as
 Select
 	2 * DelineationID - 1 as PrimaryKey,
 	d.DelineationID,
@@ -25,5 +25,5 @@ from
 		-- 24144 (a single invalid row fails the whole read). STIsValid() tests validity without throwing.
 		-- Invalid rows are repaired at the source (save-path MakeValid, plus the nightly pDelineationMakeValid)
 		-- and reappear here once valid. Deliberately NOT MakeValid-ing on read, matching
-		-- vGeoServerOnlandVisualTrashAssessmentArea (Ray's preferred pattern).
+		-- vMapLayerOnlandVisualTrashAssessmentArea (Ray's preferred pattern).
 		and DelineationGeometry4326.STIsValid() = 1

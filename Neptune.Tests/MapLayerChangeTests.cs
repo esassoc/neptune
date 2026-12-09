@@ -415,13 +415,13 @@ public class MapLayerChangeTests
             // The spatial test the tile read makes, over an area that takes in the bad shape. Without the
             // view's guard this throws error 24144 and the whole read fails.
             var withShape = await dbContext.Database.SqlQueryRaw<int>("""
-                select count(*) as Value from dbo.vGeoServerWaterQualityManagementPlan
+                select count(*) as Value from dbo.vMapLayerWaterQualityManagementPlan
                 where WaterQualityManagementPlanGeometry.STIntersects(geometry::STGeomFromText('POLYGON((-118 33.5, -117.7 33.5, -117.7 33.8, -118 33.8, -118 33.5))', 4326)) = 1
                 """).SingleAsync();
             Assert.IsTrue(withShape >= 0);
 
             var stillListed = await dbContext.Database.SqlQueryRaw<int>(
-                "select count(*) as Value from dbo.vGeoServerWaterQualityManagementPlan where WaterQualityManagementPlanID = {0} and WaterQualityManagementPlanGeometry is null",
+                "select count(*) as Value from dbo.vMapLayerWaterQualityManagementPlan where WaterQualityManagementPlanID = {0} and WaterQualityManagementPlanGeometry is null",
                 boundary.WaterQualityManagementPlanID).SingleAsync();
             Assert.AreEqual(1, stillListed, "The plan stays in the view, without a shape, until its boundary is repaired.");
         }

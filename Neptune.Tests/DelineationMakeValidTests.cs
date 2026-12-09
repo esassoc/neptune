@@ -11,9 +11,9 @@ namespace Neptune.Tests
     /// NPT-1115 — an invalid Delineation geometry (self-intersecting freehand draw) makes a spatial
     /// read throw SQL error 24144, which once blanked the Delineations layer. These integration tests
     /// (real local DB, rolled back) cover the two SQL-side guards: dbo.pDelineationMakeValid repairs
-    /// invalid rows (whole-table and scoped by @DelineationID), and dbo.vGeoServerDelineation returns
-    /// valid geometry even when the underlying row is invalid. Requires the updated view + sproc to be
-    /// deployed to the local DB.
+    /// invalid rows (whole-table and scoped by @DelineationID), and dbo.vMapLayerDelineation leaves
+    /// an invalid row out until it is repaired. Requires the updated view + sproc to be deployed to the
+    /// local DB.
     /// </summary>
     [TestClass]
     public class DelineationMakeValidTests
@@ -57,10 +57,11 @@ namespace Neptune.Tests
 
         // Inserts an invalid-geometry Delineation for a BMP that has none (the FK is UNIQUE), returns its ID.
         // Returns null (→ Inconclusive) if the local DB has no delineation-free BMP or no DelineationType.
-        private int? InsertInvalidDelineation()
+        private int? InsertInvalidDelineation(bool outsideAProject = false)
         {
+            var projectFilter = outsideAProject ? " AND ProjectID IS NULL" : "";
             var bmpId = _dbContext.Database.SqlQueryRaw<int>(
-                "SELECT TOP 1 TreatmentBMPID AS Value FROM dbo.TreatmentBMP WHERE TreatmentBMPID NOT IN (SELECT TreatmentBMPID FROM dbo.Delineation) ORDER BY TreatmentBMPID")
+                $"SELECT TOP 1 TreatmentBMPID AS Value FROM dbo.TreatmentBMP WHERE TreatmentBMPID NOT IN (SELECT TreatmentBMPID FROM dbo.Delineation){projectFilter} ORDER BY TreatmentBMPID")
                 .AsEnumerable().Cast<int?>().FirstOrDefault();
             var typeId = _dbContext.Database.SqlQueryRaw<int>(
                 "SELECT TOP 1 DelineationTypeID AS Value FROM dbo.DelineationType ORDER BY DelineationTypeID")
@@ -76,6 +77,7 @@ namespace Neptune.Tests
 
         private int NativeValid(int delineationID) => ScalarInt($"SELECT CAST(DelineationGeometry.STIsValid() AS int) AS Value FROM dbo.Delineation WHERE DelineationID = {delineationID}");
         private int Valid4326(int delineationID) => ScalarInt($"SELECT CAST(DelineationGeometry4326.STIsValid() AS int) AS Value FROM dbo.Delineation WHERE DelineationID = {delineationID}");
+        private int CountInView(int delineationID) => ScalarInt($"SELECT COUNT(*) AS Value FROM dbo.vMapLayerDelineation WHERE DelineationID = {delineationID}");
 
         [TestMethod]
         public void PDelineationMakeValid_RepairsInvalidGeometry()
@@ -107,16 +109,23 @@ namespace Neptune.Tests
         }
 
         [TestMethod]
-        public void VGeoServerDelineation_ReturnsValidGeometry_EvenWhenSourceRowInvalid()
+        public void VMapLayerDelineation_LeavesOutAnInvalidRowUntilItIsRepaired()
         {
-            var id = InsertInvalidDelineation();
-            if (id == null) { Assert.Inconclusive("No delineation-free TreatmentBMP available in the local DB."); return; }
+            // The view only lists BMPs outside a project, so the row has to be one it would otherwise show.
+            var id = InsertInvalidDelineation(outsideAProject: true);
+            if (id == null) { Assert.Inconclusive("No delineation-free TreatmentBMP outside a project available in the local DB."); return; }
 
-            // Underlying row is still invalid (no sproc run) — the view's MakeValid guard must repair on read.
             Assert.AreEqual(0, Valid4326(id.Value), "Precondition: the stored 4326 geometry is invalid.");
 
-            var viewValid = ScalarInt($"SELECT CAST(DelineationGeometry.STIsValid() AS int) AS Value FROM dbo.vGeoServerDelineation WHERE DelineationID = {id.Value}");
-            Assert.AreEqual(1, viewValid, "vGeoServerDelineation must never expose invalid geometry to the map layer.");
+            // The view does not repair on read. It leaves the row out, so one invalid shape can't fail a
+            // spatial read of the whole layer.
+            Assert.AreEqual(0, CountInView(id.Value), "vMapLayerDelineation must not list a delineation whose geometry is invalid.");
+
+            _dbContext.Database.ExecuteSqlRaw("EXEC dbo.pDelineationMakeValid @DelineationID = {0}", id.Value);
+
+            Assert.AreEqual(1, CountInView(id.Value), "The delineation should be back in vMapLayerDelineation once it is repaired.");
+            var viewValid = ScalarInt($"SELECT CAST(DelineationGeometry.STIsValid() AS int) AS Value FROM dbo.vMapLayerDelineation WHERE DelineationID = {id.Value}");
+            Assert.AreEqual(1, viewValid, "vMapLayerDelineation must never expose invalid geometry to the map layer.");
         }
     }
 }
