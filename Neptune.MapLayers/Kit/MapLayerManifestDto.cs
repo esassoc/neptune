@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using Neptune.MapLayers.Layers;
 
 namespace Neptune.MapLayers.Kit;
@@ -44,4 +46,40 @@ public sealed class MapLayerManifestItemDto
 public sealed class MapLayerFeatureIDsDto
 {
     public List<int> IDs { get; set; } = [];
+}
+
+/// <summary>
+/// The shape of the GeoJSON the feature endpoints send, for the API description only. The endpoints write
+/// the GeoJSON themselves (<see cref="MapLayerGeoJson"/>), so nothing builds one of these. Without it the
+/// description would show a bare list of features, because that is what the collection type looks like.
+/// </summary>
+public sealed class MapLayerFeatureCollectionDto
+{
+    /// <summary>Always <c>FeatureCollection</c>.</summary>
+    [Required]
+    [JsonPropertyName("type")]
+    public string Type { get; set; } = "FeatureCollection";
+
+    /// <summary>Empty when nothing matched.</summary>
+    [Required]
+    [JsonPropertyName("features")]
+    public List<MapLayerFeatureDto> Features { get; set; } = [];
+}
+
+/// <summary>One GeoJSON feature of a <see cref="MapLayerFeatureCollectionDto"/>.</summary>
+public sealed class MapLayerFeatureDto
+{
+    /// <summary>Always <c>Feature</c>.</summary>
+    [Required]
+    [JsonPropertyName("type")]
+    public string Type { get; set; } = "Feature";
+
+    /// <summary>A GeoJSON geometry in longitude and latitude (EPSG:4326).</summary>
+    [JsonPropertyName("geometry")]
+    public object? Geometry { get; set; }
+
+    /// <summary>The layer's feature attributes, by name.</summary>
+    [Required]
+    [JsonPropertyName("properties")]
+    public Dictionary<string, object?> Properties { get; set; } = [];
 }

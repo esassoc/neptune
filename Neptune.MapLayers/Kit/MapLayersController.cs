@@ -25,6 +25,7 @@ public class MapLayersController(
     IOptions<MapLayerOptions> options) : ControllerBase
 {
     public const string VectorTileContentType = "application/vnd.mapbox-vector-tile";
+    public const string GeoJsonContentType = "application/json";
     public const string TruncatedHeader = "X-Map-Layer-Truncated";
 
     private const string VersionParameter = "v";
@@ -145,7 +146,10 @@ public class MapLayersController(
         .Select(x => $"{x.Key.ToLowerInvariant()}={x.Value}"));
 
     /// <summary>Whole features by id, as GeoJSON. Use it for highlighting, zooming to and editing a feature.</summary>
+    // The response type on this and the three actions below is declared for the API description only.
+    // Left to the return type, the description shows a bare list of features, and so does a generated client.
     [HttpGet("{layerKey}/features")]
+    [ProducesResponseType(typeof(MapLayerFeatureCollectionDto), StatusCodes.Status200OK, GeoJsonContentType)]
     public async Task<ActionResult<FeatureCollection>> GetFeatures([FromRoute] string layerKey, [FromQuery] string ids,
         CancellationToken cancellationToken)
     {
@@ -164,6 +168,7 @@ public class MapLayersController(
 
     /// <summary>Whole features by id, for lists too long for a query string.</summary>
     [HttpPost("{layerKey}/features")]
+    [ProducesResponseType(typeof(MapLayerFeatureCollectionDto), StatusCodes.Status200OK, GeoJsonContentType)]
     public async Task<ActionResult<FeatureCollection>> PostFeatures([FromRoute] string layerKey, [FromBody] MapLayerFeatureIDsDto request,
         CancellationToken cancellationToken)
     {
@@ -183,6 +188,7 @@ public class MapLayersController(
 
     /// <summary>Whole features under a point, as GeoJSON.</summary>
     [HttpGet("{layerKey}/at")]
+    [ProducesResponseType(typeof(MapLayerFeatureCollectionDto), StatusCodes.Status200OK, GeoJsonContentType)]
     public async Task<ActionResult<FeatureCollection>> GetFeaturesAt([FromRoute] string layerKey, [FromQuery] double? longitude,
         [FromQuery] double? latitude, CancellationToken cancellationToken)
     {
@@ -207,6 +213,7 @@ public class MapLayersController(
 
     /// <summary>Whole features meeting a box given as <c>west,south,east,north</c>, as GeoJSON.</summary>
     [HttpGet("{layerKey}/in")]
+    [ProducesResponseType(typeof(MapLayerFeatureCollectionDto), StatusCodes.Status200OK, GeoJsonContentType)]
     public async Task<ActionResult<FeatureCollection>> GetFeaturesIn([FromRoute] string layerKey, [FromQuery] string bbox,
         CancellationToken cancellationToken)
     {
@@ -288,7 +295,7 @@ public class MapLayersController(
 
         // Serialized here, with the kit's own settings, so the output doesn't depend on how the host
         // application configured JSON.
-        return Content(MapLayerGeoJson.Serialize(collection), "application/json");
+        return Content(MapLayerGeoJson.Serialize(collection), GeoJsonContentType);
     }
 
     private string TileCacheControl(MapLayer layer, long currentVersion)

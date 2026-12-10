@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
@@ -514,6 +515,24 @@ public class MapLayerEndpointTests
             NeptuneMapLayers.CreateRegistry().Get(MapLayerKey.Delineations).FeatureAttributes.ToList(),
             feature.Attributes.GetNames().ToList(),
             "Only the layer's declared feature attributes are returned.");
+    }
+
+    [TestMethod]
+    public async Task Features_MatchTheShapeTheAPIDescriptionGives()
+    {
+        // The API description, and so the generated client, takes the response's shape from
+        // MapLayerFeatureCollectionDto. The endpoint writes the GeoJSON itself, so check the two agree.
+        var known = Known();
+        var content = (ContentResult)(await Controller().GetFeatures("Delineations", $"{known.DelineationID}", CancellationToken.None)).Result!;
+
+        var described = JsonSerializer.Deserialize<MapLayerFeatureCollectionDto>(content.Content!)!;
+
+        Assert.AreEqual("FeatureCollection", described.Type);
+        Assert.AreEqual(1, described.Features.Count);
+        var feature = described.Features[0];
+        Assert.AreEqual("Feature", feature.Type);
+        Assert.IsNotNull(feature.Geometry);
+        Assert.AreEqual(known.DelineationID, ((JsonElement)feature.Properties["DelineationID"]!).GetInt32());
     }
 
     [TestMethod]

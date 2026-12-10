@@ -66,6 +66,8 @@ export * from './maintenance-record-observation-dto';
 export * from './maintenance-record-observation-upsert-dto';
 export * from './maintenance-record-observation-value-dto';
 export * from './maintenance-record-upsert-dto';
+export * from './map-layer-feature-collection-dto';
+export * from './map-layer-feature-dto';
 export * from './map-layer-feature-ids-dto';
 export * from './map-layer-key';
 export * from './map-layer-manifest-dto';

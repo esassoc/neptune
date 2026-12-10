@@ -15,7 +15,7 @@ import { CustomHttpParameterCodec }                          from '../encoder';
 import { Observable }                                        from 'rxjs';
 
 // @ts-ignore
-import { IFeature } from '../model/i-feature';
+import { MapLayerFeatureCollectionDto } from '../model/map-layer-feature-collection-dto';
 // @ts-ignore
 import { MapLayerFeatureIDsDto } from '../model/map-layer-feature-ids-dto';
 // @ts-ignore
@@ -46,10 +46,10 @@ export class MapLayersService extends BaseService {
      * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
      * @param reportProgress flag to report request and response progress.
      */
-    public getFeaturesAtMapLayers(layerKey: string, longitude?: number, latitude?: number, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'text/plain' | 'application/json' | 'text/json', context?: HttpContext, transferCache?: boolean}): Observable<Array<IFeature>>;
-    public getFeaturesAtMapLayers(layerKey: string, longitude?: number, latitude?: number, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'text/plain' | 'application/json' | 'text/json', context?: HttpContext, transferCache?: boolean}): Observable<HttpResponse<Array<IFeature>>>;
-    public getFeaturesAtMapLayers(layerKey: string, longitude?: number, latitude?: number, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'text/plain' | 'application/json' | 'text/json', context?: HttpContext, transferCache?: boolean}): Observable<HttpEvent<Array<IFeature>>>;
-    public getFeaturesAtMapLayers(layerKey: string, longitude?: number, latitude?: number, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'text/plain' | 'application/json' | 'text/json', context?: HttpContext, transferCache?: boolean}): Observable<any> {
+    public getFeaturesAtMapLayers(layerKey: string, longitude?: number, latitude?: number, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json', context?: HttpContext, transferCache?: boolean}): Observable<MapLayerFeatureCollectionDto>;
+    public getFeaturesAtMapLayers(layerKey: string, longitude?: number, latitude?: number, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json', context?: HttpContext, transferCache?: boolean}): Observable<HttpResponse<MapLayerFeatureCollectionDto>>;
+    public getFeaturesAtMapLayers(layerKey: string, longitude?: number, latitude?: number, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json', context?: HttpContext, transferCache?: boolean}): Observable<HttpEvent<MapLayerFeatureCollectionDto>>;
+    public getFeaturesAtMapLayers(layerKey: string, longitude?: number, latitude?: number, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/json', context?: HttpContext, transferCache?: boolean}): Observable<any> {
         if (layerKey === null || layerKey === undefined) {
             throw new Error('Required parameter layerKey was null or undefined when calling getFeaturesAtMapLayers.');
         }
@@ -63,9 +63,7 @@ export class MapLayersService extends BaseService {
         let localVarHeaders = this.defaultHeaders;
 
         const localVarHttpHeaderAcceptSelected: string | undefined = options?.httpHeaderAccept ?? this.configuration.selectHeaderAccept([
-            'text/plain',
-            'application/json',
-            'text/json'
+            'application/json'
         ]);
         if (localVarHttpHeaderAcceptSelected !== undefined) {
             localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
@@ -89,7 +87,7 @@ export class MapLayersService extends BaseService {
 
         let localVarPath = `/map-layers/${this.configuration.encodeParam({name: "layerKey", value: layerKey, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/at`;
         const { basePath, withCredentials } = this.configuration;
-        return this.httpClient.request<Array<IFeature>>('get', `${basePath}${localVarPath}`,
+        return this.httpClient.request<MapLayerFeatureCollectionDto>('get', `${basePath}${localVarPath}`,
             {
                 context: localVarHttpContext,
                 params: localVarQueryParameters,
@@ -109,10 +107,10 @@ export class MapLayersService extends BaseService {
      * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
      * @param reportProgress flag to report request and response progress.
      */
-    public getFeaturesInMapLayers(layerKey: string, bbox?: string, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'text/plain' | 'application/json' | 'text/json', context?: HttpContext, transferCache?: boolean}): Observable<Array<IFeature>>;
-    public getFeaturesInMapLayers(layerKey: string, bbox?: string, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'text/plain' | 'application/json' | 'text/json', context?: HttpContext, transferCache?: boolean}): Observable<HttpResponse<Array<IFeature>>>;
-    public getFeaturesInMapLayers(layerKey: string, bbox?: string, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'text/plain' | 'application/json' | 'text/json', context?: HttpContext, transferCache?: boolean}): Observable<HttpEvent<Array<IFeature>>>;
-    public getFeaturesInMapLayers(layerKey: string, bbox?: string, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'text/plain' | 'application/json' | 'text/json', context?: HttpContext, transferCache?: boolean}): Observable<any> {
+    public getFeaturesInMapLayers(layerKey: string, bbox?: string, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json', context?: HttpContext, transferCache?: boolean}): Observable<MapLayerFeatureCollectionDto>;
+    public getFeaturesInMapLayers(layerKey: string, bbox?: string, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json', context?: HttpContext, transferCache?: boolean}): Observable<HttpResponse<MapLayerFeatureCollectionDto>>;
+    public getFeaturesInMapLayers(layerKey: string, bbox?: string, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json', context?: HttpContext, transferCache?: boolean}): Observable<HttpEvent<MapLayerFeatureCollectionDto>>;
+    public getFeaturesInMapLayers(layerKey: string, bbox?: string, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/json', context?: HttpContext, transferCache?: boolean}): Observable<any> {
         if (layerKey === null || layerKey === undefined) {
             throw new Error('Required parameter layerKey was null or undefined when calling getFeaturesInMapLayers.');
         }
@@ -124,9 +122,7 @@ export class MapLayersService extends BaseService {
         let localVarHeaders = this.defaultHeaders;
 
         const localVarHttpHeaderAcceptSelected: string | undefined = options?.httpHeaderAccept ?? this.configuration.selectHeaderAccept([
-            'text/plain',
-            'application/json',
-            'text/json'
+            'application/json'
         ]);
         if (localVarHttpHeaderAcceptSelected !== undefined) {
             localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
@@ -150,7 +146,7 @@ export class MapLayersService extends BaseService {
 
         let localVarPath = `/map-layers/${this.configuration.encodeParam({name: "layerKey", value: layerKey, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/in`;
         const { basePath, withCredentials } = this.configuration;
-        return this.httpClient.request<Array<IFeature>>('get', `${basePath}${localVarPath}`,
+        return this.httpClient.request<MapLayerFeatureCollectionDto>('get', `${basePath}${localVarPath}`,
             {
                 context: localVarHttpContext,
                 params: localVarQueryParameters,
@@ -170,10 +166,10 @@ export class MapLayersService extends BaseService {
      * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
      * @param reportProgress flag to report request and response progress.
      */
-    public getFeaturesMapLayers(layerKey: string, ids?: string, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'text/plain' | 'application/json' | 'text/json', context?: HttpContext, transferCache?: boolean}): Observable<Array<IFeature>>;
-    public getFeaturesMapLayers(layerKey: string, ids?: string, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'text/plain' | 'application/json' | 'text/json', context?: HttpContext, transferCache?: boolean}): Observable<HttpResponse<Array<IFeature>>>;
-    public getFeaturesMapLayers(layerKey: string, ids?: string, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'text/plain' | 'application/json' | 'text/json', context?: HttpContext, transferCache?: boolean}): Observable<HttpEvent<Array<IFeature>>>;
-    public getFeaturesMapLayers(layerKey: string, ids?: string, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'text/plain' | 'application/json' | 'text/json', context?: HttpContext, transferCache?: boolean}): Observable<any> {
+    public getFeaturesMapLayers(layerKey: string, ids?: string, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json', context?: HttpContext, transferCache?: boolean}): Observable<MapLayerFeatureCollectionDto>;
+    public getFeaturesMapLayers(layerKey: string, ids?: string, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json', context?: HttpContext, transferCache?: boolean}): Observable<HttpResponse<MapLayerFeatureCollectionDto>>;
+    public getFeaturesMapLayers(layerKey: string, ids?: string, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json', context?: HttpContext, transferCache?: boolean}): Observable<HttpEvent<MapLayerFeatureCollectionDto>>;
+    public getFeaturesMapLayers(layerKey: string, ids?: string, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/json', context?: HttpContext, transferCache?: boolean}): Observable<any> {
         if (layerKey === null || layerKey === undefined) {
             throw new Error('Required parameter layerKey was null or undefined when calling getFeaturesMapLayers.');
         }
@@ -185,9 +181,7 @@ export class MapLayersService extends BaseService {
         let localVarHeaders = this.defaultHeaders;
 
         const localVarHttpHeaderAcceptSelected: string | undefined = options?.httpHeaderAccept ?? this.configuration.selectHeaderAccept([
-            'text/plain',
-            'application/json',
-            'text/json'
+            'application/json'
         ]);
         if (localVarHttpHeaderAcceptSelected !== undefined) {
             localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
@@ -211,7 +205,7 @@ export class MapLayersService extends BaseService {
 
         let localVarPath = `/map-layers/${this.configuration.encodeParam({name: "layerKey", value: layerKey, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/features`;
         const { basePath, withCredentials } = this.configuration;
-        return this.httpClient.request<Array<IFeature>>('get', `${basePath}${localVarPath}`,
+        return this.httpClient.request<MapLayerFeatureCollectionDto>('get', `${basePath}${localVarPath}`,
             {
                 context: localVarHttpContext,
                 params: localVarQueryParameters,
@@ -390,10 +384,10 @@ export class MapLayersService extends BaseService {
      * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
      * @param reportProgress flag to report request and response progress.
      */
-    public postFeaturesMapLayers(layerKey: string, mapLayerFeatureIDsDto?: MapLayerFeatureIDsDto, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'text/plain' | 'application/json' | 'text/json', context?: HttpContext, transferCache?: boolean}): Observable<Array<IFeature>>;
-    public postFeaturesMapLayers(layerKey: string, mapLayerFeatureIDsDto?: MapLayerFeatureIDsDto, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'text/plain' | 'application/json' | 'text/json', context?: HttpContext, transferCache?: boolean}): Observable<HttpResponse<Array<IFeature>>>;
-    public postFeaturesMapLayers(layerKey: string, mapLayerFeatureIDsDto?: MapLayerFeatureIDsDto, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'text/plain' | 'application/json' | 'text/json', context?: HttpContext, transferCache?: boolean}): Observable<HttpEvent<Array<IFeature>>>;
-    public postFeaturesMapLayers(layerKey: string, mapLayerFeatureIDsDto?: MapLayerFeatureIDsDto, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'text/plain' | 'application/json' | 'text/json', context?: HttpContext, transferCache?: boolean}): Observable<any> {
+    public postFeaturesMapLayers(layerKey: string, mapLayerFeatureIDsDto?: MapLayerFeatureIDsDto, observe?: 'body', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json', context?: HttpContext, transferCache?: boolean}): Observable<MapLayerFeatureCollectionDto>;
+    public postFeaturesMapLayers(layerKey: string, mapLayerFeatureIDsDto?: MapLayerFeatureIDsDto, observe?: 'response', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json', context?: HttpContext, transferCache?: boolean}): Observable<HttpResponse<MapLayerFeatureCollectionDto>>;
+    public postFeaturesMapLayers(layerKey: string, mapLayerFeatureIDsDto?: MapLayerFeatureIDsDto, observe?: 'events', reportProgress?: boolean, options?: {httpHeaderAccept?: 'application/json', context?: HttpContext, transferCache?: boolean}): Observable<HttpEvent<MapLayerFeatureCollectionDto>>;
+    public postFeaturesMapLayers(layerKey: string, mapLayerFeatureIDsDto?: MapLayerFeatureIDsDto, observe: any = 'body', reportProgress: boolean = false, options?: {httpHeaderAccept?: 'application/json', context?: HttpContext, transferCache?: boolean}): Observable<any> {
         if (layerKey === null || layerKey === undefined) {
             throw new Error('Required parameter layerKey was null or undefined when calling postFeaturesMapLayers.');
         }
@@ -401,9 +395,7 @@ export class MapLayersService extends BaseService {
         let localVarHeaders = this.defaultHeaders;
 
         const localVarHttpHeaderAcceptSelected: string | undefined = options?.httpHeaderAccept ?? this.configuration.selectHeaderAccept([
-            'text/plain',
-            'application/json',
-            'text/json'
+            'application/json'
         ]);
         if (localVarHttpHeaderAcceptSelected !== undefined) {
             localVarHeaders = localVarHeaders.set('Accept', localVarHttpHeaderAcceptSelected);
@@ -438,7 +430,7 @@ export class MapLayersService extends BaseService {
 
         let localVarPath = `/map-layers/${this.configuration.encodeParam({name: "layerKey", value: layerKey, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: undefined})}/features`;
         const { basePath, withCredentials } = this.configuration;
-        return this.httpClient.request<Array<IFeature>>('post', `${basePath}${localVarPath}`,
+        return this.httpClient.request<MapLayerFeatureCollectionDto>('post', `${basePath}${localVarPath}`,
             {
                 context: localVarHttpContext,
                 body: mapLayerFeatureIDsDto,
