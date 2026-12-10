@@ -5,6 +5,7 @@ import { Protocol } from "pmtiles";
 import { catchError, map, Observable, shareReplay, throwError } from "rxjs";
 import { MapLayersService } from "src/app/shared/generated/api/map-layers.service";
 import { Configuration } from "src/app/shared/generated/configuration";
+import { MapLayerFeatureCollectionDto } from "src/app/shared/generated/model/map-layer-feature-collection-dto";
 import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
 import { MapLayerManifestDto } from "src/app/shared/generated/model/map-layer-manifest-dto";
 import { MapLayerManifestItemDto } from "src/app/shared/generated/model/map-layer-manifest-item-dto";
@@ -21,13 +22,12 @@ function registerPmtilesProtocol(): void {
     }
 }
 
-/** The generated client types these responses as a list of features; the API sends a GeoJSON FeatureCollection. */
-function toFeatureCollection(response: unknown): GeoJSON.FeatureCollection {
-    const body = typeof response === "string" ? JSON.parse(response) : response;
-    if (Array.isArray(body)) {
-        return { type: "FeatureCollection", features: body as GeoJSON.Feature[] };
-    }
-    return (body as GeoJSON.FeatureCollection | null) ?? { type: "FeatureCollection", features: [] };
+/**
+ * The API sends a GeoJSON FeatureCollection. The generated type has the same shape with looser members
+ * (a geometry of any kind), so it is narrowed here to the type the map components use.
+ */
+function toFeatureCollection(response: MapLayerFeatureCollectionDto): GeoJSON.FeatureCollection {
+    return response as GeoJSON.FeatureCollection;
 }
 
 /**

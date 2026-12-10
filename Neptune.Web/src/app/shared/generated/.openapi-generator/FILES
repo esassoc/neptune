@@ -126,6 +126,8 @@ model/maintenance-record-observation-dto.ts
 model/maintenance-record-observation-upsert-dto.ts
 model/maintenance-record-observation-value-dto.ts
 model/maintenance-record-upsert-dto.ts
+model/map-layer-feature-collection-dto.ts
+model/map-layer-feature-dto.ts
 model/map-layer-feature-ids-dto.ts
 model/map-layer-key.ts
 model/map-layer-manifest-dto.ts
