@@ -723,11 +723,19 @@ stages:
           - download: current
             artifact: ChartArtifacts
                         
+          # HelmInstaller@0 reads helmVersion only when checkLatestHelmVersion is false, and that defaults
+          # to true, so the old `helmVersion: 3.8.0` was overridden and every deploy installed the latest
+          # Helm, looked up on GitHub's API. When that lookup is refused (403) the task falls back to
+          # v3.1.2, which has no `--create-namespace`, and `helm upgrade` fails. Pin both versions and
+          # skip both lookups.
           - task: HelmInstaller@0
-            displayName: 'Install Helm 3.8.0'
+            displayName: 'Install Helm 4.3.3 and kubectl 1.31.0'
             inputs:
-              helmVersion: 3.8.0
+              helmVersion: 4.3.3
+              checkLatestHelmVersion: false
               installKubectl: true
+              kubectlVersion: 1.31.0
+              checkLatestKubectl: false
 
           - task: Kubernetes@1
             displayName: 'kubectl login'
