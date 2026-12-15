@@ -25134,6 +25134,9 @@
               "$ref": "#/components/schemas/TreatmentBMPMinimalDto"
             },
             "nullable": true
+          },
+          "CurrentPersonCanManage": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false

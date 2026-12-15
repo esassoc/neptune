@@ -216,6 +216,7 @@ export class WqmpDetailComponent implements OnInit, OnChanges {
     // binding legal record." Status flips from Draft to Active and the WQMP starts flowing
     // into modeling and trash result calculations.
     public isPromoting = signal(false);
+    public isDeleting = signal(false);
     private viewContainerRef = inject(ViewContainerRef);
 
     constructor(
@@ -446,6 +447,43 @@ export class WqmpDetailComponent implements OnInit, OnChanges {
                 this.alertService.pushAlert(new Alert(escapeHtml(msg), AlertContext.Danger));
             },
         });
+    }
+
+    // NPT-1170: Delete is shown only when the API says the caller can manage this WQMP
+    // (Manager in its jurisdiction, or Admin / SitkaAdmin), matching the endpoint's gate.
+    async confirmDeleteWqmp(wqmp: WaterQualityManagementPlanDto): Promise<void> {
+        const name = escapeHtml(wqmp.WaterQualityManagementPlanName ?? "this WQMP");
+        const confirmed = await this.confirmService.confirm(
+            {
+                title: "Delete WQMP",
+                message:
+                    `<p>Delete <strong>${name}</strong>?</p>` +
+                    "<p>This also deletes its documents, parcels, boundary, Simplified BMPs, Source Control BMPs, O&amp;M verifications and modeling results. " +
+                    "Inventoried BMPs linked to it are kept but will no longer belong to a WQMP.</p>" +
+                    "<p>This cannot be undone.</p>",
+                buttonClassYes: "btn btn-danger",
+                buttonTextYes: "Delete",
+                buttonTextNo: "Cancel",
+            },
+            this.viewContainerRef
+        );
+        if (!confirmed) return;
+
+        this.isDeleting.set(true);
+        this.alertService.clearAlerts();
+        this.wqmpService
+            .deleteWaterQualityManagementPlan(wqmp.WaterQualityManagementPlanID)
+            .pipe(finalize(() => this.isDeleting.set(false)))
+            .subscribe({
+                next: () => {
+                    this.router.navigate(["/water-quality-management-plans"]).then(() => {
+                        this.alertService.pushAlert(new Alert(`WQMP <strong>${name}</strong> was deleted.`, AlertContext.Success));
+                    });
+                },
+                error: () => {
+                    this.alertService.pushAlert(new Alert("An error occurred while deleting the WQMP.", AlertContext.Danger));
+                },
+            });
     }
 
     openEditModal(wqmp: WaterQualityManagementPlanDto): void {

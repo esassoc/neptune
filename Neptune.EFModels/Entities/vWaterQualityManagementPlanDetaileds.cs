@@ -13,6 +13,24 @@ public static class vWaterQualityManagementPlanDetaileds
     }
 
     /// <summary>
+    /// NPT-1170: whether a person can open this WQMP's detail page — the same rule as the WQMP
+    /// list, so a WQMP the list hides (a Draft for a signed-out visitor, another jurisdiction's
+    /// WQMP for a Manager or Editor) isn't reachable by link either. Admin and SitkaAdmin see
+    /// every WQMP: the list's Admin branch only covers jurisdictions someone is assigned to.
+    /// </summary>
+    public static async Task<bool> IsViewableByPersonAsync(NeptuneDbContext dbContext, PersonDto? personDto, int waterQualityManagementPlanID)
+    {
+        if (personDto != null && personDto.RoleID is (int)RoleEnum.Admin or (int)RoleEnum.SitkaAdmin)
+        {
+            return await dbContext.WaterQualityManagementPlans.AsNoTracking()
+                .AnyAsync(x => x.WaterQualityManagementPlanID == waterQualityManagementPlanID);
+        }
+
+        var viewable = await GetViewableByPersonQueryableAsync(dbContext, personDto);
+        return await viewable.AnyAsync(x => x.WaterQualityManagementPlanID == waterQualityManagementPlanID);
+    }
+
+    /// <summary>
     /// The WQMPs a person can see on the WQMP list page, as an un-materialized query so other
     /// grids (e.g. the Simple BMP grid, NPT-1137) can join to it and stay scoped identically.
     /// </summary>

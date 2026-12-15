@@ -6,11 +6,18 @@
             </div>
         </ng-template>
         <ng-template #templateRight>
-            @if (currentPersonCanEdit) {
-                <a class="btn btn-orange" [routerLink]="['/water-quality-management-plans', waterQualityManagementPlanID, 'verifications', 'new']">
-                    Start O&amp;M Verification
-                </a>
-            }
+            <span class="header-actions">
+                @if (currentPersonCanEdit) {
+                    <a class="btn btn-orange" [routerLink]="['/water-quality-management-plans', waterQualityManagementPlanID, 'verifications', 'new']">
+                        Start O&amp;M Verification
+                    </a>
+                }
+                @if (wqmp.CurrentPersonCanManage) {
+                    <button type="button" class="btn btn-danger-outline" (click)="confirmDeleteWqmp(wqmp)" [disabled]="isDeleting()">
+                        @if (isDeleting()) { <i class="fa fa-spinner fa-spin"></i> Deleting... } @else { <i class="fa fa-trash"></i> Delete }
+                    </button>
+                }
+            </span>
         </ng-template>
     </page-header>
 

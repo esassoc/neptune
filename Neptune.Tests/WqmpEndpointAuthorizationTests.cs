@@ -59,6 +59,19 @@ namespace Neptune.Tests
             AssertWqmpEditGated("GetExtractionResult", "the review wizard loads this on mount; JEs need it (NPT-1109 Bug 2).");
 
         [TestMethod]
+        public void Delete_IsWqmpManageGated()
+        {
+            // NPT-1170: deleting a primary record is Manager-only and scoped to the WQMP's jurisdiction;
+            // Admin and SitkaAdmin pass the scoped check for every WQMP.
+            var method = GetControllerMethod("Delete");
+            Assert.IsTrue(method.GetCustomAttributes(typeof(WaterQualityManagementPlanManageFeature), true).Any(),
+                "Delete must be [WaterQualityManagementPlanManageFeature].");
+            Assert.IsFalse(method.GetCustomAttributes(typeof(AdminFeature), true).Any(), "Delete must not be Admin-only.");
+            Assert.IsFalse(method.GetCustomAttributes(typeof(WaterQualityManagementPlanEditFeature), true).Any(),
+                "Delete must not be open to Jurisdiction Editors.");
+        }
+
+        [TestMethod]
         public void ListQuickBMPsAsGridDto_MatchesWqmpGridAccess()
         {
             // NPT-1137 AC 12: anyone who sees a WQMP on the list page sees its simple BMPs, including
