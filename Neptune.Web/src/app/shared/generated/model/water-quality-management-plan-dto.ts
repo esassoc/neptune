@@ -57,6 +57,7 @@ export class WaterQualityManagementPlanDto {
     AnySimpleBMPsNotFullyParameterized?: boolean;
     Parcels?: Array<ParcelDisplayDto> | null;
     TreatmentBMPs?: Array<TreatmentBMPMinimalDto> | null;
+    CurrentPersonCanManage?: boolean;
     constructor(obj?: any) {
         Object.assign(this, obj);
     }
@@ -107,6 +108,7 @@ export interface WaterQualityManagementPlanDtoForm {
     AnySimpleBMPsNotFullyParameterized?: FormControl<boolean>;
     Parcels?: FormControl<Array<ParcelDisplayDto>>;
     TreatmentBMPs?: FormControl<Array<TreatmentBMPMinimalDto>>;
+    CurrentPersonCanManage?: FormControl<boolean>;
 }
 
 export class WaterQualityManagementPlanDtoFormControls { 
@@ -541,6 +543,16 @@ export class WaterQualityManagementPlanDtoFormControls {
         }
     );
     public static TreatmentBMPs = (value: FormControlState<Array<TreatmentBMPMinimalDto>> | Array<TreatmentBMPMinimalDto> = undefined, formControlOptions?: FormControlOptions | null) => new FormControl<Array<TreatmentBMPMinimalDto>>(
+        value,
+        formControlOptions ?? 
+        {
+            nonNullable: false,
+            validators: 
+            [
+            ],
+        }
+    );
+    public static CurrentPersonCanManage = (value: FormControlState<boolean> | boolean = undefined, formControlOptions?: FormControlOptions | null) => new FormControl<boolean>(
         value,
         formControlOptions ?? 
         {

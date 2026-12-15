@@ -51,6 +51,10 @@ public class WaterQualityManagementPlanDto
 
     public List<ParcelDisplayDto> Parcels { get; set; }
     public List<TreatmentBMPMinimalDto> TreatmentBMPs { get; set; }
+
+    // NPT-1170: whether the caller can manage this WQMP (Manager in its jurisdiction, or Admin /
+    // SitkaAdmin), matching [WaterQualityManagementPlanManageFeature]. Set only by the detail GET.
+    public bool CurrentPersonCanManage { get; set; }
 }
 
 public class WaterQualityManagementPlanDisplayDto
