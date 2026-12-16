@@ -75,7 +75,7 @@ export class CustomRichTextComponent implements OnInit, AfterViewChecked, OnDest
     private loadCustomRichText(customRichText: NeptunePageDto) {
         this.editedTitle = this.customRichTextTitle;
 
-        this.customRichTextContent = trustSanitizedHtml(this.sanitizer, this.rewriteFileResourceUrls(customRichText.NeptunePageContent));
+        this.customRichTextContent = trustSanitizedHtml(this.sanitizer, this.removeTrailingEmptyParagraphs(this.rewriteFileResourceUrls(customRichText.NeptunePageContent)));
         this.editedContent = customRichText.NeptunePageContent;
         this.isEmptyContent = customRichText.IsEmptyContent;
         this.isLoading = false;
@@ -94,6 +94,16 @@ export class CustomRichTextComponent implements OnInit, AfterViewChecked, OnDest
         return html
             .replace(/https?:\/\/[^"'()\s]*?\/FileResource\/DisplayResource\/([0-9a-fA-F-]{36})/gi, (_match, guid) => fileResourceUrl(guid))
             .replace(/(["'(])\/file-resources\/([0-9a-fA-F-]{36})/gi, (_match, prefix, guid) => `${prefix}${fileResourceUrl(guid)}`);
+    }
+
+    // The editor tends to leave an empty paragraph (`<p>&nbsp;</p>`) at the end of the text, which shows as a blank
+    // line between the text and whatever follows it on the page, such as a map. Like the rewrite above, this is at
+    // render time only: the stored text and what the editor opens are unchanged.
+    private removeTrailingEmptyParagraphs(html: string): string {
+        if (!html) {
+            return html;
+        }
+        return html.replace(/(\s*<p>(\s|&nbsp;|<br\s*\/?>)*<\/p>)+\s*$/i, "");
     }
 
     public showEditButton(): boolean {

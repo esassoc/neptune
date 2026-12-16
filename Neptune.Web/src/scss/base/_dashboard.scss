@@ -402,6 +402,24 @@
         }
     }
 
+    // NPT-1165: the page's top margin already spaces a workflow from the nav bar, so its sidebar and
+    // step start without padding of their own above them.
+    &.workflow .sidebar-header {
+        padding-top: 0;
+    }
+
+    // A step's instructions sit closer under its title than other pages' content does.
+    &.workflow .page-header {
+        margin-bottom: 1rem;
+    }
+
+    // ...and the same space below them, before the step's map or form. Only the instructions placed directly
+    // in the step's main column, not the help text beside it.
+    &.workflow workflow-body > .page-body > .grid-12 > div > custom-rich-text {
+        display: block;
+        margin-bottom: 1rem;
+    }
+
     &.workflow .main {
         padding: 0;
         position: relative;
@@ -415,7 +433,7 @@
             grid-column: 5 / span 8;
 
             .outlet-container {
-                padding: 2rem 4rem 4rem 2rem;
+                padding: 0 4rem 4rem 2rem;
             }
         }
 
