@@ -18,7 +18,12 @@ describe("basemapThumbnailUrl", () => {
         expect(basemapThumbnailUrl(TILES, { lng: -117.72, lat: 33.57, zoom: 2 }, 18)).toBe("https://example.test/tile/3/3/1");
     });
 
+    it("draws a map panned onto a copy of the world for where it shows", () => {
+        expect(basemapThumbnailUrl(TILES, { lng: 242.28, lat: 33.57, zoom: 14 }, 18)).toBe("https://example.test/tile/12/1642/708");
+        expect(basemapThumbnailUrl(TILES, { lng: -477.72, lat: 33.57, zoom: 14 }, 18)).toBe("https://example.test/tile/12/1642/708");
+    });
+
     it("stays on the map at its edges", () => {
-        expect(basemapThumbnailUrl(TILES, { lng: 180, lat: -90, zoom: 6 }, 18)).toBe("https://example.test/tile/4/15/15");
+        expect(basemapThumbnailUrl(TILES, { lng: 179.99, lat: -90, zoom: 6 }, 18)).toBe("https://example.test/tile/4/15/15");
     });
 });

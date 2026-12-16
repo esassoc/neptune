@@ -28,8 +28,13 @@
             <div #bottomLeftControl class="maplibregl-ctrl map-corner-control">
                 @if (showBasemapPicker()) {
                     @let current = activeBasemapView();
-                    <div #basemapPicker class="basemap-picker" (focusout)="onBasemapPickerFocusOut($event, basemapPicker)" (keydown.escape)="isChoosingBasemap.set(false)">
+                    <div
+                        #basemapPicker
+                        class="basemap-picker"
+                        (focusout)="onBasemapPickerFocusOut($event, basemapPicker)"
+                        (keydown.escape)="closeBasemapChoices(currentBasemapButton)">
                         <button
+                            #currentBasemapButton
                             type="button"
                             class="basemap-thumb basemap-thumb--current"
                             [style.background-image]="current.thumbnail"
@@ -49,7 +54,7 @@
                                             [class.basemap-thumb--active]="basemap.key === activeBasemap()"
                                             [style.background-image]="basemap.thumbnail"
                                             [attr.aria-pressed]="basemap.key === activeBasemap()"
-                                            (click)="chooseBasemap(basemap.key)">
+                                            (click)="chooseBasemap(basemap.key, currentBasemapButton)">
                                             <span class="basemap-thumb__label">{{ basemap.label }}</span>
                                         </button>
                                     }

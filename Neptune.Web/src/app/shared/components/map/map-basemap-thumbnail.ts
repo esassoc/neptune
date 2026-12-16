@@ -22,7 +22,9 @@ export function basemapThumbnailUrl(tiles: string, view: MapView, maxZoom: numbe
     const count = 2 ** zoom;
     const lat = Math.max(-85.0511, Math.min(85.0511, view.lat));
     const sinLat = Math.sin((lat * Math.PI) / 180);
-    const x = Math.floor(((view.lng + 180) / 360) * count);
+    // A map panned across the date line reports a centre past 180 degrees; the world copy it shows is this one.
+    const lng = ((((view.lng + 180) % 360) + 360) % 360) - 180;
+    const x = Math.floor(((lng + 180) / 360) * count);
     const y = Math.floor((0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * count);
     const clamp = (value: number) => Math.max(0, Math.min(count - 1, value));
     return tiles

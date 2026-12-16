@@ -411,9 +411,18 @@ export class NeptuneMaplibreMapComponent implements AfterViewInit, OnDestroy {
         }
     }
 
-    public chooseBasemap(key: BasemapKey): void {
+    public chooseBasemap(key: BasemapKey, currentButton: HTMLButtonElement): void {
         this.setBasemap(key);
+        this.closeBasemapChoices(currentButton);
+    }
+
+    /**
+     * Puts the choices away from the keyboard or a choice: the button that had focus goes with them, so focus
+     * moves to the picture of the basemap on the map, which stays. A click elsewhere leaves focus where it went.
+     */
+    public closeBasemapChoices(currentButton: HTMLButtonElement): void {
         this.isChoosingBasemap.set(false);
+        currentButton.focus();
     }
 
     public setBasemap(key: BasemapKey): void {

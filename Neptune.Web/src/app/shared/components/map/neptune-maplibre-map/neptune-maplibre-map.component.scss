@@ -13,6 +13,8 @@
     width: 100%;
     // In fullscreen the frame is the fullscreen element; without a background the page behind shows as black gaps.
     background: $gray-100;
+    // The basemap choices are laid out by how wide the map is, not the screen.
+    container: map-frame / inline-size;
 }
 
 .map-canvas {
@@ -119,12 +121,21 @@
     background: $white;
 }
 
+// In a row on a map wide enough for it and the attribution at the other corner; two by two on a narrower one,
+// so the last choice neither runs off the map nor sits under the attribution.
 .basemap-choices__row {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(4, auto);
     gap: $spacing-100;
 
     .basemap-thumb {
         box-shadow: none;
+    }
+}
+
+@container map-frame (max-width: 520px) {
+    .basemap-choices__row {
+        grid-template-columns: repeat(2, auto);
     }
 }
 

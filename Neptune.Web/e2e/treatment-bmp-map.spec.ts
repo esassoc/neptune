@@ -141,7 +141,9 @@ test("street labels are fetched only once they are switched on", async ({ page, 
     await expect(current).toHaveAttribute("aria-expanded", "false");
     await current.click();
     await picker.getByRole("button", { name: "Aerial", exact: true }).click();
+    // The choice that had focus goes with the choices; focus moves to the basemap on the map.
     await expect(picker.getByRole("button", { name: "Basemap: Aerial" })).toHaveAttribute("aria-expanded", "false");
+    await expect(picker.getByRole("button", { name: "Basemap: Aerial" })).toBeFocused();
     await expect(picker.getByRole("button", { name: "Hillshade", exact: true })).toHaveCount(0);
     await expect(streetLabels).toBeChecked();
 });
@@ -163,6 +165,8 @@ test("the layer panel keeps its width whichever layers are on, and closes from i
     await page.getByRole("button", { name: "Close Layers" }).click();
     await expect(layersButton).toHaveAttribute("aria-expanded", "false");
     await expect(panel).toHaveCount(0);
+    // The X went with the panel; focus moves to the Layers button.
+    await expect(layersButton).toBeFocused();
 });
 
 test("switching a layer on fetches its tiles and draws them", async ({ page, network }) => {

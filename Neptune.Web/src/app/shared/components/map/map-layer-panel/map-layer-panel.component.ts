@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, effect, inject, input, output, signal } from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, effect, ElementRef, inject, input, output, signal, viewChild } from "@angular/core";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { isMapUsable } from "src/app/shared/components/map/map-layer-order";
 import { getMapLayerStyle, MapLayerLegendRow } from "src/app/shared/components/map/map-layer-styles";
@@ -87,9 +87,7 @@ export class MapLayerPanelComponent {
 
     public readonly isOpen = signal(false);
     public readonly zoom = signal<number | null>(null);
-    public readonly visibleCount = computed(
-        () => this.items().filter((item) => item.visible).length + (this.streetLabels?.isOffered() && this.streetLabels.isOn() ? 1 : 0)
-    );
+    public readonly visibleCount = computed(() => this.items().filter((item) => item.visible).length + (this.streetLabels?.isOffered() && this.streetLabels.isOn() ? 1 : 0));
 
     constructor() {
         const unregister = this.streetLabels?.registerLayerPanel();
@@ -119,8 +117,12 @@ export class MapLayerPanelComponent {
         this.isOpen.update((isOpen) => !isOpen);
     }
 
+    private readonly toggleButton = viewChild<ElementRef<HTMLButtonElement>>("toggleButton");
+
+    /** The X inside the panel. It goes with the panel, so focus moves to the Layers button, which stays. */
     public close(): void {
         this.isOpen.set(false);
+        this.toggleButton()?.nativeElement.focus();
     }
 
     public onToggle(item: MapLayerPanelItem, event: Event): void {

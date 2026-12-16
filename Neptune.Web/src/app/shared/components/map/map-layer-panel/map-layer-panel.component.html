@@ -1,4 +1,4 @@
-<button type="button" class="panel-toggle" [attr.aria-expanded]="isOpen()" (click)="toggleOpen()">
+<button #toggleButton type="button" class="panel-toggle" [attr.aria-expanded]="isOpen()" (click)="toggleOpen()">
     <i class="fas fa-layer-group" aria-hidden="true"></i>
     <span>Layers</span>
     <span class="panel-count" [attr.aria-label]="visibleCount() + ' on'">{{ visibleCount() }}</span>
