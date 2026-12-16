@@ -415,12 +415,12 @@
                         @let layersOn = mapLayersOn();
                         <neptune-maplibre-map #trashMap height="1000px" [bounds]="mapBounds">
                             <!-- With every layer on, one list of layers and legends would run off the screen: the list names
-                                 the layers, and the legend for those that are on sits on the left, as on the old map. -->
+                                 the layers, and the legend for those that are on sits on the left, as on the old map. Both
+                                 start put away on a phone-sized screen, where either would cover the other. -->
                             <map-layer-panel
                                 mapTopRight
                                 [map]="trashMap.map()"
                                 [items]="mapLayerItems()"
-                                [startOpen]="true"
                                 [showLegends]="false"
                                 (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
                             <map-legend mapTopLeft [items]="mapLayerItems()"></map-legend>

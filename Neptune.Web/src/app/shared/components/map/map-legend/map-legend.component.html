@@ -1,23 +1,31 @@
 @if (shown().length > 0) {
-    <ul class="legend" aria-label="Legend">
-        @for (item of shown(); track item.key) {
-            <li class="legend-layer">
-                <span class="legend-layer__title">
-                    {{ item.title }}
-                    @if (item.pin) {
-                        <map-legend-swatch [row]="{ label: item.title, pin: item.pin }"></map-legend-swatch>
-                    } @else if (item.legend?.length === 1) {
-                        <map-legend-swatch [row]="item.legend[0]"></map-legend-swatch>
-                    }
-                </span>
-                @if (item.legend && item.legend.length > 1) {
-                    <ul class="legend-rows">
-                        @for (row of item.legend; track row.label) {
-                            <li><map-legend-swatch [row]="row"></map-legend-swatch> {{ row.label }}</li>
+    <div class="legend">
+        <button type="button" class="legend-toggle" [attr.aria-expanded]="isOpen()" (click)="toggleOpen()">
+            <span>Legend</span>
+            <i class="fa" [class.fa-chevron-up]="isOpen()" [class.fa-chevron-down]="!isOpen()" aria-hidden="true"></i>
+        </button>
+        @if (isOpen()) {
+            <ul class="legend-layers" aria-label="Legend">
+                @for (item of shown(); track item.key) {
+                    <li class="legend-layer">
+                        <span class="legend-layer__title">
+                            {{ item.title }}
+                            @if (item.pin) {
+                                <map-legend-swatch [row]="{ label: item.title, pin: item.pin }"></map-legend-swatch>
+                            } @else if (item.legend?.length === 1) {
+                                <map-legend-swatch [row]="item.legend[0]"></map-legend-swatch>
+                            }
+                        </span>
+                        @if (item.legend && item.legend.length > 1) {
+                            <ul class="legend-rows">
+                                @for (row of item.legend; track row.label) {
+                                    <li><map-legend-swatch [row]="row"></map-legend-swatch> {{ row.label }}</li>
+                                }
+                            </ul>
                         }
-                    </ul>
+                    </li>
                 }
-            </li>
+            </ul>
         }
-    </ul>
+    </div>
 }

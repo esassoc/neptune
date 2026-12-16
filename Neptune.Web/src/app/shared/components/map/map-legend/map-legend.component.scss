@@ -8,17 +8,39 @@
 }
 
 .legend {
-    list-style: none;
     width: 14rem;
-    max-height: 60vh;
-    margin: 0;
-    padding: $spacing-200;
-    overflow-y: auto;
     border: 2px solid rgba(0, 0, 0, 0.2);
     border-radius: $border-radius-200;
     background: $white;
     color: $gray-900;
     pointer-events: auto;
+}
+
+// The heading, which folds the legend away so it leaves the map (and the layer panel) clear.
+.legend-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: $spacing-100 $spacing-200;
+    border: 0;
+    background: none;
+    color: inherit;
+    font-size: inherit;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:hover {
+        background: $gray-100;
+    }
+}
+
+.legend-layers {
+    list-style: none;
+    max-height: 60vh;
+    margin: 0;
+    padding: 0 $spacing-200 $spacing-200;
+    overflow-y: auto;
 }
 
 .legend-layer + .legend-layer {

@@ -25,7 +25,8 @@ export interface MapLayerPanelItem {
 }
 
 /** A screen too narrow for the layer list to be out without covering the map. */
-const NARROW_SCREEN = "(max-width: 767px)";
+/** A screen as narrow as a phone's, where a list or legend left out would cover most of the map. */
+export const NARROW_SCREEN = "(max-width: 767px)";
 
 export interface MapLayerPanelChange {
     key: string;
