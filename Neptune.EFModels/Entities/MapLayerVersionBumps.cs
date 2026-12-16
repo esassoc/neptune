@@ -57,12 +57,12 @@ public static class MapLayerVersionBumps
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DbContext, List<string>> AnnouncedAtCommit = new();
 
     // Does nothing on a database that doesn't have the table yet, so a save never fails because of the map. The
-    // same statement as MapLayerVersions.BumpAsync in the map-layer library: never below the seconds since 1970, so
-    // a database restored from an older backup doesn't reuse versions it already served.
+    // same statement as MapLayerVersions.BumpAsync in the map-layer library: never below the seconds since
+    // 2026-12-01, so a database restored from an older backup doesn't reuse versions it already served.
     private const string BumpSql = """
         if object_id('dbo.MapLayerVersion') is not null
         begin
-            declare @floor bigint = datediff_big(second, '1970-01-01', getutcdate());
+            declare @floor bigint = datediff_big(second, '2026-12-01', getutcdate());
             merge dbo.MapLayerVersion with (holdlock) as target
             using (select {0} as MapLayerKey) as source on target.MapLayerKey = source.MapLayerKey
             when matched then update set [Version] = iif(target.[Version] + 1 > @floor, target.[Version] + 1, @floor), UpdatedAt = getutcdate()
