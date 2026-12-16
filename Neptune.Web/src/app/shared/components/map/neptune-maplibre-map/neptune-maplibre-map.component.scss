@@ -13,6 +13,8 @@
     width: 100%;
     // In fullscreen the frame is the fullscreen element; without a background the page behind shows as black gaps.
     background: $gray-100;
+    // The basemap choices are laid out by how wide the map is, not the screen.
+    container: map-frame / inline-size;
 }
 
 .map-canvas {
@@ -25,8 +27,9 @@
     top: $spacing-200;
     right: $spacing-200;
     // Only as tall as the controls in it, so the map under the rest of the right edge still takes clicks.
-    // Capped short of the bottom, where the attribution button sits; a long layer list scrolls instead.
-    max-height: calc(100% - #{$spacing-200} - #{$spacing-600});
+    // Capped short of the bottom right corner, where "View Drainage Areas" and the attribution button sit;
+    // a long layer list scrolls instead.
+    max-height: calc(100% - #{$spacing-200} - 5rem);
     z-index: 2;
     display: flex;
     flex-direction: column;
@@ -35,62 +38,120 @@
     // The stack is as wide as its widest control, which leaves empty room beside the narrower ones. That room
     // takes nothing from the map under it: only the controls themselves take the pointer, each saying so.
     pointer-events: none;
+    font-size: $type-size-map;
 }
 
-// Holds the page's own controls without being a box itself, so each still sits in the stack above. What a
-// page puts here takes the pointer unless it says otherwise.
-.map-top-right__page {
-    display: contents;
-    pointer-events: auto;
+// Until the map takes them into its corners (or if it never exists), the corner controls are not shown.
+.map-control-holder {
+    display: none;
 }
 
-// The street labels switch, then the basemap picker; on a narrow map the picker drops under the switch.
-.basemap-controls {
-    flex-shrink: 0;
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: $spacing-100;
+// A corner control, inside MapLibre's corner. Only what is in it takes the pointer, and an empty one (no
+// basemap picker, say) takes no room.
+.map-corner-control {
+    pointer-events: none;
+    font-size: $type-size-map;
+
+    &:empty {
+        display: none;
+    }
 }
 
+// The basemap picker: a picture of the basemap on the map, and beside it, once that is pressed, a picture of
+// each basemap to choose from (with the Street Labels switch under them on a map with no layer panel), as the
+// imagery switch is on most web maps.
 .basemap-picker {
-    flex-shrink: 0;
     display: flex;
+    align-items: flex-end;
+    gap: $spacing-200;
     pointer-events: auto;
-    border: 2px solid rgba(0, 0, 0, 0.2);
-    border-radius: $border-radius-200;
-    background: $white;
-    overflow: hidden;
 }
 
-.basemap-option {
-    padding: $spacing-100 $spacing-200;
-    border: 0;
-    border-right: 1px solid $gray-200;
-    background: $white;
-    color: $gray-900;
-    font-size: $type-size-200;
-    line-height: 1.4;
+.basemap-thumb {
+    position: relative;
+    flex-shrink: 0;
+    width: 4rem;
+    height: 4rem;
+    padding: 0;
+    overflow: hidden;
+    border: 2px solid $white;
+    border-radius: $border-radius-200;
+    background-color: $gray-200;
+    background-position: center;
+    background-size: cover;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
     cursor: pointer;
 
-    &:last-child {
-        border-right: 0;
+    &:hover {
+        border-color: $gray-300;
     }
 
-    &:hover {
-        background: $gray-100;
+    &:focus-visible {
+        outline: 2px solid $primary;
+        outline-offset: 2px;
     }
 
     &--active,
     &--active:hover {
-        background: $primary;
-        color: $white;
-        font-weight: 600;
+        border-color: $primary;
     }
 }
 
-// Bottom centre, clear of the scale (left) and the attribution (right). It says a layer is on its way and
-// never takes a click from the map under it.
+.basemap-thumb__label {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    padding: 1px 0 2px;
+    background: linear-gradient(transparent, rgba(0, 0, 0, 0.6));
+    color: $white;
+    font-size: $type-size-map;
+    font-weight: 600;
+    line-height: 1.3;
+    text-align: center;
+}
+
+.basemap-choices {
+    display: flex;
+    flex-direction: column;
+    gap: $spacing-100;
+    padding: $spacing-100;
+    border: 2px solid rgba(0, 0, 0, 0.2);
+    border-radius: $border-radius-200;
+    background: $white;
+}
+
+// In a row on a map wide enough for it and the attribution at the other corner; two by two on a narrower one,
+// so the last choice neither runs off the map nor sits under the attribution.
+.basemap-choices__row {
+    display: grid;
+    grid-template-columns: repeat(4, auto);
+    gap: $spacing-100;
+
+    .basemap-thumb {
+        box-shadow: none;
+    }
+}
+
+@container map-frame (max-width: 520px) {
+    .basemap-choices__row {
+        grid-template-columns: repeat(2, auto);
+    }
+}
+
+.basemap-choices__labels {
+    display: flex;
+    align-items: center;
+    gap: $spacing-100;
+    margin: 0;
+    color: $gray-900;
+    font-size: $type-size-map;
+    font-weight: normal;
+    cursor: pointer;
+}
+
+// Bottom centre, clear of the basemap picker (left) and the attribution (right). It says a layer is on its
+// way and never takes a click from the map under it.
 .map-loading {
     position: absolute;
     bottom: $spacing-200;
@@ -109,7 +170,7 @@
     border-radius: $border-radius-200;
     background: $white;
     color: $gray-900;
-    font-size: $type-size-200;
+    font-size: $type-size-map;
     white-space: nowrap;
 }
 

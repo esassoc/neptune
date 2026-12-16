@@ -1,0 +1,29 @@
+// Every mark sits in a box of the same width, so the labels beside them line up.
+:host {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.25rem;
+}
+
+.legend-swatch {
+    width: 1.25rem;
+    height: 0.875rem;
+    border: 2px solid transparent;
+    // Keep the translucent fill from showing through the border, so the border is the true outline colour.
+    background-clip: padding-box;
+    box-sizing: border-box;
+
+    // A layer drawn as an outline only: show a line, not an empty box.
+    &--line {
+        height: 0;
+        border-width: 2px 0 0;
+    }
+}
+
+// A layer of pins shows one of its pins, at the height the Leaflet layer list drew it.
+.legend-pin {
+    height: 17px;
+    width: auto;
+}

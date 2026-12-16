@@ -5,7 +5,7 @@ import { MapLayerPanelChange, MapLayerPanelItem, panelItemForMapLayer } from "sr
 import { MODELED_DELINEATIONS_FILTER } from "src/app/shared/components/map/map-layer-styles";
 import { MapLayerComponent } from "src/app/shared/components/map/map-layer/map-layer.component";
 import { MapRasterLayerComponent } from "src/app/shared/components/map/map-raster-layer/map-raster-layer.component";
-import { OC_STORMWATER_NETWORK_LEGEND_IMAGE, OC_STORMWATER_NETWORK_TILE_SIZE, OC_STORMWATER_NETWORK_TILES } from "src/app/shared/components/map/map-raster-sources";
+import { OC_STORMWATER_NETWORK_LEGEND, OC_STORMWATER_NETWORK_TILE_SIZE, OC_STORMWATER_NETWORK_TILES } from "src/app/shared/components/map/map-raster-sources";
 import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
 
 export type MapReferenceLayerKey = "regionalSubbasins" | "stormwaterNetwork" | "jurisdictions" | "wqmps" | "delineations" | "inventoriedBMPs";
@@ -76,7 +76,7 @@ export class MapReferenceLayersComponent {
         const on = this.on();
         const items: Record<MapReferenceLayerKey, MapLayerPanelItem> = {
             regionalSubbasins: panelItemForMapLayer("regionalSubbasins", MapLayerKey.RegionalSubbasins, "regionalSubbasin", on.regionalSubbasins, this.regionalSubbasinsLayer()),
-            stormwaterNetwork: { key: "stormwaterNetwork", title: "Stormwater Network", visible: on.stormwaterNetwork, legendImageUrl: OC_STORMWATER_NETWORK_LEGEND_IMAGE },
+            stormwaterNetwork: { key: "stormwaterNetwork", title: "Stormwater Network", visible: on.stormwaterNetwork, legend: OC_STORMWATER_NETWORK_LEGEND },
             jurisdictions: panelItemForMapLayer("jurisdictions", MapLayerKey.Jurisdictions, "jurisdictionOrange", on.jurisdictions, this.jurisdictionsLayer()),
             wqmps: panelItemForMapLayer("wqmps", MapLayerKey.WaterQualityManagementPlans, "wqmp", on.wqmps, this.wqmpsLayer()),
             delineations: panelItemForMapLayer("delineations", MapLayerKey.Delineations, this.delineationStyleVariant(), on.delineations, this.delineationsLayer()),

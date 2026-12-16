@@ -9,7 +9,7 @@
     @if ((delineations$ | async) !== null) {
         @if (mapBounds(); as bounds) {
             <neptune-maplibre-map #delineationMap [height]="mapHeight" [bounds]="bounds" [boundsPadding]="mapBoundsPadding">
-                <map-layer-panel mapTopRight [map]="delineationMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+                <map-layer-panel mapTopRight [startOpen]="false" [map]="delineationMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
                 <!-- The selected BMP's delineation, with the buttons to draw, reshape or delete it. -->
                 <map-polygon-editor
                     [map]="delineationMap.map()"

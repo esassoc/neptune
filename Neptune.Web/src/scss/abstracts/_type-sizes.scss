@@ -12,3 +12,7 @@ $type-size-900: clamp(2.59rem, 2.22rem + 1.85vw, 3.37rem);
 $type-size-1000: clamp(3.11rem, 2.67rem + 2.22vw, 4.625em);
 $type-size-1500: clamp(5rem, 6.5rem + 3.33vw, 7rem);
 $type-size-2000: clamp(6.22rem, 5.25rem + 4.44vw, 8.08rem);
+
+// The text on and over a map: its controls, layer list, legends and popups. A fixed size, a little smaller than
+// the page's, so the controls take little of the map at any screen width.
+$type-size-map: 0.8125rem;

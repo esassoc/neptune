@@ -29,7 +29,7 @@ import {
     switchMap,
     withLatestFrom,
 } from "rxjs";
-import { OvtaAreaScoreType, pickTrashGeneratingUnit, TRASH_RESULT_TYPES, trashResultLayer, treatmentBMPPinColor } from "src/app/pages/trash-module/trash-home/trash-home-map";
+import { OvtaAreaScoreType, pickTrashGeneratingUnit, TRASH_RESULT_TYPES, trashResultLayer, TREATMENT_BMP_TRASH_CAPTURE_LEGEND, treatmentBMPPinColor } from "src/app/pages/trash-module/trash-home/trash-home-map";
 import { boundsOfBoundingBox, MapBounds } from "src/app/shared/components/map/map-bounds";
 import { asFeatureCollection } from "src/app/shared/components/map/map-feature-collection";
 import { MapGeojsonLayerComponent } from "src/app/shared/components/map/map-geojson-layer/map-geojson-layer.component";
@@ -38,6 +38,7 @@ import { isMapUsable } from "src/app/shared/components/map/map-layer-order";
 import { MapLayerComponent } from "src/app/shared/components/map/map-layer/map-layer.component";
 import { MapLayerFeaturesComponent } from "src/app/shared/components/map/map-layer-features/map-layer-features.component";
 import { MapLayerPanelChange, MapLayerPanelComponent, MapLayerPanelItem, panelItemForMapLayer } from "src/app/shared/components/map/map-layer-panel/map-layer-panel.component";
+import { MapLegendComponent } from "src/app/shared/components/map/map-legend/map-legend.component";
 import { keepIDsFilter, MapLayerStyleLayer, outlineStyleLayers } from "src/app/shared/components/map/map-layer-styles";
 import { MapPointClusterLayerComponent } from "src/app/shared/components/map/map-point-cluster-layer/map-point-cluster-layer.component";
 import { treatmentBMPPinLabel, treatmentBMPPopupContent } from "src/app/shared/components/map/map-treatment-bmp-popup";
@@ -74,6 +75,7 @@ import { OvtaResultsTableComponent } from "src/app/pages/trash-module/trash-home
         MapLayerComponent,
         MapLayerFeaturesComponent,
         MapLayerPanelComponent,
+        MapLegendComponent,
         MapGeojsonLayerComponent,
         MapPointClusterLayerComponent,
         NgSelectModule,
@@ -170,7 +172,7 @@ export class TrashHomeComponent implements OnInit {
             panelItemForMapLayer("landUseBlocks", MapLayerKey.LandUseBlocks, "landUseBlock", on.landUseBlocks, this.landUseBlocksLayer()),
             panelItemForMapLayer("delineations", MapLayerKey.Delineations, "delineationVerified", on.delineations, this.delineationsLayer()),
             panelItemForMapLayer("wqmps", MapLayerKey.WaterQualityManagementPlans, "wqmpTrashCaptureStatus", on.wqmps, this.wqmpsLayer()),
-            { key: "treatmentBMPs", title: "BMPs", visible: on.treatmentBMPs, legendImageUrl: "assets/main/map-legend-images/bmpTrashCaptureLegend.png" },
+            { key: "treatmentBMPs", title: "BMPs", visible: on.treatmentBMPs, legend: TREATMENT_BMP_TRASH_CAPTURE_LEGEND },
             panelItemForMapLayer("regionalSubbasins", MapLayerKey.RegionalSubbasins, "regionalSubbasin", on.regionalSubbasins, this.regionalSubbasinsLayer()),
             panelItemForMapLayer("permitTypes", MapLayerKey.LandUseBlocks, "permitType", on.permitTypes, this.permitTypesLayer()),
         ];

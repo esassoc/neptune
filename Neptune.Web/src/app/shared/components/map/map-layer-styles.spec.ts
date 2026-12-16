@@ -118,11 +118,19 @@ describe("map layer styles", () => {
         expect(validateStyleMin(style).length).toBeGreaterThan(0);
     });
 
-    it("draws the delineation style's six rules: type by status", () => {
-        expect(DELINEATION_RULES.length).toBe(6);
+    it("draws the delineation style's four rules: Centralized and Distributed, by status", () => {
+        expect(DELINEATION_RULES.length).toBe(4);
         const combinations = new Set(DELINEATION_RULES.map((rule) => `${rule.delineationType}|${rule.delineationStatus}`));
-        expect(combinations.size).toBe(6);
+        expect(combinations.size).toBe(4);
         expect(getMapLayerStyle(MapLayerKey.Delineations, "delineation").legend.map((row) => row.label)).toEqual(DELINEATION_RULES.map((rule) => rule.label));
+    });
+
+    it("leaves WQMP boundaries to the WQMPs layer: the delineation style neither draws nor lists them", () => {
+        const style = getMapLayerStyle(MapLayerKey.Delineations, "delineation");
+        expect(style.legend.some((row) => row.label.includes("WQMP"))).toBe(false);
+        for (const layer of style.layers) {
+            expect(JSON.stringify(layer.filter), layer.id).not.toContain('"WQMP"');
+        }
     });
 
     it("colours every land use type the legend lists, and lists every one it colours", () => {
@@ -325,7 +333,7 @@ describe("map layer styles", () => {
 
     it("has a verified-only delineation style, which neither draws nor lists provisional ones", () => {
         const verified = getMapLayerStyle(MapLayerKey.Delineations, "delineationVerified");
-        expect(verified.legend.map((row) => row.label)).toEqual(["Centralized (Verified)", "Distributed (Verified)", "WQMP Boundary (Verified)"]);
+        expect(verified.legend.map((row) => row.label)).toEqual(["Centralized (Verified)", "Distributed (Verified)"]);
         for (const layer of verified.layers) {
             expect(JSON.stringify(layer.filter), layer.id).not.toContain("Provisional");
             expect(JSON.stringify(layer.paint), layer.id).not.toContain("Provisional");

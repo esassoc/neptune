@@ -65,9 +65,16 @@
     pointer-events: none;
 }
 
-// Popups hold links to records; keep them readable at the app's base size.
+// MapLibre places its corner controls against the map itself, through a holder it leaves unpositioned. The
+// site's base styles make every div a positioned box, which pinned the holder, at no height, to the map's top
+// edge: the bottom corners (scale, attribution, basemap picker) then sat above the map instead of in it.
+.maplibregl-control-container {
+    position: static;
+}
+
+// Popups hold links to records: the same text size as the map's controls and legends.
 .maplibregl-popup-content {
-    font-size: $type-size-200;
+    font-size: $type-size-map;
 }
 
 // A popup for several pins at the same spot (map-point-cluster-layer): one entry each, with a rule between.

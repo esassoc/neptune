@@ -3,6 +3,7 @@ import { AgGridAngular } from "ag-grid-angular";
 import { ColDef, GridApi, GridReadyEvent, SelectionChangedEvent } from "ag-grid-community";
 import { IconComponent } from "src/app/shared/components/icon/icon.component";
 import { MapBounds } from "src/app/shared/components/map/map-bounds";
+import { MAP_STREET_LABELS_PROVIDER } from "src/app/shared/components/map/map-street-labels";
 import { NeptuneMaplibreMapComponent, ORANGE_COUNTY_BOUNDS } from "src/app/shared/components/map/neptune-maplibre-map/neptune-maplibre-map.component";
 import { NeptuneGridHeaderComponent } from "src/app/shared/components/neptune-grid-header/neptune-grid-header.component";
 import { NeptuneGridComponent } from "src/app/shared/components/neptune-grid/neptune-grid.component";
@@ -37,6 +38,8 @@ export interface MapGridSelection {
     imports: [IconComponent, NeptuneGridHeaderComponent, NeptuneGridComponent, NeptuneMaplibreMapComponent],
     templateUrl: "./map-grid.component.html",
     styleUrl: "./map-grid.component.scss",
+    // A page's layer panel, passed through to the map, lists the map's Street Labels switch.
+    providers: [MAP_STREET_LABELS_PROVIDER],
 })
 export class MapGridComponent {
     public readonly rowData = input<any[] | null>(null);

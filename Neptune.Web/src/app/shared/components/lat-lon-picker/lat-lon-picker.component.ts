@@ -10,6 +10,7 @@ import { PickedPoint, readPickedPoint, roundCoordinate } from "src/app/shared/co
 import { boundsOfBoundingBox, boundsOfPoints, MapBounds } from "src/app/shared/components/map/map-bounds";
 import { isMapUsable } from "src/app/shared/components/map/map-layer-order";
 import { createMapPinElement } from "src/app/shared/components/map/map-marker/map-marker.component";
+import { MAP_STREET_LABELS_PROVIDER } from "src/app/shared/components/map/map-street-labels";
 import { NeptuneMaplibreMapComponent, ORANGE_COUNTY_BOUNDS } from "src/app/shared/components/map/neptune-maplibre-map/neptune-maplibre-map.component";
 import { BoundingBoxDto } from "src/app/shared/generated/model/bounding-box-dto";
 import { GeolocationFailure, GeolocationService } from "src/app/shared/services/geolocation.service";
@@ -42,6 +43,8 @@ const LOCATION_FAILURE_MESSAGES: Record<GeolocationFailure, string> = {
     imports: [NgTemplateOutlet, ReactiveFormsModule, FormFieldComponent, NeptuneMaplibreMapComponent, IconComponent],
     templateUrl: "./lat-lon-picker.component.html",
     styleUrls: ["./lat-lon-picker.component.scss"],
+    // A page's layer panel, passed through to the map, lists the map's Street Labels switch.
+    providers: [MAP_STREET_LABELS_PROVIDER],
 })
 export class LatLonPickerComponent implements OnInit {
     private readonly geolocationService = inject(GeolocationService);

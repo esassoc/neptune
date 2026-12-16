@@ -1,58 +1,55 @@
-<button type="button" class="panel-toggle" [attr.aria-expanded]="isOpen()" (click)="toggleOpen()">
-    Layers
-    @if (visibleCount() > 0) {
-        <span class="panel-count">{{ visibleCount() }} on</span>
-    }
-    <span class="fa" [class.fa-chevron-down]="!isOpen()" [class.fa-chevron-up]="isOpen()" aria-hidden="true"></span>
+<button #toggleButton type="button" class="panel-toggle" [attr.aria-expanded]="isOpen()" (click)="toggleOpen()">
+    <i class="fas fa-layer-group" aria-hidden="true"></i>
+    <span>Layers</span>
+    <span class="panel-count" [attr.aria-label]="visibleCount() + ' on'">{{ visibleCount() }}</span>
 </button>
 
 @if (isOpen()) {
-    <ul class="panel-list">
-        @for (item of items(); track item.key) {
-            <li class="panel-item">
-                <label class="panel-item__toggle">
-                    <input type="checkbox" [checked]="item.visible" (change)="onToggle(item, $event)" />
-                    <span class="panel-item__title">{{ item.title }}</span>
-                    @if (item.pin) {
-                        <img class="legend-pin" [src]="pinUrl(item.pin)" alt="" />
-                    }
-                    @if (item.legend?.length === 1) {
-                        <span
-                            class="legend-swatch"
-                            [class.legend-swatch--line]="!item.legend[0].fill && !item.legend[0].hatch"
-                            [style.background-color]="item.legend[0].fill ?? 'transparent'"
-                            [style.background-image]="hatchSwatch(item.legend[0].hatch)"
-                            [style.border-color]="item.legend[0].stroke ?? 'transparent'"></span>
-                    }
-                </label>
+    <div class="panel-box">
+        <button type="button" class="panel-close" aria-label="Close Layers" title="Close Layers" (click)="close()">
+            <i class="fa fa-times" aria-hidden="true"></i>
+        </button>
+        <ul class="panel-list">
+            @for (item of items(); track item.key) {
+                <li class="panel-item">
+                    <label class="panel-item__toggle">
+                        <input type="checkbox" [checked]="item.visible" (change)="onToggle(item, $event)" />
+                        <span class="panel-item__title">{{ item.title }}</span>
+                        @if (showLegends()) {
+                            @if (item.pin) {
+                                <map-legend-swatch [row]="{ label: item.title, pin: item.pin }"></map-legend-swatch>
+                            } @else if (item.legend?.length === 1) {
+                                <map-legend-swatch [row]="item.legend[0]"></map-legend-swatch>
+                            }
+                        }
+                    </label>
 
-                @if (item.error) {
-                    <p class="panel-item__note panel-item__note--error">{{ item.error }}</p>
-                } @else if (needsZoomIn(item)) {
-                    <p class="panel-item__note">Zoom in to see this layer.</p>
-                }
+                    @if (item.error) {
+                        <p class="panel-item__note panel-item__note--error">{{ item.error }}</p>
+                    } @else if (needsZoomIn(item)) {
+                        <p class="panel-item__note">Zoom in to see this layer.</p>
+                    }
 
-                @if (item.visible) {
-                    @if (item.legend && item.legend.length > 1) {
+                    @if (showLegends() && item.visible && item.legend && item.legend.length > 1) {
                         <ul class="legend">
                             @for (row of item.legend; track row.label) {
-                                <li>
-                                    <span
-                                        class="legend-swatch"
-                                        [class.legend-swatch--line]="!row.fill && !row.hatch"
-                                        [style.background-color]="row.fill ?? 'transparent'"
-                                        [style.background-image]="hatchSwatch(row.hatch)"
-                                        [style.border-color]="row.stroke ?? 'transparent'"></span>
-                                    {{ row.label }}
-                                </li>
+                                <li><map-legend-swatch [row]="row"></map-legend-swatch> {{ row.label }}</li>
                             }
                         </ul>
                     }
-                    @if (item.legendImageUrl) {
-                        <img class="legend-image" [src]="item.legendImageUrl" [alt]="item.title + ' legend'" />
-                    }
+                </li>
+            }
+            <!-- Last, below the layers people use most. It only names roads; it has no legend. -->
+            @if (streetLabels; as labels) {
+                @if (labels.isOffered()) {
+                    <li class="panel-item">
+                        <label class="panel-item__toggle">
+                            <input type="checkbox" [checked]="labels.isOn()" (change)="labels.toggle()" />
+                            <span class="panel-item__title">Street Labels</span>
+                        </label>
+                    </li>
                 }
-            </li>
-        }
-    </ul>
+            }
+        </ul>
+    </div>
 }

@@ -6,16 +6,17 @@
     align-items: flex-end;
     // The panel never grows past the map: the list scrolls instead.
     min-height: 0;
-    max-width: 18rem;
     // The button and the open list differ in width; the room beside the narrower one leaves the map to the pointer.
     pointer-events: none;
+    font-size: $type-size-map;
 }
 
 .panel-toggle,
-.panel-list {
+.panel-box {
     pointer-events: auto;
 }
 
+// An icon, the word, and how many layers are on.
 .panel-toggle {
     display: flex;
     align-items: center;
@@ -25,7 +26,7 @@
     border-radius: $border-radius-200;
     background: $white;
     color: $gray-900;
-    font-size: $type-size-200;
+    font-size: $type-size-map;
     font-weight: 600;
     line-height: 1.4;
     cursor: pointer;
@@ -33,21 +34,65 @@
     &:hover {
         background: $gray-100;
     }
+
+    &[aria-expanded="true"] {
+        border-color: $primary;
+    }
 }
 
 .panel-count {
-    font-weight: 400;
+    min-width: 1.25rem;
+    padding: 0 $spacing-100;
+    border-radius: 0.625rem;
+    background: $gray-200;
+    color: $gray-800;
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-align: center;
+}
+
+// One width whichever layers are on, so switching a layer on never makes the panel jump sideways; a long
+// legend makes it taller instead. Never wider than the map leaves room for.
+.panel-box {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: 15rem;
+    max-width: 100%;
+    min-height: 0;
+    margin-top: $spacing-100;
+    border: 2px solid rgba(0, 0, 0, 0.2);
+    border-radius: $border-radius-200;
+    background: $white;
+}
+
+.panel-close {
+    position: absolute;
+    top: $spacing-100;
+    right: $spacing-100;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    padding: 0;
+    border: 0;
+    border-radius: $border-radius-200;
+    background: transparent;
     color: $gray-700;
+    cursor: pointer;
+
+    &:hover {
+        background: $gray-100;
+        color: $gray-900;
+    }
 }
 
 .panel-list {
     list-style: none;
-    margin: $spacing-100 0 0;
-    padding: $spacing-200;
-    border: 2px solid rgba(0, 0, 0, 0.2);
-    border-radius: $border-radius-200;
-    background: $white;
-    font-size: $type-size-200;
+    margin: 0;
+    // Room on the right for the close button beside the first row.
+    padding: $spacing-200 2rem $spacing-200 $spacing-200;
     overflow-y: auto;
     min-height: 0;
 }
@@ -92,34 +137,4 @@
         gap: $spacing-200;
         padding: $spacing-050 0;
     }
-}
-
-.legend-swatch {
-    flex-shrink: 0;
-    width: 1.25rem;
-    height: 0.875rem;
-    border: 2px solid transparent;
-    // Keep the translucent fill from showing through the border, so the border is the true outline colour.
-    background-clip: padding-box;
-    box-sizing: border-box;
-
-    // A layer drawn as an outline only: show a line, not an empty box.
-    &--line {
-        height: 0;
-        border-width: 2px 0 0;
-    }
-}
-
-// A layer of pins shows one of its pins, at the height the Leaflet layer list drew it.
-.legend-pin {
-    flex-shrink: 0;
-    height: 17px;
-    width: auto;
-}
-
-.legend-image {
-    display: block;
-    max-width: 100%;
-    height: 50px;
-    margin: $spacing-050 0 0 1.5rem;
 }

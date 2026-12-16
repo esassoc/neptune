@@ -25,7 +25,7 @@ import { MapLayerStyleLayer, MODELED_DELINEATIONS_FILTER, outlineStyleLayers, wi
 import { MAP_PIN_HEIGHT } from "src/app/shared/components/map/map-marker/map-marker.component";
 import { MapPinClick, MapPointClusterLayerComponent } from "src/app/shared/components/map/map-point-cluster-layer/map-point-cluster-layer.component";
 import { MapRasterLayerComponent } from "src/app/shared/components/map/map-raster-layer/map-raster-layer.component";
-import { OC_STORMWATER_NETWORK_LEGEND_IMAGE, OC_STORMWATER_NETWORK_TILE_SIZE, OC_STORMWATER_NETWORK_TILES } from "src/app/shared/components/map/map-raster-sources";
+import { OC_STORMWATER_NETWORK_LEGEND, OC_STORMWATER_NETWORK_TILE_SIZE, OC_STORMWATER_NETWORK_TILES } from "src/app/shared/components/map/map-raster-sources";
 import { treatmentBMPPinLabel } from "src/app/shared/components/map/map-treatment-bmp-popup";
 import { NeptuneMaplibreMapComponent, ORANGE_COUNTY_BOUNDS } from "src/app/shared/components/map/neptune-maplibre-map/neptune-maplibre-map.component";
 import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
@@ -197,7 +197,7 @@ export class ProjectMapComponent implements OnInit {
                 ],
             },
             panelItemForMapLayer("regionalSubbasins", MapLayerKey.RegionalSubbasins, "regionalSubbasin", on.regionalSubbasins, this.regionalSubbasinsLayer()),
-            { key: "stormwaterNetwork", title: "Stormwater Network", visible: on.stormwaterNetwork, legendImageUrl: OC_STORMWATER_NETWORK_LEGEND_IMAGE },
+            { key: "stormwaterNetwork", title: "Stormwater Network", visible: on.stormwaterNetwork, legend: OC_STORMWATER_NETWORK_LEGEND },
             panelItemForMapLayer("jurisdictions", MapLayerKey.Jurisdictions, "jurisdictionOrange", on.jurisdictions, this.jurisdictionsLayer()),
             panelItemForMapLayer("wqmps", MapLayerKey.WaterQualityManagementPlans, "wqmp", on.wqmps, this.wqmpsLayer()),
             panelItemForMapLayer("delineations", MapLayerKey.Delineations, "delineationVerified", on.delineations, this.delineationsLayer()),

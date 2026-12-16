@@ -23,7 +23,7 @@ import { NeptuneMaplibreMapComponent, ORANGE_COUNTY_BOUNDS } from "src/app/share
 import { MapLayerComponent } from "src/app/shared/components/map/map-layer/map-layer.component";
 import { MapGeojsonLayerComponent } from "src/app/shared/components/map/map-geojson-layer/map-geojson-layer.component";
 import { MapRasterLayerComponent } from "src/app/shared/components/map/map-raster-layer/map-raster-layer.component";
-import { OC_STORMWATER_NETWORK_LEGEND_IMAGE, OC_STORMWATER_NETWORK_TILE_SIZE, OC_STORMWATER_NETWORK_TILES } from "src/app/shared/components/map/map-raster-sources";
+import { OC_STORMWATER_NETWORK_LEGEND, OC_STORMWATER_NETWORK_TILE_SIZE, OC_STORMWATER_NETWORK_TILES } from "src/app/shared/components/map/map-raster-sources";
 import { MAP_PIN_HEIGHT, MapMarkerComponent } from "src/app/shared/components/map/map-marker/map-marker.component";
 import { INVENTORIED_BMPS_LAYER_TITLE, MapInventoriedBmpsLayerComponent } from "src/app/shared/components/map/map-inventoried-bmps-layer/map-inventoried-bmps-layer.component";
 import { MapLayerPanelChange, MapLayerPanelComponent, MapLayerPanelItem, panelItemForMapLayer } from "src/app/shared/components/map/map-layer-panel/map-layer-panel.component";
@@ -188,7 +188,7 @@ export class TreatmentBmpDetailComponent implements OnInit, OnChanges {
         }
         items.push(
             panelItemForMapLayer("regionalSubbasins", MapLayerKey.RegionalSubbasins, "regionalSubbasin", on.regionalSubbasins, this.regionalSubbasinsLayer()),
-            { key: "stormwaterNetwork", title: "Stormwater Network", visible: on.stormwaterNetwork, legendImageUrl: OC_STORMWATER_NETWORK_LEGEND_IMAGE },
+            { key: "stormwaterNetwork", title: "Stormwater Network", visible: on.stormwaterNetwork, legend: OC_STORMWATER_NETWORK_LEGEND },
             panelItemForMapLayer("jurisdictions", MapLayerKey.Jurisdictions, "jurisdictionOrange", on.jurisdictions, this.jurisdictionsLayer()),
             panelItemForMapLayer("wqmps", MapLayerKey.WaterQualityManagementPlans, "wqmp", on.wqmps, this.wqmpsLayer()),
             panelItemForMapLayer("delineations", MapLayerKey.Delineations, "delineationVerified", on.delineations, this.delineationsLayer()),

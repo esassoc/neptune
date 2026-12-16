@@ -79,6 +79,7 @@
                                     <neptune-maplibre-map #performanceMap [height]="mapHeight" [bounds]="bounds" [boundsPadding]="mapBoundsPadding">
                                         <map-layer-panel
                                             mapTopRight
+                                            [startOpen]="false"
                                             [map]="performanceMap.map()"
                                             [items]="mapLayerItems()"
                                             (visibleChange)="setMapLayerOn($event)"></map-layer-panel>

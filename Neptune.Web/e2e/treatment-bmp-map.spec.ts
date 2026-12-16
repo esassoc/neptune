@@ -124,18 +124,49 @@ test("a pin opens its popup and picks its row; a row moves the map to its pin", 
 test("street labels are fetched only once they are switched on", async ({ page, network }) => {
     await openTreatmentBMPList(page);
     const labelRequests = () => network.requests.filter((url) => url.pathname.includes("/Reference/World_Transportation/"));
-    const streetLabels = page.getByRole("button", { name: "Street Labels" });
+    // On a map with a layer panel, Street Labels is the panel's last row.
+    const streetLabels = page.getByRole("checkbox", { name: "Street Labels" });
 
-    await expect(streetLabels).toHaveAttribute("aria-pressed", "false");
+    await expect(streetLabels).not.toBeChecked();
     expect(labelRequests()).toHaveLength(0);
 
-    await streetLabels.click();
-    await expect(streetLabels).toHaveAttribute("aria-pressed", "true");
+    await streetLabels.check();
+    await expect(streetLabels).toBeChecked();
     await expect.poll(() => labelRequests().length).toBeGreaterThan(0);
 
-    // They stay on over another basemap.
-    await page.getByRole("button", { name: "Aerial", exact: true }).click();
-    await expect(streetLabels).toHaveAttribute("aria-pressed", "true");
+    // They stay on over another basemap. The basemap picker, in the map's bottom left corner, shows the basemap
+    // on the map and opens the four to choose from; choosing one puts them away.
+    const picker = page.locator(".maplibregl-ctrl-bottom-left");
+    const current = picker.getByRole("button", { name: "Basemap: Terrain" });
+    await expect(current).toHaveAttribute("aria-expanded", "false");
+    await current.click();
+    await picker.getByRole("button", { name: "Aerial", exact: true }).click();
+    // The choice that had focus goes with the choices; focus moves to the basemap on the map.
+    await expect(picker.getByRole("button", { name: "Basemap: Aerial" })).toHaveAttribute("aria-expanded", "false");
+    await expect(picker.getByRole("button", { name: "Basemap: Aerial" })).toBeFocused();
+    await expect(picker.getByRole("button", { name: "Hillshade", exact: true })).toHaveCount(0);
+    await expect(streetLabels).toBeChecked();
+});
+
+test("the layer panel keeps its width whichever layers are on, and closes from inside", async ({ page }) => {
+    await openTreatmentBMPList(page);
+    const layersButton = page.getByRole("button", { name: /^Layers/ });
+    await expect(layersButton).toHaveAttribute("aria-expanded", "true");
+    const panel = page.locator("map-layer-panel .panel-box");
+    const before = await panel.boundingBox();
+
+    // The stormwater network has a legend of several rows: the panel grows down, not sideways.
+    await page.getByRole("checkbox", { name: "Stormwater Network" }).check();
+    await expect(page.locator("map-layer-panel .legend")).toContainText("Channel");
+    const after = await panel.boundingBox();
+    expect(after!.width).toBe(before!.width);
+    expect(after!.x).toBe(before!.x);
+
+    await page.getByRole("button", { name: "Close Layers" }).click();
+    await expect(layersButton).toHaveAttribute("aria-expanded", "false");
+    await expect(panel).toHaveCount(0);
+    // The X went with the panel; focus moves to the Layers button.
+    await expect(layersButton).toBeFocused();
 });
 
 test("switching a layer on fetches its tiles and draws them", async ({ page, network }) => {
@@ -143,7 +174,7 @@ test("switching a layer on fetches its tiles and draws them", async ({ page, net
     const before = await countOrangePixels(page, await settledScreenshot(mapFrame(page)));
 
     // The layer list starts open on a screen this wide.
-    await expect(page.getByRole("button", { name: "Layers" })).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("button", { name: /^Layers/ })).toHaveAttribute("aria-expanded", "true");
     await page.getByRole("checkbox", { name: "Jurisdictions" }).check();
 
     // The layer's tiles are asked for, at the version the layer list gave.
@@ -166,11 +197,11 @@ test("switching a layer on fetches its tiles and draws them", async ({ page, net
 
 test("the room beside the controls at the map's top right leaves the map to the pointer", async ({ page }) => {
     await openTreatmentBMPList(page);
-    await expect(page.getByRole("button", { name: "Layers" })).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("button", { name: /^Layers/ })).toHaveAttribute("aria-expanded", "true");
     const stack = page.locator("neptune-maplibre-map .map-top-right");
     await stack.scrollIntoViewIfNeeded();
 
-    // The stack is as wide as the basemap row, and the layer list under it is narrower. Every few pixels across
+    // The stack is as wide as the layer list, and the Layers button over it is narrower. Every few pixels across
     // the stack, what the pointer would meet is one of the controls or the map, never the stack itself.
     const under = await stack.evaluate((element) => {
         const box = element.getBoundingClientRect();
@@ -178,7 +209,7 @@ test("the room beside the controls at the map's top right leaves the map to the 
         for (let y = box.top + 2; y < box.bottom; y += 6) {
             for (let x = box.left + 2; x < box.right; x += 6) {
                 const hit = document.elementFromPoint(x, y);
-                if (hit?.closest("button, .basemap-picker, .panel-list, .trace-note")) {
+                if (hit?.closest("button, .panel-box")) {
                     met.control++;
                 } else if (hit?.closest(".maplibregl-canvas-container")) {
                     met.map++;
