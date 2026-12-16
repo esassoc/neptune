@@ -726,7 +726,7 @@ public class MapLayerEndpointTests
     {
         // Tile and file URLs carry the version, and browsers keep a PMTiles file for a year. A database restored
         // from an older backup has an older, lower version; counting up from it would reach versions that were
-        // already served, with other data behind them. So a new version is never below the seconds since 1970,
+        // already served, with other data behind them. So a new version is never below the seconds since 2026-12-01,
         // which is past every version handed out in an earlier second.
         await using var connection = new SqlConnection(TestDatabase.ConnectionString);
         await connection.OpenAsync();
@@ -737,7 +737,7 @@ public class MapLayerEndpointTests
             await using (var clock = connection.CreateCommand())
             {
                 clock.Transaction = transaction;
-                clock.CommandText = "select datediff_big(second, '1970-01-01', getutcdate())";
+                clock.CommandText = "select datediff_big(second, '2026-12-01', getutcdate())";
                 now = (long)(await clock.ExecuteScalarAsync())!;
             }
 

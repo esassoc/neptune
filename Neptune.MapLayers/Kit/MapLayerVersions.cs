@@ -104,11 +104,12 @@ public sealed class MapLayerVersions(IOptions<MapLayerOptions> options, TimeProv
     public static async Task<long> BumpAsync(DbConnection connection, MapLayerKey key, DbTransaction? transaction = null,
         CancellationToken cancellationToken = default)
     {
-        // Never below the seconds since 1970: a database restored from an older backup would otherwise count
-        // back up through versions it had already served, and tile and file URLs carry the version, so browsers
-        // would keep what they cached for those URLs (a PMTiles file for a year).
+        // Never below the seconds since 2026-12-01, around when layers started being versioned: a database restored
+        // from an older backup would otherwise count back up through versions it had already served, and tile and
+        // file URLs carry the version, so browsers would keep what they cached for those URLs (a PMTiles file for
+        // a year). Any fixed date before the first version works; a recent one keeps the numbers small.
         const string sql = """
-            declare @floor bigint = datediff_big(second, '1970-01-01', getutcdate());
+            declare @floor bigint = datediff_big(second, '2026-12-01', getutcdate());
             merge dbo.MapLayerVersion with (holdlock) as target
             using (select @key as MapLayerKey) as source on target.MapLayerKey = source.MapLayerKey
             when matched then update set [Version] = iif(target.[Version] + 1 > @floor, target.[Version] + 1, @floor), UpdatedAt = getutcdate()
