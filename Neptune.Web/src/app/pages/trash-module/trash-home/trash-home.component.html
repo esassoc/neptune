@@ -414,7 +414,16 @@
                     @if (mapBounds$ | async; as mapBounds) {
                         @let layersOn = mapLayersOn();
                         <neptune-maplibre-map #trashMap height="1000px" [bounds]="mapBounds">
-                            <map-layer-panel mapTopRight [map]="trashMap.map()" [items]="mapLayerItems()" [startOpen]="true" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+                            <!-- With every layer on, one list of layers and legends would run off the screen: the list names
+                                 the layers, and the legend for those that are on sits on the left, as on the old map. -->
+                            <map-layer-panel
+                                mapTopRight
+                                [map]="trashMap.map()"
+                                [items]="mapLayerItems()"
+                                [startOpen]="true"
+                                [showLegends]="false"
+                                (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+                            <map-legend mapTopLeft [items]="mapLayerItems()"></map-legend>
                         </neptune-maplibre-map>
 
                         <!-- The layers draw on the map above; none renders anything here. A higher sortOrder is drawn on top. -->

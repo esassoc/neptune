@@ -9,7 +9,7 @@
     <div class="g-col-8">
       @let layersOn = mapLayersOn();
       <neptune-maplibre-map #requestMap [height]="mapHeight" [bounds]="mapBounds()" [boundsPadding]="mapBoundsPadding">
-        <map-layer-panel mapTopRight [map]="requestMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+        <map-layer-panel mapTopRight [startOpen]="false" [map]="requestMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
       </neptune-maplibre-map>
 
       <!-- The layers draw on the map above; none renders anything here. A higher sortOrder is drawn on top. -->

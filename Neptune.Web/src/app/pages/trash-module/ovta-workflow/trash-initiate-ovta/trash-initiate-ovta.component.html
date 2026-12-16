@@ -35,7 +35,7 @@
         <div [hidden]="formGroup.controls.AssessingNewArea.value === true">
             @let layersOn = mapLayersOn();
             <neptune-maplibre-map #ovtaMap height="500px" [bounds]="mapBounds()">
-                <map-layer-panel mapTopRight [map]="ovtaMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+                <map-layer-panel mapTopRight [startOpen]="false" [map]="ovtaMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
             </neptune-maplibre-map>
 
             <!-- The layers draw on the map above; none renders anything here. A higher sortOrder is drawn on top. -->

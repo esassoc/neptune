@@ -35,7 +35,7 @@
       @let layersOn = mapLayersOn();
       @let isParcels = sourceTypeID === OvtaAreaSourceTypeEnum.Parcel;
       <neptune-maplibre-map #areaMap height="600px" [bounds]="mapBounds()" [boundsPadding]="50">
-        <map-layer-panel mapTopRight [map]="areaMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+        <map-layer-panel mapTopRight [startOpen]="false" [map]="areaMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
         <map-zoom-hint [map]="areaMap.map()" [minZoom]="parcelsMinZoom" [message]="parcelsZoomHint" [active]="isParcels && layersOn.source"></map-zoom-hint>
       </neptune-maplibre-map>
 

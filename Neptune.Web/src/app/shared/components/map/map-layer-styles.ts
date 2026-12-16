@@ -9,6 +9,7 @@ import type {
 } from "maplibre-gl";
 import { MAP_FONT_BOLD_ITALIC } from "src/app/shared/components/map/map-glyphs";
 import { hatchPatternID } from "src/app/shared/components/map/map-hatch-pattern";
+import type { MapPinColor } from "src/app/shared/components/map/map-marker/map-marker.component";
 import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
 
 /**
@@ -34,13 +35,15 @@ export type MapLayerStyleLayer =
 
 /**
  * One legend row. `fill` and `stroke` are CSS colors, with the layer's opacity already applied. `hatch` is
- * the color of a diagonal hatch, for a layer filled with one.
+ * the color of a diagonal hatch, for a layer filled with one. `pin` is the color of a pin, for a layer of
+ * pins colored by what they mark.
  */
 export interface MapLayerLegendRow {
     label: string;
     fill?: string;
     stroke?: string;
     hatch?: string;
+    pin?: MapPinColor;
 }
 
 export interface MapLayerStyleDefinition {
@@ -151,10 +154,9 @@ interface DelineationRule {
 export const DELINEATION_RULES: readonly DelineationRule[] = [
     { label: "Centralized (Verified)", delineationType: "Centralized", delineationStatus: "Verified", color: "#611570" },
     { label: "Distributed (Verified)", delineationType: "Distributed", delineationStatus: "Verified", color: "#0000ff" },
-    { label: "WQMP Boundary (Verified)", delineationType: "WQMP", delineationStatus: "Verified", color: "#de54b2" },
     { label: "Centralized (Provisional)", delineationType: "Centralized", delineationStatus: "Provisional", color: "#af25cb" },
     { label: "Distributed (Provisional)", delineationType: "Distributed", delineationStatus: "Provisional", color: "#8ac0ff" },
-    { label: "WQMP Boundary (Provisional)", delineationType: "WQMP", delineationStatus: "Provisional", color: "#eda1d5" },
+    // No rows for WQMP-boundary delineations: WQMP boundaries are drawn by their own WQMPs layer, as the old map did.
 ];
 
 const DELINEATION_FILL_OPACITY = 0.4;

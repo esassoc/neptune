@@ -43,28 +43,16 @@
                 </button>
             }
         </div>
-        <!-- Always in the page, so a screen reader announces the note when it changes. -->
+        <!-- Always in the page, so a screen reader announces the note when it changes. Editing has no note on
+             the map: each page's instructions say how to move, add and delete corners. -->
         <div role="status">
-            @switch (mode()) {
-                @case ("drawing") {
-                    <span class="polygon-editor__note">
-                        Click the map to add corners. Click the first corner again, or press Enter, to finish.
-                        @if (hasSnapTargets() && isSnapping()) {
-                            A corner placed near another shape's corner or edge snaps to it.
-                        }
-                    </span>
-                }
-                @case ("editing") {
-                    <span class="polygon-editor__note">
-                        Drag a corner to move it, drag a midpoint to add a corner, right-click a corner to delete it.
-                        @if (hasSeveralOutlines()) {
-                            Click another part of the shape, or a hole in it, to edit that one's corners.
-                        }
-                        @if (hasSnapTargets() && isSnapping()) {
-                            A corner dragged near another corner or edge snaps to it.
-                        }
-                    </span>
-                }
+            @if (mode() === "drawing") {
+                <span class="polygon-editor__note">
+                    Click the map to add corners. Click the first corner again, or press Enter, to finish.
+                    @if (hasSnapTargets() && isSnapping()) {
+                        A corner placed near another shape's corner or edge snaps to it.
+                    }
+                </span>
             }
             @if (error(); as message) {
                 <span class="polygon-editor__note polygon-editor__note--error">{{ message }}</span>

@@ -1,3 +1,5 @@
+import { MapLayerLegendRow } from "src/app/shared/components/map/map-layer-styles";
+
 /**
  * Tile URL templates for pictures another server draws (`map-raster-layer`).
  */
@@ -20,4 +22,12 @@ export function esriMapServerExportTiles(mapServerUrl: string): string {
 /** Orange County's stormwater network (inlets, pipes and channels), drawn by the County's GIS server. */
 export const OC_STORMWATER_NETWORK_TILES = esriMapServerExportTiles("https://ocgis.com/arcpub/rest/services/Flood/Stormwater_Network/MapServer/");
 export const OC_STORMWATER_NETWORK_TILE_SIZE = ESRI_EXPORT_TILE_SIZE;
-export const OC_STORMWATER_NETWORK_LEGEND_IMAGE = "assets/main/map-legend-images/stormwaterNetwork.png";
+/**
+ * The stormwater network's legend, drawn like the legends of the layers the API serves. The colours are those
+ * the County's server draws with: grey boxes outlined in black for inlets, orange lines for pipes, blue for channels.
+ */
+export const OC_STORMWATER_NETWORK_LEGEND: MapLayerLegendRow[] = [
+    { label: "Inlet", fill: "#9f9f9f", stroke: "#333333" },
+    { label: "Pipe", stroke: "#ffa900" },
+    { label: "Channel", stroke: "#0793fd" },
+];

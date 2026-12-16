@@ -1,0 +1,47 @@
+@use "/src/scss/abstracts" as *;
+
+// Under the zoom buttons, in MapLibre's top left corner, where the map host lets the pointer through; the
+// legend takes clicks (to scroll it) only where it is drawn.
+:host {
+    display: block;
+    font-size: $type-size-map;
+}
+
+.legend {
+    list-style: none;
+    width: 14rem;
+    max-height: 60vh;
+    margin: 0;
+    padding: $spacing-200;
+    overflow-y: auto;
+    border: 2px solid rgba(0, 0, 0, 0.2);
+    border-radius: $border-radius-200;
+    background: $white;
+    color: $gray-900;
+    pointer-events: auto;
+}
+
+.legend-layer + .legend-layer {
+    margin-top: $spacing-200;
+}
+
+.legend-layer__title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $spacing-200;
+    font-weight: 600;
+}
+
+.legend-rows {
+    list-style: none;
+    margin: $spacing-050 0 0;
+    padding: 0;
+
+    li {
+        display: flex;
+        align-items: center;
+        gap: $spacing-200;
+        padding: $spacing-050 0;
+    }
+}

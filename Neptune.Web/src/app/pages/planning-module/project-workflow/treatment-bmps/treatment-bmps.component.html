@@ -26,7 +26,7 @@
         @if (mapBounds$ | async; as mapBounds) {
             <div class="g-col-9">
                 <neptune-maplibre-map #treatmentBMPMap [height]="mapHeight" [bounds]="mapBounds">
-                    <map-layer-panel mapTopRight [map]="treatmentBMPMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+                    <map-layer-panel mapTopRight [startOpen]="false" [map]="treatmentBMPMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
                 </neptune-maplibre-map>
 
                 <!-- The layers draw on the map above; none renders anything here. A higher sortOrder is drawn on top. -->

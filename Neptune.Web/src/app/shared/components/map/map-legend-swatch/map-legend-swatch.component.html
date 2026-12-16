@@ -1,0 +1,10 @@
+@if (pinUrl(); as url) {
+    <img class="legend-pin" [src]="url" alt="" />
+} @else {
+    <span
+        class="legend-swatch"
+        [class.legend-swatch--line]="isLine()"
+        [style.background-color]="row().fill ?? 'transparent'"
+        [style.background-image]="hatch()"
+        [style.border-color]="row().stroke ?? 'transparent'"></span>
+}

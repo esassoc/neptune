@@ -49,7 +49,7 @@
                     <div class="card-body">
                         @let layersOn = mapLayersOn();
                         <neptune-maplibre-map #subbasinMap height="400px">
-                            <map-layer-panel mapTopRight [map]="subbasinMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+                            <map-layer-panel mapTopRight [startOpen]="false" [map]="subbasinMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
                         </neptune-maplibre-map>
 
                         <!-- The layers draw on the map above; none renders anything here. A higher sortOrder is drawn on top. -->

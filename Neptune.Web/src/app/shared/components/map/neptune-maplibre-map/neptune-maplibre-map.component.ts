@@ -1,6 +1,8 @@
-import { AfterViewInit, ChangeDetectionStrategy, Component, computed, effect, ElementRef, input, OnDestroy, output, signal, untracked, viewChild } from "@angular/core";
+import { AfterViewInit, ChangeDetectionStrategy, Component, computed, effect, ElementRef, inject, input, OnDestroy, output, signal, untracked, viewChild } from "@angular/core";
 import {
+    ControlPosition,
     FullscreenControl,
+    IControl,
     LngLatBoundsLike,
     Map as MapLibreMap,
     MapSourceDataEvent,
@@ -14,7 +16,9 @@ import { isSameMapBounds, MapBounds } from "src/app/shared/components/map/map-bo
 import { MapDrainageAreaTraceComponent } from "src/app/shared/components/map/map-drainage-area-trace/map-drainage-area-trace.component";
 import { mapGlyphsUrl } from "src/app/shared/components/map/map-glyphs";
 import { MapLocationSearchComponent } from "src/app/shared/components/map/map-location-search/map-location-search.component";
+import { MAP_STREET_LABELS, MAP_STREET_LABELS_PROVIDER } from "src/app/shared/components/map/map-street-labels";
 import { drawStyleImage, STYLE_IMAGE_PIXEL_RATIO } from "src/app/shared/components/map/map-style-images";
+import { basemapThumbnailUrl, MapView } from "src/app/shared/components/map/map-basemap-thumbnail";
 
 /**
  * Orange County, CA: the same box as LeafletHelperService.defaultBoundingBox, with west and east the right
@@ -98,6 +102,22 @@ function isWebGLAvailable(): boolean {
     }
 }
 
+/**
+ * Hands MapLibre an element this component rendered, as a control in one of the map's corners, so it stacks
+ * with the map's own controls there. The element stays Angular's: it is only moved, and goes with the map.
+ */
+class ElementControl implements IControl {
+    constructor(private readonly element: HTMLElement) {}
+
+    public onAdd(): HTMLElement {
+        return this.element;
+    }
+
+    public onRemove(): void {
+        this.element.remove();
+    }
+}
+
 let workerUrlIsSet = false;
 
 /**
@@ -115,6 +135,10 @@ function setWorkerUrlOnce(): void {
  * A MapLibre GL map on the Esri basemaps, with a basemap picker and the standard controls. It emits the map
  * once the style has loaded; the page then adds layers with `map-layer` components or directly.
  *
+ * Where things go: zoom and fullscreen at the top left, with anything a page marks `mapTopLeft` under them;
+ * a page's own controls (`mapTopRight`, the layer panel) at the top right; the basemap picker at the bottom
+ * left; "View Drainage Areas" at the bottom right.
+ *
  * MapLibre maps and Leaflet maps are separate: nothing in this folder touches a Leaflet map.
  *
  * The app runs without zone.js change detection, so state lives in signals that MapLibre callbacks set directly.
@@ -125,10 +149,15 @@ function setWorkerUrlOnce(): void {
     imports: [MapLocationSearchComponent, MapDrainageAreaTraceComponent],
     templateUrl: "./neptune-maplibre-map.component.html",
     styleUrl: "./neptune-maplibre-map.component.scss",
+    // A layer panel inside the map lists the Street Labels switch.
+    providers: [MAP_STREET_LABELS_PROVIDER],
 })
 export class NeptuneMaplibreMapComponent implements AfterViewInit, OnDestroy {
     private readonly frame = viewChild<ElementRef<HTMLDivElement>>("frame");
     private readonly container = viewChild<ElementRef<HTMLDivElement>>("container");
+    private readonly topLeftControl = viewChild<ElementRef<HTMLDivElement>>("topLeftControl");
+    private readonly bottomLeftControl = viewChild<ElementRef<HTMLDivElement>>("bottomLeftControl");
+    private readonly bottomRightControl = viewChild<ElementRef<HTMLDivElement>>("bottomRightControl");
 
     /** Any CSS height. */
     public readonly height = input("600px");
@@ -144,7 +173,10 @@ export class NeptuneMaplibreMapComponent implements AfterViewInit, OnDestroy {
      */
     public readonly boundsPadding = input<number | PaddingOptions>(20);
     public readonly initialBasemap = input<BasemapKey>("terrain");
-    /** The Aerial / Street / Terrain picker in the map's top right corner. A small map has no room for it. */
+    /**
+     * The Aerial / Street / Terrain / Hillshade picker in the map's bottom left corner, and with it the Street
+     * Labels switch. A small map has no room for it.
+     */
     public readonly showBasemapPicker = input(true);
     /** The "Search locations" box above the map. */
     public readonly showLocationSearch = input(true);
@@ -154,10 +186,31 @@ export class NeptuneMaplibreMapComponent implements AfterViewInit, OnDestroy {
     /** The map, once its style has loaded and layers can be added. */
     public readonly mapReady = output<MapLibreMap>();
 
-    public readonly basemaps = BASEMAPS;
     public readonly activeBasemap = signal<BasemapKey>("terrain");
-    /** Whether road names are laid over the basemap. The switch for it sits beside the basemap picker. */
-    public readonly streetLabelsOn = signal(false);
+    /**
+     * Where the map is looking, for the basemap thumbnails: each is the tile of its basemap under the map's
+     * centre. Set once the map has moved; until then, the middle of the box the map opens on.
+     */
+    private readonly view = signal<MapView | null>(null);
+    /** The basemaps, each with a picture of it where the map is looking, as the picker shows them. */
+    public readonly basemaps = computed(() => {
+        const [west, south, east, north] = this.bounds();
+        const view = this.view() ?? { lng: (west + east) / 2, lat: (south + north) / 2, zoom: 10 };
+        return BASEMAPS.map((basemap) => ({
+            key: basemap.key,
+            label: basemap.label,
+            thumbnail: `url("${basemapThumbnailUrl(basemap.tiles, view, basemap.maxNativeZoom ?? BASEMAP_MAX_NATIVE_ZOOM)}")`,
+        }));
+    });
+    public readonly activeBasemapView = computed(() => this.basemaps().find((basemap) => basemap.key === this.activeBasemap())!);
+    /** Whether the picker shows all four basemaps, or only the one on the map. */
+    public readonly isChoosingBasemap = signal(false);
+    /**
+     * Whether road names are laid over the basemap. The switch is the last row of the layer panel, or beside
+     * the basemap picker on a map without one. Either way the labels draw just above the basemap, under every
+     * layer a page adds.
+     */
+    public readonly streetLabels = inject(MAP_STREET_LABELS);
     /**
      * True while a layer drawn from tiles (a served layer, the stormwater network) has been fetching them
      * for longer than a moment. The basemap is left out: it loads on every move of the map, in plain sight.
@@ -200,6 +253,16 @@ export class NeptuneMaplibreMapComponent implements AfterViewInit, OnDestroy {
             this.shownBounds = bounds;
             untracked(() => this.moveItself(map, () => map.fitBounds(bounds as LngLatBoundsLike, { ...this.boundsFit(), animate: false })));
             this.isOnOpeningView = true;
+        });
+        // A map without the basemap picker offers no street labels, in its layer panel or anywhere else.
+        effect(() => this.streetLabels.isOffered.set(this.showBasemapPicker()));
+        // The switch may be in a layer panel, which changes the shared state without telling the map. Before the
+        // style has loaded, the load handler applies the choice, as with the basemap.
+        effect(() => {
+            this.streetLabels.isOn();
+            if (this.map()) {
+                untracked(() => this.applyStreetLabels());
+            }
         });
     }
 
@@ -246,7 +309,7 @@ export class NeptuneMaplibreMapComponent implements AfterViewInit, OnDestroy {
         try {
             map = new MapLibreMap({
                 container,
-                style: buildBasemapStyle(this.activeBasemap(), this.streetLabelsOn()),
+                style: buildBasemapStyle(this.activeBasemap(), this.streetLabels.isOn()),
                 bounds: this.shownBounds as LngLatBoundsLike,
                 fitBoundsOptions: this.boundsFit(),
                 maxZoom: MAX_ZOOM,
@@ -268,9 +331,14 @@ export class NeptuneMaplibreMapComponent implements AfterViewInit, OnDestroy {
         map.touchZoomRotate.disableRotation();
 
         map.addControl(new NavigationControl({ showCompass: false }), "top-left");
-        // Fullscreen takes the whole frame, so the basemap picker and anything projected over the map come along.
+        // Fullscreen takes the whole frame, so the page's controls projected over the map come along.
         map.addControl(new FullscreenControl({ container: this.frame()?.nativeElement }), "top-left");
+        this.addElementControl(map, this.topLeftControl(), "top-left");
+        // MapLibre stacks a bottom corner's controls upward in the order added: the basemap picker in the
+        // corner with the scale above it, and "View Drainage Areas" above the attribution.
+        this.addElementControl(map, this.bottomLeftControl(), "bottom-left");
         map.addControl(new ScaleControl({ unit: "imperial" }), "bottom-left");
+        this.addElementControl(map, this.bottomRightControl(), "bottom-right");
 
         // A style can fill a shape with a hatch or put arrowheads along a line. The layer components give the
         // map those pictures before adding a layer that uses one (map-style-images.ts); this is the safety
@@ -284,6 +352,7 @@ export class NeptuneMaplibreMapComponent implements AfterViewInit, OnDestroy {
 
         map.on("load", () => {
             this.map.set(map);
+            this.updateView(map);
             this.applyBasemap();
             this.applyStreetLabels();
             this.mapReady.emit(map);
@@ -293,7 +362,11 @@ export class NeptuneMaplibreMapComponent implements AfterViewInit, OnDestroy {
             if (!this.isMovingItself) {
                 this.isOnOpeningView = false;
             }
+            // Using the map puts the basemap choices away, as a click anywhere else on the page does.
+            this.isChoosingBasemap.set(false);
         });
+        map.on("moveend", () => this.updateView(map));
+        map.on("click", () => this.isChoosingBasemap.set(false));
 
         map.on("sourcedataloading", (event) => this.onSourceLoading(map, event));
         map.on("sourcedata", (event) => {
@@ -314,6 +387,33 @@ export class NeptuneMaplibreMapComponent implements AfterViewInit, OnDestroy {
             }
         });
         this.resizeObserver.observe(container);
+    }
+
+    private addElementControl(map: MapLibreMap, element: ElementRef<HTMLElement> | undefined, position: ControlPosition): void {
+        if (element) {
+            map.addControl(new ElementControl(element.nativeElement), position);
+        }
+    }
+
+    private updateView(map: MapLibreMap): void {
+        const center = map.getCenter();
+        this.view.set({ lng: center.lng, lat: center.lat, zoom: map.getZoom() });
+    }
+
+    public toggleBasemapChoices(): void {
+        this.isChoosingBasemap.update((open) => !open);
+    }
+
+    /** Focus leaving the picker (a click elsewhere on the page, a tab past the last choice) puts the choices away. */
+    public onBasemapPickerFocusOut(event: FocusEvent, picker: HTMLElement): void {
+        if (!picker.contains(event.relatedTarget as Node | null)) {
+            this.isChoosingBasemap.set(false);
+        }
+    }
+
+    public chooseBasemap(key: BasemapKey): void {
+        this.setBasemap(key);
+        this.isChoosingBasemap.set(false);
     }
 
     public setBasemap(key: BasemapKey): void {
@@ -368,16 +468,8 @@ export class NeptuneMaplibreMapComponent implements AfterViewInit, OnDestroy {
         }
     }
 
-    public toggleStreetLabels(): void {
-        this.streetLabelsOn.update((on) => !on);
-        // As with the basemap: before the style has loaded, the load handler applies the choice.
-        if (this.map()) {
-            this.applyStreetLabels();
-        }
-    }
-
     private applyStreetLabels(): void {
-        this.mapInstance?.setLayoutProperty(STREET_LABELS_ID, "visibility", this.streetLabelsOn() ? "visible" : "none");
+        this.mapInstance?.setLayoutProperty(STREET_LABELS_ID, "visibility", this.streetLabels.isOn() ? "visible" : "none");
     }
 
     public ngOnDestroy(): void {

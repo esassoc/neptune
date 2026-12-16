@@ -69,7 +69,7 @@
           <div class="card-body map">
             @let layersOn = mapLayersOn();
             <neptune-maplibre-map #areaMap height="400px" [bounds]="mapBounds(onlandVisualTrashAssessmentArea.BoundingBox)">
-              <map-layer-panel mapTopRight [map]="areaMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+              <map-layer-panel mapTopRight [startOpen]="false" [map]="areaMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
             </neptune-maplibre-map>
             <!-- Draws the area and its transect on the map above; it renders nothing here. -->
             <map-ovta-area-layer

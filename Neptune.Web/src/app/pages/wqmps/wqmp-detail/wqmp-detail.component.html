@@ -207,7 +207,7 @@
                     @if (mapView(); as view) {
                         @let layersOn = mapLayersOn();
                         <neptune-maplibre-map #wqmpMap height="500px" [bounds]="view.bounds ?? countyBounds" [boundsPadding]="mapBoundsPadding">
-                            <map-layer-panel mapTopRight [map]="wqmpMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+                            <map-layer-panel mapTopRight [startOpen]="false" [map]="wqmpMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
                         </neptune-maplibre-map>
 
                         <!-- The layers draw on the map above; none renders anything here. A higher sortOrder is drawn on top. -->
@@ -234,6 +234,7 @@
                         <map-point-cluster-layer
                             [map]="wqmpMap.map()"
                             [data]="view.treatmentBMPs"
+                            [cluster]="false"
                             pinColor="orange"
                             pluralNoun="BMPs"
                             [pinLabel]="treatmentBMPPinLabel"

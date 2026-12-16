@@ -1,3 +1,4 @@
+import { MapLayerLegendRow } from "src/app/shared/components/map/map-layer-styles";
 import { MapPinColor } from "src/app/shared/components/map/map-marker/map-marker.component";
 import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
 
@@ -80,6 +81,14 @@ export function pickTrashGeneratingUnit(features: readonly GeoJSON.Feature[] | n
         return numberOf(b["IsPriorityLandUse"], 0) - numberOf(a["IsPriorityLandUse"], 0);
     })[0];
 }
+
+/** The legend for the BMP pins on the trash map, one row per pin colour that `treatmentBMPPinColor` gives. */
+export const TREATMENT_BMP_TRASH_CAPTURE_LEGEND: MapLayerLegendRow[] = [
+    { label: "Full Trash Capture", pin: "red" },
+    { label: "Partial Trash Capture", pin: "blue" },
+    { label: "No Trash Capture", pin: "black" },
+    { label: "None Provided", pin: "gray" },
+];
 
 /** The colour of a BMP pin on the trash map, from its trash capture status (the ids of TrashCaptureStatusType). */
 export function treatmentBMPPinColor(properties: Record<string, unknown>): MapPinColor {

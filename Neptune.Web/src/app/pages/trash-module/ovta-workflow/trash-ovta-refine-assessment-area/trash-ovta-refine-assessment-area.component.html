@@ -13,7 +13,7 @@
     @if (onlandVisualTrashAssessmentArea$ | async) { @if (observationPins(); as pins) {
     @let layersOn = mapLayersOn();
     <neptune-maplibre-map #areaMap height="600px" [bounds]="mapBounds()" [boundsPadding]="50">
-        <map-layer-panel mapTopRight [map]="areaMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+        <map-layer-panel mapTopRight [startOpen]="false" [map]="areaMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
         <!-- The Assessment Area, with the buttons to reshape, delete and draw it. -->
         <map-polygon-editor
             [map]="areaMap.map()"
