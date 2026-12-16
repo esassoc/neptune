@@ -56,13 +56,18 @@ public static class MapLayerVersionBumps
     // Bumps made inside a transaction that hasn't ended yet, by the context that made them.
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DbContext, List<string>> AnnouncedAtCommit = new();
 
-    // Does nothing on a database that doesn't have the table yet, so a save never fails because of the map.
+    // Does nothing on a database that doesn't have the table yet, so a save never fails because of the map. The
+    // same statement as MapLayerVersions.BumpAsync in the map-layer library: never below the seconds since 1970, so
+    // a database restored from an older backup doesn't reuse versions it already served.
     private const string BumpSql = """
         if object_id('dbo.MapLayerVersion') is not null
+        begin
+            declare @floor bigint = datediff_big(second, '1970-01-01', getutcdate());
             merge dbo.MapLayerVersion with (holdlock) as target
             using (select {0} as MapLayerKey) as source on target.MapLayerKey = source.MapLayerKey
-            when matched then update set [Version] = target.[Version] + 1, UpdatedAt = getutcdate()
-            when not matched then insert (MapLayerKey, [Version], UpdatedAt) values ({0}, 1, getutcdate());
+            when matched then update set [Version] = iif(target.[Version] + 1 > @floor, target.[Version] + 1, @floor), UpdatedAt = getutcdate()
+            when not matched then insert (MapLayerKey, [Version], UpdatedAt) values ({0}, @floor, getutcdate());
+        end
         """;
 
     public static async Task BumpAsync(NeptuneDbContext dbContext, string mapLayerKey, CancellationToken cancellationToken = default)
@@ -150,9 +155,13 @@ public sealed class MapLayerChangeInterceptor : SaveChangesInterceptor, IDbTrans
     private static readonly string[] WaterQualityManagementPlanColumnsInLayer =
         [nameof(WaterQualityManagementPlan.StormwaterJurisdictionID), nameof(WaterQualityManagementPlan.TrashCaptureStatusTypeID)];
 
-    // Columns of LandUseBlock that the LandUseBlocks layer draws from or filters on.
+    // Columns of LandUseBlock that the LandUseBlocks layer draws from or filters on. Its tiles are a built
+    // file, so a column missing here leaves the file showing the old value until some other change.
     private static readonly string[] LandUseBlockColumnsInLayer =
-        [nameof(LandUseBlock.PriorityLandUseTypeID), nameof(LandUseBlock.StormwaterJurisdictionID), nameof(LandUseBlock.LandUseBlockGeometry4326)];
+    [
+        nameof(LandUseBlock.PriorityLandUseTypeID), nameof(LandUseBlock.StormwaterJurisdictionID), nameof(LandUseBlock.PermitTypeID),
+        nameof(LandUseBlock.LandUseBlockGeometry4326),
+    ];
 
     // Columns of OnlandVisualTrashAssessmentArea that its layer draws from or filters on: where it is, and
     // the baseline and progress scores the map can colour it by.

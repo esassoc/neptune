@@ -104,11 +104,15 @@ public sealed class MapLayerVersions(IOptions<MapLayerOptions> options, TimeProv
     public static async Task<long> BumpAsync(DbConnection connection, MapLayerKey key, DbTransaction? transaction = null,
         CancellationToken cancellationToken = default)
     {
+        // Never below the seconds since 1970: a database restored from an older backup would otherwise count
+        // back up through versions it had already served, and tile and file URLs carry the version, so browsers
+        // would keep what they cached for those URLs (a PMTiles file for a year).
         const string sql = """
+            declare @floor bigint = datediff_big(second, '1970-01-01', getutcdate());
             merge dbo.MapLayerVersion with (holdlock) as target
             using (select @key as MapLayerKey) as source on target.MapLayerKey = source.MapLayerKey
-            when matched then update set [Version] = target.[Version] + 1, UpdatedAt = getutcdate()
-            when not matched then insert (MapLayerKey, [Version], UpdatedAt) values (@key, 1, getutcdate())
+            when matched then update set [Version] = iif(target.[Version] + 1 > @floor, target.[Version] + 1, @floor), UpdatedAt = getutcdate()
+            when not matched then insert (MapLayerKey, [Version], UpdatedAt) values (@key, @floor, getutcdate())
             output inserted.[Version];
             """;
         return await ExecuteScalarAsync(connection, transaction, sql, cancellationToken, ("@key", key.ToString()));

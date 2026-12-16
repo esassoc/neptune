@@ -692,7 +692,7 @@ public class MapLayerEndpointTests
     // ---- versions ----
 
     [TestMethod]
-    public async Task Version_BumpGoesUpByOneAndABuiltFileIsCurrentOnlyAtItsOwnVersion()
+    public async Task Version_BumpGoesUpAndABuiltFileIsCurrentOnlyAtItsOwnVersion()
     {
         await using var connection = new SqlConnection(TestDatabase.ConnectionString);
         await connection.OpenAsync();
@@ -704,8 +704,8 @@ public class MapLayerEndpointTests
             var first = await MapLayerVersions.BumpAsync(connection, MapLayerKey.Parcels, transaction);
             var second = await MapLayerVersions.BumpAsync(connection, MapLayerKey.Parcels, transaction);
 
-            Assert.AreEqual(before + 1, first);
-            Assert.AreEqual(before + 2, second);
+            Assert.IsTrue(first > before);
+            Assert.IsTrue(second > first);
             Assert.AreEqual(second, await MapLayerVersions.ReadCurrentAsync(connection, MapLayerKey.Parcels, transaction));
 
             await MapLayerVersions.RecordPmtilesBuiltAsync(connection, MapLayerKey.Parcels, second, transaction);
@@ -714,6 +714,42 @@ public class MapLayerEndpointTests
             // The data changes again: the file is now for an older version, so the layer falls back to tiles.
             await MapLayerVersions.BumpAsync(connection, MapLayerKey.Parcels, transaction);
             Assert.IsFalse((await ReadRowAsync(connection, transaction)).HasCurrentPmtiles);
+        }
+        finally
+        {
+            await transaction.RollbackAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task Version_AfterARestoreFromAnOlderBackup_DoesNotReuseAVersionAlreadyServed()
+    {
+        // Tile and file URLs carry the version, and browsers keep a PMTiles file for a year. A database restored
+        // from an older backup has an older, lower version; counting up from it would reach versions that were
+        // already served, with other data behind them. So a new version is never below the seconds since 1970,
+        // which is past every version handed out in an earlier second.
+        await using var connection = new SqlConnection(TestDatabase.ConnectionString);
+        await connection.OpenAsync();
+        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
+        try
+        {
+            long now;
+            await using (var clock = connection.CreateCommand())
+            {
+                clock.Transaction = transaction;
+                clock.CommandText = "select datediff_big(second, '1970-01-01', getutcdate())";
+                now = (long)(await clock.ExecuteScalarAsync())!;
+            }
+
+            await using (var restore = connection.CreateCommand())
+            {
+                restore.Transaction = transaction;
+                restore.CommandText = "update dbo.MapLayerVersion set [Version] = 9, PmtilesVersion = 9 where MapLayerKey = 'Parcels'";
+                await restore.ExecuteNonQueryAsync();
+            }
+
+            var afterRestore = await MapLayerVersions.BumpAsync(connection, MapLayerKey.Parcels, transaction);
+            Assert.IsTrue(afterRestore >= now, $"Version {afterRestore} after the restore counted on from the restored 9.");
         }
         finally
         {

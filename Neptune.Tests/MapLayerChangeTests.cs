@@ -188,6 +188,30 @@ public class MapLayerChangeTests
     }
 
     [TestMethod]
+    public async Task ChangingAnyColumnInALandUseBlockTileIsAChangeToTheLayer()
+    {
+        // The layer is served from a built file, which is rebuilt only when its version is raised. A tile
+        // column whose change doesn't raise it (the permit type, which the trash map colours blocks by, once
+        // didn't) leaves the file showing the old value.
+        var tileColumns = NeptuneMapLayers.CreateRegistry().Get(MapLayerKey.LandUseBlocks).TileAttributes.Where(x => x != "LandUseBlockID").ToList();
+        Assert.IsTrue(tileColumns.Contains(nameof(LandUseBlock.PermitTypeID)));
+
+        foreach (var column in tileColumns)
+        {
+            await using var dbContext = Context(withInterceptor: false);
+            var block = await dbContext.LandUseBlocks.FirstOrDefaultAsync();
+            if (block == null)
+            {
+                Assert.Inconclusive("This database has no land use blocks.");
+            }
+
+            dbContext.Entry(block!).Property(column).IsModified = true;
+            CollectionAssert.Contains(MapLayerChangeInterceptor.LayersChangedBy(dbContext).ToList(), MapLayerVersionBumps.LandUseBlocks,
+                $"A change to {column} must rebuild the land use block tiles.");
+        }
+    }
+
+    [TestMethod]
     public async Task ChangingAnOvtaAreaOrAnAssessmentCountsOnlyWhenItTouchesWhatTheAreaLayerReads()
     {
         await using var dbContext = Context(withInterceptor: false);
@@ -293,18 +317,19 @@ public class MapLayerChangeTests
                 delineation!.DateLastModified = DateTime.UtcNow;
                 await dbContext.SaveChangesAsync();
 
-                Assert.AreEqual(before + 1, await VersionAsync(dbContext));
+                var afterSave = await VersionAsync(dbContext);
+                Assert.IsTrue(afterSave > before);
                 Assert.AreEqual(0, announced, "Nobody else can see the new version before the commit, so the host isn't told yet.");
 
                 // A save that changes nothing the layer reads leaves the version alone.
                 var treatmentBMP = await dbContext.TreatmentBMPs.FirstAsync();
                 treatmentBMP.TreatmentBMPName += " ";
                 await dbContext.SaveChangesAsync();
-                Assert.AreEqual(before + 1, await VersionAsync(dbContext));
+                Assert.AreEqual(afterSave, await VersionAsync(dbContext));
 
                 // A write that goes round the change tracker has to say so itself.
                 await MapLayerVersionBumps.BumpAsync(dbContext, MapLayerVersionBumps.Delineations);
-                Assert.AreEqual(before + 2, await VersionAsync(dbContext));
+                Assert.IsTrue(await VersionAsync(dbContext) > afterSave);
             }
             finally
             {
@@ -380,10 +405,11 @@ public class MapLayerChangeTests
             var before = await VersionAsync(dbContext);
             await TreatmentBMPs.UpdateTypeAsync(dbContext, treatmentBMP!.TreatmentBMPID,
                 new Neptune.Models.DataTransferObjects.TreatmentBMPTypeUpdateDto { TreatmentBMPTypeID = treatmentBMP.TreatmentBMPTypeID }, null);
-            Assert.AreEqual(before + 1, await VersionAsync(dbContext), "The tiles carry whether the BMP's type is modeled.");
+            var afterTypeChange = await VersionAsync(dbContext);
+            Assert.IsTrue(afterTypeChange > before, "The tiles carry whether the BMP's type is modeled.");
 
             await treatmentBMP.DeleteFull(dbContext);
-            Assert.IsTrue(await VersionAsync(dbContext) >= before + 2, "The BMP's delineation went with it.");
+            Assert.IsTrue(await VersionAsync(dbContext) > afterTypeChange, "The BMP's delineation went with it.");
         }
         finally
         {

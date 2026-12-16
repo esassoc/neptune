@@ -28,7 +28,8 @@ app-root {
         border-radius: 8px;
         background: $white;
         @include tablet {
-            margin: 2rem auto;
+            // NPT-1165: 1rem above, so a page's title sits closer under the nav bar.
+            margin: 1rem auto 2rem;
         }
 
         @include desktop-small {
