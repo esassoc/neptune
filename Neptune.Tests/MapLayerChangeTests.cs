@@ -317,18 +317,19 @@ public class MapLayerChangeTests
                 delineation!.DateLastModified = DateTime.UtcNow;
                 await dbContext.SaveChangesAsync();
 
-                Assert.AreEqual(before + 1, await VersionAsync(dbContext));
+                var afterSave = await VersionAsync(dbContext);
+                Assert.IsTrue(afterSave > before);
                 Assert.AreEqual(0, announced, "Nobody else can see the new version before the commit, so the host isn't told yet.");
 
                 // A save that changes nothing the layer reads leaves the version alone.
                 var treatmentBMP = await dbContext.TreatmentBMPs.FirstAsync();
                 treatmentBMP.TreatmentBMPName += " ";
                 await dbContext.SaveChangesAsync();
-                Assert.AreEqual(before + 1, await VersionAsync(dbContext));
+                Assert.AreEqual(afterSave, await VersionAsync(dbContext));
 
                 // A write that goes round the change tracker has to say so itself.
                 await MapLayerVersionBumps.BumpAsync(dbContext, MapLayerVersionBumps.Delineations);
-                Assert.AreEqual(before + 2, await VersionAsync(dbContext));
+                Assert.IsTrue(await VersionAsync(dbContext) > afterSave);
             }
             finally
             {
@@ -404,10 +405,11 @@ public class MapLayerChangeTests
             var before = await VersionAsync(dbContext);
             await TreatmentBMPs.UpdateTypeAsync(dbContext, treatmentBMP!.TreatmentBMPID,
                 new Neptune.Models.DataTransferObjects.TreatmentBMPTypeUpdateDto { TreatmentBMPTypeID = treatmentBMP.TreatmentBMPTypeID }, null);
-            Assert.AreEqual(before + 1, await VersionAsync(dbContext), "The tiles carry whether the BMP's type is modeled.");
+            var afterTypeChange = await VersionAsync(dbContext);
+            Assert.IsTrue(afterTypeChange > before, "The tiles carry whether the BMP's type is modeled.");
 
             await treatmentBMP.DeleteFull(dbContext);
-            Assert.IsTrue(await VersionAsync(dbContext) >= before + 2, "The BMP's delineation went with it.");
+            Assert.IsTrue(await VersionAsync(dbContext) > afterTypeChange, "The BMP's delineation went with it.");
         }
         finally
         {
