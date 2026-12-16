@@ -188,6 +188,30 @@ public class MapLayerChangeTests
     }
 
     [TestMethod]
+    public async Task ChangingAnyColumnInALandUseBlockTileIsAChangeToTheLayer()
+    {
+        // The layer is served from a built file, which is rebuilt only when its version is raised. A tile
+        // column whose change doesn't raise it (the permit type, which the trash map colours blocks by, once
+        // didn't) leaves the file showing the old value.
+        var tileColumns = NeptuneMapLayers.CreateRegistry().Get(MapLayerKey.LandUseBlocks).TileAttributes.Where(x => x != "LandUseBlockID").ToList();
+        Assert.IsTrue(tileColumns.Contains(nameof(LandUseBlock.PermitTypeID)));
+
+        foreach (var column in tileColumns)
+        {
+            await using var dbContext = Context(withInterceptor: false);
+            var block = await dbContext.LandUseBlocks.FirstOrDefaultAsync();
+            if (block == null)
+            {
+                Assert.Inconclusive("This database has no land use blocks.");
+            }
+
+            dbContext.Entry(block!).Property(column).IsModified = true;
+            CollectionAssert.Contains(MapLayerChangeInterceptor.LayersChangedBy(dbContext).ToList(), MapLayerVersionBumps.LandUseBlocks,
+                $"A change to {column} must rebuild the land use block tiles.");
+        }
+    }
+
+    [TestMethod]
     public async Task ChangingAnOvtaAreaOrAnAssessmentCountsOnlyWhenItTouchesWhatTheAreaLayerReads()
     {
         await using var dbContext = Context(withInterceptor: false);

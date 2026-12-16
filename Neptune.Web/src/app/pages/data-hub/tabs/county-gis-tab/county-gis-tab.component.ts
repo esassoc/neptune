@@ -120,13 +120,14 @@ export class CountyGisTabComponent {
     }
 
     // NPT-1165: the layers that rarely change are drawn from tile files built from the database. A refresh
-    // above queues its own layer's build; this queues them all, for a new environment or a restored database.
+    // above queues its own layer's build; this queues them all, for a new environment, a restored database, or data
+    // changed outside the app. Each layer moves to a new version first, so browsers fetch the new file.
     public buildMapTiles(): void {
         this.confirmService
             .confirm({
                 title: "Build Map Tiles",
                 message:
-                    "Build the tile file of every map layer that is drawn from one?<br /><br />The builds run one at a time and other background jobs wait behind them. The maps keep working while they run.",
+                    "Build the tile file of every map layer that is drawn from one?<br /><br />The builds run one at a time and other background jobs wait behind them. The maps keep working while they run, drawing each layer from the database until its file is built.",
                 buttonTextYes: "Build",
                 buttonTextNo: "Cancel",
                 buttonClassYes: "btn-primary",

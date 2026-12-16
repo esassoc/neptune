@@ -150,9 +150,13 @@ public sealed class MapLayerChangeInterceptor : SaveChangesInterceptor, IDbTrans
     private static readonly string[] WaterQualityManagementPlanColumnsInLayer =
         [nameof(WaterQualityManagementPlan.StormwaterJurisdictionID), nameof(WaterQualityManagementPlan.TrashCaptureStatusTypeID)];
 
-    // Columns of LandUseBlock that the LandUseBlocks layer draws from or filters on.
+    // Columns of LandUseBlock that the LandUseBlocks layer draws from or filters on. Its tiles are a built
+    // file, so a column missing here leaves the file showing the old value until some other change.
     private static readonly string[] LandUseBlockColumnsInLayer =
-        [nameof(LandUseBlock.PriorityLandUseTypeID), nameof(LandUseBlock.StormwaterJurisdictionID), nameof(LandUseBlock.LandUseBlockGeometry4326)];
+    [
+        nameof(LandUseBlock.PriorityLandUseTypeID), nameof(LandUseBlock.StormwaterJurisdictionID), nameof(LandUseBlock.PermitTypeID),
+        nameof(LandUseBlock.LandUseBlockGeometry4326),
+    ];
 
     // Columns of OnlandVisualTrashAssessmentArea that its layer draws from or filters on: where it is, and
     // the baseline and progress scores the map can colour it by.
