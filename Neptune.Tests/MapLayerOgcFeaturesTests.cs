@@ -337,6 +337,17 @@ public class MapLayerOgcFeaturesTests
                 Assert.IsTrue(first.EnvelopeInternal.Contains(point), $"The shape in feet should hold the point it was found by: {first.EnvelopeInternal} and {point}.");
             }
 
+            // A box with no width, a line in feet, is read as a sliver and not refused by the database.
+            var line = string.Join(",", new[] { point.X, point.Y - 10, point.X, point.Y + 10 }.Select(x => x.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            var lineResponse = await client.GetAsync($"ogc/collections/Delineations/items?bbox={line}&bbox-crs=%5BEPSG:2230%5D&limit=1000");
+            var lineBody = await lineResponse.Content.ReadAsStringAsync();
+            Assert.AreEqual(HttpStatusCode.OK, lineResponse.StatusCode, lineBody);
+            using (var page = JsonDocument.Parse(lineBody))
+            {
+                Assert.IsTrue(page.RootElement.GetProperty("features").EnumerateArray().Any(f => f.GetProperty("id").GetInt32() == known.DelineationID),
+                    "A line through the delineation finds it.");
+            }
+
             // The next page asks for the same system.
             using (var page = await GetJsonAsync(client, "ogc/collections/Delineations/items?limit=1&crs=%5BEPSG:2230%5D"))
             {
@@ -383,6 +394,12 @@ public class MapLayerOgcFeaturesTests
         var registry = NeptuneMapLayers.CreateRegistry();
         var clash = new OgcCollection("Delineations", "Delineations", "dbo.vMapLayerDelineation", "DelineationID", "DelineationGeometry", ["DelineationType"]);
         Assert.ThrowsExactly<InvalidOperationException>(() => new OgcCollections(registry, [clash]));
+        Assert.ThrowsExactly<InvalidOperationException>(() => new OgcCollections(registry, [clash with { VersionKey = MapLayerKey.Delineations }]));
+
+        // Nor the key of a layer that is not published, whatever its extent follows.
+        var unpublished = new OgcCollection("ParcelsWithWaterQualityManagementPlans", "Parcels", "dbo.vMapLayerParcel", "ParcelID", "ParcelGeometry", ["ParcelNumber"],
+            VersionKey: MapLayerKey.Delineations);
+        Assert.ThrowsExactly<InvalidOperationException>(() => new OgcCollections(registry, [unpublished]));
         Assert.ThrowsExactly<InvalidOperationException>(() => new OgcCollections(registry, [NeptuneOgcCollections.All[0], NeptuneOgcCollections.All[0]]));
         Assert.ThrowsExactly<InvalidOperationException>(() => new OgcCollections(registry, [NeptuneOgcCollections.All[0] with { View = "dbo.v; drop table x" }]));
     }
@@ -665,6 +682,8 @@ public class MapLayerOgcFeaturesTests
         var response = await _client.SendAsync(request);
         Assert.AreEqual("*", response.Headers.GetValues("Access-Control-Allow-Origin").Single());
         Assert.IsFalse(response.Headers.Contains("Access-Control-Allow-Credentials"));
+        CollectionAssert.Contains(response.Headers.GetValues("Access-Control-Expose-Headers").SelectMany(x => x.Split(',')).Select(x => x.Trim()).ToList(),
+            "Content-Crs", "A browser may read which system the coordinates are in.");
 
         Assert.AreEqual(HttpStatusCode.MethodNotAllowed, (await _client.PostAsync("ogc/collections/Delineations/items", new StringContent("{}"))).StatusCode);
         Assert.AreEqual(HttpStatusCode.MethodNotAllowed, (await _client.DeleteAsync("ogc/collections/Delineations/items/1")).StatusCode);

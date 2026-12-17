@@ -149,8 +149,10 @@ public static class OgcQuery
             return false;
         }
 
-        // A box with no width or no height is given a sliver, as a box in degrees is.
-        if (envelope.Width < Sliver || envelope.Height < Sliver)
+        // A box with no width or no height is given a sliver, as a box in degrees is. It is judged in its own
+        // units too: a line in feet comes back slanted, with an envelope of some width and height, but the
+        // ring traced along it is no polygon the database will take.
+        if (maxX - minX <= 0 || maxY - minY <= 0 || envelope.Width < Sliver || envelope.Height < Sliver)
         {
             area = Box(envelope.MinX, envelope.MinY, envelope.MaxX, envelope.MaxY);
             error = null;

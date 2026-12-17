@@ -23,7 +23,17 @@ public sealed class OgcCollections
 
     public OgcCollections(MapLayerRegistry registry, IEnumerable<OgcCollection> additional)
     {
-        var collections = registry.Layers.Where(IsPublished).Select(OgcCollection.FromMapLayer).Concat(additional).ToList();
+        var additionalList = additional.ToList();
+
+        // An additional collection may not take a map layer's key as its id, published or not: a layer is
+        // published through its PublicAttributes, where its access and tenant rules are checked.
+        var clash = additionalList.FirstOrDefault(x => registry.TryGet(x.Id, out _));
+        if (clash != null)
+        {
+            throw new InvalidOperationException($"The OGC collection \"{clash.Id}\" has a map layer's key as its id: publish the layer through its PublicAttributes instead.");
+        }
+
+        var collections = registry.Layers.Where(IsPublished).Select(OgcCollection.FromMapLayer).Concat(additionalList).ToList();
         _byID = new Dictionary<string, OgcCollection>(StringComparer.OrdinalIgnoreCase);
         foreach (var collection in collections)
         {
@@ -31,11 +41,6 @@ public sealed class OgcCollections
             if (!_byID.TryAdd(collection.Id, collection))
             {
                 throw new InvalidOperationException($"Two OGC collections have the id \"{collection.Id}\".");
-            }
-
-            if (collection.VersionKey == null && registry.TryGet(collection.Id, out _))
-            {
-                throw new InvalidOperationException($"The OGC collection \"{collection.Id}\" has a map layer's key as its id: publish the layer through its PublicAttributes instead.");
             }
         }
 

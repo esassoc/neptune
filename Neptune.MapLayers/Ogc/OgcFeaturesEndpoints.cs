@@ -113,7 +113,7 @@ public static class OgcFeaturesEndpoints
         var prefix = endpoints.ServiceProvider.GetRequiredService<IOptions<OgcFeaturesOptions>>().Value.RoutePrefix.Trim('/');
         var group = endpoints.MapGroup("/" + prefix)
             .AllowAnonymous()
-            .RequireCors(policy => policy.AllowAnyOrigin().AllowAnyHeader().WithMethods("GET", "HEAD", "OPTIONS"))
+            .RequireCors(policy => policy.AllowAnyOrigin().AllowAnyHeader().WithMethods("GET", "HEAD", "OPTIONS").WithExposedHeaders("Content-Crs"))
             .WithTags(Tag);
 
         Map(group, "", Landing)
