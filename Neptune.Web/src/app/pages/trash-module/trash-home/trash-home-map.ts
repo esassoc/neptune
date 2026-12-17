@@ -82,6 +82,17 @@ export function pickTrashGeneratingUnit(features: readonly GeoJSON.Feature[] | n
     })[0];
 }
 
+/**
+ * The features of one jurisdiction, by their StormwaterJurisdictionID. None while no jurisdiction is
+ * selected: what the page shows belongs to the selected one.
+ */
+export function inJurisdiction(features: readonly GeoJSON.Feature[] | null | undefined, stormwaterJurisdictionID: number | null): GeoJSON.Feature[] {
+    if (!features?.length || stormwaterJurisdictionID === null) {
+        return [];
+    }
+    return features.filter((feature) => Number(feature.properties?.["StormwaterJurisdictionID"]) === stormwaterJurisdictionID);
+}
+
 /** The legend for the BMP pins on the trash map, one row per pin colour that `treatmentBMPPinColor` gives. */
 export const TREATMENT_BMP_TRASH_CAPTURE_LEGEND: MapLayerLegendRow[] = [
     { label: "Full Trash Capture", pin: "red" },

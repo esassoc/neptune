@@ -427,7 +427,8 @@
                         </neptune-maplibre-map>
 
                         <!-- The layers draw on the map above; none renders anything here. A higher sortOrder is drawn on top. -->
-                        <!-- What is being viewed: the selected jurisdiction's trash generating units or OVTA areas. -->
+                        <!-- What is being viewed: the selected jurisdiction's trash generating units or OVTA areas. The land use
+                             block layers below keep to the selected jurisdiction as well. -->
                         @if (resultLayer(); as result) {
                             <map-layer
                                 #resultMapLayer
@@ -443,6 +444,7 @@
                             [map]="trashMap.map()"
                             [layerKey]="MapLayerKey.LandUseBlocks"
                             styleVariant="landUseBlock"
+                            [filter]="resultLayerFilter()"
                             [visible]="layersOn.landUseBlocks"
                             [sortOrder]="10"></map-layer>
                         <map-layer
@@ -478,6 +480,7 @@
                             [map]="trashMap.map()"
                             [layerKey]="MapLayerKey.LandUseBlocks"
                             styleVariant="permitType"
+                            [filter]="resultLayerFilter()"
                             [visible]="layersOn.permitTypes"
                             [sortOrder]="70"></map-layer>
                         <!-- The selected jurisdiction, outlined heavily. -->

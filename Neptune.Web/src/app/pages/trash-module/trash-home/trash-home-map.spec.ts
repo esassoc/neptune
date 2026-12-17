@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { pickTrashGeneratingUnit, trashResultLayer, treatmentBMPPinColor, TRASH_RESULT_TYPES } from "src/app/pages/trash-module/trash-home/trash-home-map";
+import { inJurisdiction, pickTrashGeneratingUnit, trashResultLayer, treatmentBMPPinColor, TRASH_RESULT_TYPES } from "src/app/pages/trash-module/trash-home/trash-home-map";
 import { getMapLayerStyle } from "src/app/shared/components/map/map-layer-styles";
 import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
 
@@ -47,6 +47,18 @@ describe("trash home map", () => {
     it("picks nothing when the click landed on no unit", () => {
         expect(pickTrashGeneratingUnit([])).toBeNull();
         expect(pickTrashGeneratingUnit(null)).toBeNull();
+    });
+
+    it("keeps, of the features under a click, those of the selected jurisdiction", () => {
+        const inside = { ...unit(1, 1, "A", 1), properties: { TrashGeneratingUnitID: 1, StormwaterJurisdictionID: 5 } };
+        const outside = { ...unit(2, 1, "A", 1), properties: { TrashGeneratingUnitID: 2, StormwaterJurisdictionID: 6 } };
+        const asText = { ...unit(3, 1, "A", 1), properties: { TrashGeneratingUnitID: 3, StormwaterJurisdictionID: "5" } };
+
+        expect(inJurisdiction([inside, outside, asText], 5)).toEqual([inside, asText]);
+        expect(inJurisdiction([outside], 5)).toEqual([]);
+        expect(inJurisdiction([unit(4, 1, "A", 1)], 5)).toEqual([]);
+        expect(inJurisdiction([inside], null)).toEqual([]);
+        expect(inJurisdiction(null, 5)).toEqual([]);
     });
 
     it("colours a BMP pin by its trash capture status", () => {
