@@ -13,7 +13,9 @@ Select
 		when d.IsVerified = 1 then 'Verified'
 		else 'Provisional'
 	end as DelineationStatus,
-    tbt.IsAnalyzedInModelingModule
+    tbt.IsAnalyzedInModelingModule,
+	-- NPT-1165: signed-out visitors see only verified BMPs' delineations (the map endpoints' scope).
+	t.InventoryIsVerified
 from
 	dbo.Delineation d join dbo.DelineationType dt on d.DelineationTypeID = dt.DelineationTypeID
 	join dbo.TreatmentBMP t on d.TreatmentBMPID = t.TreatmentBMPID

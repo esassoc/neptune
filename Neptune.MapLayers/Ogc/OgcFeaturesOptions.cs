@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Http;
+
 namespace Neptune.MapLayers.Ogc;
 
 /// <summary>Settings the host application supplies to the OGC API – Features endpoints.</summary>
@@ -38,6 +40,26 @@ public sealed class OgcFeaturesOptions
     /// map layer's key.
     /// </summary>
     public IList<OgcCollection> Collections { get; } = [];
+
+    /// <summary>
+    /// True when every endpoint needs the caller signed in by the host's default authentication scheme, and
+    /// answers 401 otherwise. False (the default) leaves them open to anyone, whatever the host requires
+    /// elsewhere. Responses to a signed-in caller are marked private, so no shared cache keeps one for another.
+    /// </summary>
+    public bool RequireSignIn { get; set; }
+
+    /// <summary>
+    /// Works out which rows of the scoped collections (<see cref="OgcCollection.ScopeColumn"/>) the caller may
+    /// read, once a request is signed in. Null, or a collection with no scope column, reads every row.
+    /// </summary>
+    public Func<HttpContext, CancellationToken, Task<OgcScope>>? ResolveScope { get; set; }
+
+    /// <summary>
+    /// Query parameters every endpoint accepts and copies into the links it writes, so a client that follows
+    /// the links sends them again: an API key given in the URL, for a program that can't send a header. A
+    /// value sent in a header is never written into a link.
+    /// </summary>
+    public IList<string> CarriedParameters { get; } = [];
 
     /// <summary>
     /// Coordinate reference systems features can be asked for besides longitude and latitude (CRS84), by the

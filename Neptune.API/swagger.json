@@ -18502,6 +18502,9 @@
           "PmtilesUrl": {
             "type": "string",
             "nullable": true
+          },
+          "LimitedByCaller": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false

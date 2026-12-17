@@ -103,6 +103,16 @@ public static class StormwaterJurisdictionPeople
     }
 
     /// <summary>
+    /// NPT-1165: the jurisdictions whose data a person's web service key reads where data belongs to a
+    /// jurisdiction (the external API's OGC endpoints): null, meaning every jurisdiction, for Admins and Sitka
+    /// Admins; otherwise only those the person is assigned to, never the public ones.
+    /// </summary>
+    public static async Task<List<int>?> ListJurisdictionIDsReadableByWebServiceKeyAsync(NeptuneDbContext dbContext, PersonDto person)
+    {
+        return IsAdministrator(person) ? null : await ListAssignedStormwaterJurisdictionIDsAsync(dbContext, person);
+    }
+
+    /// <summary>
     /// NPT-1135: Admin/SitkaAdmin pass for any existing jurisdiction; everyone else must be assigned to it.
     /// Stricter than <see cref="ListViewableStormwaterJurisdictionIDsByPersonDtoForBMPsAsync"/>, which also
     /// returns the public jurisdictions for Unassigned users — use this one to gate uploads and downloads.

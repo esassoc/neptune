@@ -9,7 +9,9 @@ namespace Neptune.MapLayers.Layers;
 ///
 /// <see cref="MapLayer.PublicAttributes"/> are what the external API's OGC endpoints publish for outside
 /// GIS users. They are the fields the GeoServer layer of the same data served, which those users still
-/// read; <see cref="NeptuneOgcCollections"/> holds the GeoServer layers that no map draws.
+/// read; <see cref="NeptuneOgcCollections"/> holds the GeoServer layers that no map draws. A layer whose rows
+/// belong to a jurisdiction names its jurisdiction column as <see cref="MapLayer.PublicScopeColumn"/>, so each
+/// API key reads only its person's jurisdictions there; the rest are read whole.
 /// </summary>
 public static class NeptuneMapLayers
 {
@@ -75,7 +77,9 @@ public static class NeptuneMapLayers
             // The dots carry the modeling flag as well as what colours them: the modeling maps keep only
             // the delineations the model analyzes, filtering on it in the browser. They do not carry the
             // BMP's id, which would make every dot its own and stop dots on one spot being sent once.
-            Overview: new MapLayerOverview(MinFeatureSizePixels: 4, PointAttributes: ["DelineationType", "DelineationStatus", "IsAnalyzedInModelingModule"], UpToZoom: 12)),
+            Overview: new MapLayerOverview(MinFeatureSizePixels: 4, PointAttributes: ["DelineationType", "DelineationStatus", "IsAnalyzedInModelingModule"], UpToZoom: 12),
+            // Outside consumers read only their own jurisdictions' rows (the external API's OGC endpoints).
+            PublicScopeColumn: "StormwaterJurisdictionID"),
 
         new MapLayer(
             Key: MapLayerKey.RegionalSubbasins,
@@ -136,7 +140,9 @@ public static class NeptuneMapLayers
             Access: LayerAccess.Anonymous,
             // The jurisdiction goes on the dots too: a page that keeps only some jurisdictions' plans filters
             // on it in the browser, and a dot without it would be dropped with the plans it doesn't want.
-            Overview: new MapLayerOverview(MinFeatureSizePixels: 4, PointAttributes: ["TrashCaptureStatusTypeID", "StormwaterJurisdictionID"], UpToZoom: 12)),
+            Overview: new MapLayerOverview(MinFeatureSizePixels: 4, PointAttributes: ["TrashCaptureStatusTypeID", "StormwaterJurisdictionID"], UpToZoom: 12),
+            // Outside consumers read only their own jurisdictions' rows (the external API's OGC endpoints).
+            PublicScopeColumn: "StormwaterJurisdictionID"),
 
         new MapLayer(
             Key: MapLayerKey.LoadGeneratingUnits,
@@ -207,7 +213,9 @@ public static class NeptuneMapLayers
             // The dots carry the jurisdiction as well as what colours them: the Land Use Block list keeps
             // only the caller's jurisdictions, filtering on it in the browser.
             Overview: new MapLayerOverview(MinFeatureSizePixels: 4, PointAttributes: ["PriorityLandUseTypeID", "StormwaterJurisdictionID", "PermitTypeID"], UpToZoom: 12,
-                CompareBoxes: true)),
+                CompareBoxes: true),
+            // Outside consumers read only their own jurisdictions' rows (the external API's OGC endpoints).
+            PublicScopeColumn: "StormwaterJurisdictionID"),
 
         new MapLayer(
             Key: MapLayerKey.OnlandVisualTrashAssessmentAreas,
@@ -241,7 +249,9 @@ public static class NeptuneMapLayers
             // The dots carry the jurisdiction too: the trash map shows one jurisdiction's areas, filtering on
             // it in the browser.
             Overview: new MapLayerOverview(MinFeatureSizePixels: 4, PointAttributes: ["Score", "BaselineScore", "ProgressScore", "StormwaterJurisdictionID"], UpToZoom: 12,
-                StoredShape: MapLayerStoredShape.MapShapeColumns)),
+                StoredShape: MapLayerStoredShape.MapShapeColumns),
+            // Outside consumers read only their own jurisdictions' rows (the external API's OGC endpoints).
+            PublicScopeColumn: "StormwaterJurisdictionID"),
 
         new MapLayer(
             Key: MapLayerKey.TrashGeneratingUnits,
@@ -290,7 +300,9 @@ public static class NeptuneMapLayers
             // still merge.
             Overview: new MapLayerOverview(MinFeatureSizePixels: 4,
                 PointAttributes: ["StormwaterJurisdictionID", "IsPriorityLandUse", "TrashCaptureStatus", "AssessmentScore", "CurrentLoadingRate", "LoadingRateDelta"],
-                UpToZoom: 12, StoredShape: MapLayerStoredShape.MapShapeColumns)),
+                UpToZoom: 12, StoredShape: MapLayerStoredShape.MapShapeColumns),
+            // Outside consumers read only their own jurisdictions' rows (the external API's OGC endpoints).
+            PublicScopeColumn: "StormwaterJurisdictionID"),
 
         new MapLayer(
             Key: MapLayerKey.OCTAPrioritizations,

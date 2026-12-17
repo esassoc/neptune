@@ -158,7 +158,11 @@ namespace Neptune.API
                     configuration.DatabaseConnectionString, isDevelopment, environmentName);
                 // And the connection it is given must not be able to write, whichever identity it resolves to.
                 options.RequireReadOnlyConnection = !isDevelopment;
+                // Layers whose rows belong to a jurisdiction go to that jurisdiction's people (and the public,
+                // as far as each jurisdiction's public settings say).
+                options.ResolveScope = MapLayerCallerScopes.ResolveAsync;
             });
+            services.AddSingleton<MapLayerCallerScopes>();
             services.AddSingleton<IMapLayerFileStore>(_ => string.IsNullOrWhiteSpace(configuration.MapLayerLocalFileFolder)
                 ? new BlobMapLayerFileStore(configuration.AzureBlobStorageConnectionString)
                 : new FolderMapLayerFileStore(configuration.MapLayerLocalFileFolder));
@@ -324,6 +328,9 @@ namespace Neptune.API
                 // NPT-1165: the PMTiles reader fetches byte ranges and needs to see these on the response.
                 policy.WithExposedHeaders("WWW-Authenticate", "Content-Disposition", "Content-Range", "Accept-Ranges", "ETag",
                     MapLayersController.TruncatedHeader);
+                // NPT-1165: the map sends the sign-in with the tiles of layers limited by caller, and so each tile
+                // URL is preflighted. A browser keeps the answer per URL for up to this long (Chrome: two hours).
+                policy.SetPreflightMaxAge(TimeSpan.FromHours(2));
             });
 
             app.UseAuthentication();

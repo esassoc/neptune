@@ -6,6 +6,10 @@ namespace Neptune.MapLayers.Layers;
 /// What the external API's OGC endpoints publish beyond the map layers: the GeoServer layers that no map
 /// draws, which outside GIS users still read, with the fields GeoServer served. Each view is granted to
 /// the MapLayerReader role (Neptune.Database/Security/MapLayerReader.sql).
+///
+/// The two BMP collections hold the planning module's BMPs, those that belong to a project, and are named
+/// for it. GeoServer called them TreatmentBMPDelineation and TreatmentBMPPointLocation. Each API key reads
+/// only the BMPs of its person's jurisdictions' projects.
 /// </summary>
 public static class NeptuneOgcCollections
 {
@@ -13,22 +17,25 @@ public static class NeptuneOgcCollections
     public static IReadOnlyList<OgcCollection> All { get; } =
     [
         new(
-            Id: "TreatmentBMPDelineations",
-            Title: "Treatment BMP Delineations",
+            Id: "PlanningTreatmentBMPDelineations",
+            Title: "Planning Treatment BMP Delineations",
             View: "dbo.vMapLayerTreatmentBMPDelineation",
             IDColumn: "PrimaryKey",
             GeometryColumn: "DelineationGeometry",
             Attributes: ["PrimaryKey", "TreatmentBMPID", "TreatmentBMPName", "ProjectName"],
             // Delineation saves raise the Delineations layer's version, so the extent follows them.
-            VersionKey: MapLayerKey.Delineations),
+            VersionKey: MapLayerKey.Delineations,
+            // The project's jurisdiction, which is what the project list goes by.
+            ScopeColumn: "StormwaterJurisdictionID"),
 
         new(
-            Id: "TreatmentBMPPointLocations",
-            Title: "Treatment BMP Point Locations",
+            Id: "PlanningTreatmentBMPPointLocations",
+            Title: "Planning Treatment BMP Point Locations",
             View: "dbo.vMapLayerTreatmentBMPPointLocation",
             IDColumn: "PrimaryKey",
             GeometryColumn: "LocationPoint",
-            Attributes: ["PrimaryKey", "TreatmentBMPName", "ProjectName"]),
+            Attributes: ["PrimaryKey", "TreatmentBMPName", "ProjectName"],
+            ScopeColumn: "StormwaterJurisdictionID"),
 
         new(
             Id: "Watersheds",

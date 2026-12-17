@@ -29,7 +29,15 @@ import {
     switchMap,
     withLatestFrom,
 } from "rxjs";
-import { OvtaAreaScoreType, pickTrashGeneratingUnit, TRASH_RESULT_TYPES, trashResultLayer, TREATMENT_BMP_TRASH_CAPTURE_LEGEND, treatmentBMPPinColor } from "src/app/pages/trash-module/trash-home/trash-home-map";
+import {
+    inJurisdiction,
+    OvtaAreaScoreType,
+    pickTrashGeneratingUnit,
+    TRASH_RESULT_TYPES,
+    trashResultLayer,
+    TREATMENT_BMP_TRASH_CAPTURE_LEGEND,
+    treatmentBMPPinColor,
+} from "src/app/pages/trash-module/trash-home/trash-home-map";
 import { boundsOfBoundingBox, MapBounds } from "src/app/shared/components/map/map-bounds";
 import { asFeatureCollection } from "src/app/shared/components/map/map-feature-collection";
 import { MapGeojsonLayerComponent } from "src/app/shared/components/map/map-geojson-layer/map-geojson-layer.component";
@@ -120,7 +128,7 @@ export class TrashHomeComponent implements OnInit {
     });
     /** The selected jurisdiction, outlined heavily in orange with no fill. */
     public readonly selectedJurisdictionStyleLayers: MapLayerStyleLayer[] = [{ id: "line", type: "line", paint: { "line-color": "#ff6c2d", "line-width": 5 } }];
-    /** The units and OVTA areas are drawn for the selected jurisdiction only. */
+    /** The units, OVTA areas and land use blocks are drawn for the selected jurisdiction only. */
     public readonly resultLayerFilter = computed<FilterSpecification | null>(() => keepIDsFilter("StormwaterJurisdictionID", this.mapJurisdictionIDs()));
 
     // Signals behind plain properties, so the dropdown can stay two-way bound and the map still follows.
@@ -396,8 +404,8 @@ export class TrashHomeComponent implements OnInit {
 
     /**
      * Show what is at a point: the trash generating unit there (outlined on the map, with its details in
-     * the Selected Feature card) and the OVTA area there. Both are looked up whichever layer the map is
-     * drawing, as before.
+     * the Selected Feature card) and the OVTA area there, of the selected jurisdiction only. Both are looked
+     * up whichever layer the map is drawing, as before.
      */
     private identify(longitude: number, latitude: number): void {
         const generation = ++this.identifyGeneration;
@@ -413,7 +421,7 @@ export class TrashHomeComponent implements OnInit {
                 if (!isCurrent()) {
                     return;
                 }
-                const unit = pickTrashGeneratingUnit(units.features);
+                const unit = pickTrashGeneratingUnit(inJurisdiction(units.features, this.mapJurisdictionID()));
                 this.selectedUnit.set(unit);
                 const trashGeneratingUnitID = Number(unit?.properties?.["TrashGeneratingUnitID"]);
                 if (!unit || !Number.isFinite(trashGeneratingUnitID)) {
@@ -440,7 +448,7 @@ export class TrashHomeComponent implements OnInit {
                 if (!isCurrent()) {
                     return;
                 }
-                const onlandVisualTrashAssessmentAreaID = Number(areas.features[0]?.properties?.["OnlandVisualTrashAssessmentAreaID"]);
+                const onlandVisualTrashAssessmentAreaID = Number(inJurisdiction(areas.features, this.mapJurisdictionID())[0]?.properties?.["OnlandVisualTrashAssessmentAreaID"]);
                 if (!Number.isFinite(onlandVisualTrashAssessmentAreaID)) {
                     this.ovtaSubject.next(null);
                     return;

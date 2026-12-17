@@ -40,6 +40,12 @@ public sealed class MapLayerManifestItemDto
 
     /// <summary>PMTiles file URL relative to the API root, when <see cref="Serving"/> is Pmtiles.</summary>
     public string? PmtilesUrl { get; set; }
+
+    /// <summary>
+    /// The layer's rows depend on who is asking (<see cref="MapLayerOptions.ResolveScope"/>), so the map
+    /// sends the user's sign-in with its tile and file requests.
+    /// </summary>
+    public bool LimitedByCaller { get; set; }
 }
 
 /// <summary>Body of a features-by-id request too long for a query string.</summary>

@@ -71,10 +71,11 @@ builder.Services.AddSingleton(_ => new AzureBlobStorageService(configuration.Azu
 
 // NPT-1165: OGC API – Features over the map-layer registry, for people who read the layers from their
 // own GIS software. Only layers whose registry entry lists PublicAttributes are served, with those
-// columns only, plus the collections of NeptuneOgcCollections. The endpoints take no API key, so they
-// read the database through the map layers' own read-only connection and never through the
-// application's. The connection is resolved when a layer is first read and not here, so a missing
-// setting fails those endpoints and leaves the rest of the API up.
+// columns only, plus the collections of NeptuneOgcCollections. They need an API key like every other
+// endpoint here, and each key reads only its person's jurisdictions in the collections whose rows belong
+// to one (every jurisdiction for Admins). They read the database through the map layers' own read-only
+// connection and never through the application's. The connection is resolved when a layer is first read
+// and not here, so a missing setting fails those endpoints and leaves the rest of the API up.
 var isDevelopment = builder.Environment.IsDevelopment();
 var environmentName = builder.Environment.EnvironmentName;
 builder.Services.AddMapLayers(options =>
@@ -87,7 +88,9 @@ builder.Services.AddMapLayers(options =>
 builder.Services.AddOgcFeatures(options =>
 {
     options.Title = "Orange County Stormwater Tools — map layers";
-    options.Description = "Published map layers of the Orange County Stormwater Tools, as OGC API – Features. Read-only; no API key is needed.";
+    options.Description = "Published map layers of the Orange County Stormwater Tools, as OGC API – Features. Read-only. " +
+                          "Every request needs your API key, in the x-api-key header or as ?token= in the URL; " +
+                          "layers whose data belongs to a jurisdiction hold only your jurisdictions' data.";
     options.ServiceDescriptionPath = "/openapi/v1.json";
     options.ServiceDocumentationPath = "/docs";
     // The GeoServer layers no map draws, and the state plane system outside users read GeoServer's layers in.
@@ -97,6 +100,11 @@ builder.Services.AddOgcFeatures(options =>
     }
 
     options.AdditionalCrs.Add(NeptuneOgcCollections.CaliforniaZone6Feet);
+
+    options.RequireSignIn = true;
+    options.ResolveScope = OgcJurisdictionScope.ResolveAsync;
+    // A key given in the URL goes into the links, so a GIS program following them sends it again.
+    options.CarriedParameters.Add(WebServiceTokenAuthenticationHandler.TokenQueryParamName);
 });
 
 // One address may make so many requests a minute to the OGC endpoints. The address is the caller's own
@@ -152,7 +160,8 @@ builder.Services.AddOpenApi(options =>
             Description = "Read-only data endpoints for external consumers (PowerBI dashboards, partner reporting). " +
                           "All requests require an `x-api-key` header containing your personal access token. " +
                           "Generate or rotate your token from the Web Services tab inside the Data Hub of the OC Stormwater Tools site. " +
-                          "The one exception is the OGC API – Features endpoints under `/ogc`, which serve published map layers to GIS software and need no key.",
+                          "The OGC API – Features endpoints under `/ogc` serve map layers to GIS software with the same key, which a program that can't send a header may give as `?token=` in the URL. " +
+                          "Their layers whose data belongs to a jurisdiction hold only the jurisdictions you are assigned to, or every jurisdiction for an Admin.",
             Contact = new OpenApiContact
             {
                 Name = "OC Stormwater Tools Support",

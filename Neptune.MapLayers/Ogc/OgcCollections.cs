@@ -52,7 +52,8 @@ public sealed class OgcCollections
 
     /// <summary>
     /// A layer is a collection when its entry says what is published, anyone may read it, and it is not
-    /// split between tenants: these endpoints take no sign-in and know nothing of tenants.
+    /// split between tenants: these endpoints know nothing of tenants. A host that limits who reads which
+    /// rows does it with the layer's <see cref="MapLayer.PublicScopeColumn"/>.
     /// </summary>
     public static bool IsPublished(MapLayer layer) =>
         layer.PublicAttributes != null && layer.Access is LayerAccess.AnonymousAccess && layer.TenantColumn == null;
@@ -91,6 +92,9 @@ public sealed class OgcCollections
 /// collection whose box can't be read (the database is away, the statement runs out of time) is served
 /// without one, and asked about again after a minute. Reading a box takes in the whole view, so one request
 /// reads it for each collection at a time and the requests that arrive meanwhile wait for that answer.
+///
+/// A scoped collection (<see cref="OgcCollection.ScopeColumn"/>) has a box for each scope it is read in, around
+/// the rows that scope may see, so a caller's box says nothing of rows they may not read.
 /// </summary>
 public sealed class OgcCollectionExtents
 {
@@ -98,7 +102,7 @@ public sealed class OgcCollectionExtents
 
     private sealed record Entry(long? Version, Envelope? Box, DateTimeOffset RetryAt);
 
-    private readonly Func<OgcCollection, CancellationToken, Task<Envelope?>> _readExtent;
+    private readonly Func<OgcCollection, OgcScope, CancellationToken, Task<Envelope?>> _readExtent;
     private readonly Func<OgcCollection, CancellationToken, Task<long>> _readVersion;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<OgcCollectionExtents> _logger;
@@ -107,7 +111,8 @@ public sealed class OgcCollectionExtents
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _reads = new();
 
     public OgcCollectionExtents(MapLayerReader reader, MapLayerVersions versions, TimeProvider timeProvider, ILogger<OgcCollectionExtents> logger)
-        : this(reader.ReadExtentAsync, async (collection, cancellationToken) => collection.VersionKey is { } key
+        : this((collection, scope, cancellationToken) => reader.ReadExtentAsync(collection, cancellationToken, () => scope.FilterFor(collection)),
+            async (collection, cancellationToken) => collection.VersionKey is { } key
             ? (await versions.GetAsync(key, cancellationToken)).Version
             : HourVersion(timeProvider), timeProvider, logger)
     {
@@ -117,7 +122,7 @@ public sealed class OgcCollectionExtents
     public static long HourVersion(TimeProvider timeProvider) => timeProvider.GetUtcNow().ToUnixTimeSeconds() / 3600;
 
     /// <summary>For a caller that reads a collection's box and version some other way; a test counts the reads with it.</summary>
-    public OgcCollectionExtents(Func<OgcCollection, CancellationToken, Task<Envelope?>> readExtent, Func<OgcCollection, CancellationToken, Task<long>> readVersion,
+    public OgcCollectionExtents(Func<OgcCollection, OgcScope, CancellationToken, Task<Envelope?>> readExtent, Func<OgcCollection, CancellationToken, Task<long>> readVersion,
         TimeProvider timeProvider, ILogger<OgcCollectionExtents> logger)
     {
         _readExtent = readExtent;
@@ -126,10 +131,16 @@ public sealed class OgcCollectionExtents
         _logger = logger;
     }
 
-    public async Task<Envelope?> GetAsync(OgcCollection layer, CancellationToken cancellationToken)
+    /// <summary>The box around the whole collection.</summary>
+    public Task<Envelope?> GetAsync(OgcCollection layer, CancellationToken cancellationToken) => GetAsync(layer, OgcScope.Everything, cancellationToken);
+
+    /// <summary>The box around the rows of the collection that <paramref name="scope"/> may read.</summary>
+    public async Task<Envelope?> GetAsync(OgcCollection layer, OgcScope scope, CancellationToken cancellationToken)
     {
+        var key = scope.ExtentKeyFor(layer);
+
         // A failed read is not tried again straight away: every request for the collection would wait on it.
-        if (IsWaitingToRetry(layer.Id))
+        if (IsWaitingToRetry(key))
         {
             return null;
         }
@@ -141,38 +152,38 @@ public sealed class OgcCollectionExtents
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            return Failed(layer, exception);
+            return Failed(layer, key, exception);
         }
 
-        if (TryGetBox(layer.Id, version, out var box))
+        if (TryGetBox(key, version, out var box))
         {
             return box;
         }
 
-        var read = _reads.GetOrAdd(layer.Id, _ => new SemaphoreSlim(1, 1));
+        var read = _reads.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
         await read.WaitAsync(cancellationToken);
         try
         {
             // While this request waited, another may have read the box, or failed to.
-            if (TryGetBox(layer.Id, version, out box))
+            if (TryGetBox(key, version, out box))
             {
                 return box;
             }
 
-            if (IsWaitingToRetry(layer.Id))
+            if (IsWaitingToRetry(key))
             {
                 return null;
             }
 
             try
             {
-                box = await _readExtent(layer, cancellationToken);
-                _entries[layer.Id] = new Entry(version, box, default);
+                box = await _readExtent(layer, scope, cancellationToken);
+                _entries[key] = new Entry(version, box, default);
                 return box;
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                return Failed(layer, exception);
+                return Failed(layer, key, exception);
             }
         }
         finally
@@ -197,10 +208,10 @@ public sealed class OgcCollectionExtents
     private bool IsWaitingToRetry(string key) =>
         _entries.TryGetValue(key, out var entry) && entry.Version == null && _timeProvider.GetUtcNow() < entry.RetryAt;
 
-    private Envelope? Failed(OgcCollection layer, Exception exception)
+    private Envelope? Failed(OgcCollection layer, string key, Exception exception)
     {
         _logger.LogWarning(exception, "OGC collection {CollectionID}: could not read its extent; it is served without one.", layer.Id);
-        _entries[layer.Id] = new Entry(null, null, _timeProvider.GetUtcNow() + RetryAfterFailure);
+        _entries[key] = new Entry(null, null, _timeProvider.GetUtcNow() + RetryAfterFailure);
         return null;
     }
 }

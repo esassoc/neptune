@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Http;
+
 namespace Neptune.MapLayers.Kit;
 
 /// <summary>Settings the host application supplies to the map-layer kit.</summary>
@@ -55,4 +57,16 @@ public sealed class MapLayerOptions
     /// version could stay invisible.
     /// </summary>
     public int LiveTileCacheSeconds { get; set; } = 300;
+
+    /// <summary>
+    /// The rows of a layer the caller may read, for layers whose rows the host limits by caller (each user's
+    /// own jurisdictions, say). Return null for a layer read whole by anyone its <see cref="LayerAccess"/>
+    /// lets in. Called for every request to a layer, so it should be quick: cache what it looks up.
+    ///
+    /// A limited layer's tiles, features and files are read through the scope; its tile URLs carry the
+    /// scope's <see cref="MapLayerScope.UrlToken"/>; a browser may keep its responses but no shared cache
+    /// may; and its PMTiles file, which holds every row, goes only to a caller whose scope is
+    /// <see cref="MapLayerScope.Everything"/>. Unset, no layer is limited.
+    /// </summary>
+    public Func<HttpContext, MapLayer, CancellationToken, Task<MapLayerScope?>>? ResolveScope { get; set; }
 }

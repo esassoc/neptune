@@ -242,8 +242,8 @@ public class MapLayerOgcFeaturesTests
             "PriorityLandUseTypeDisplayName", "PriorityLandUseTypeID", "CurrentLoadingRate", "ProgressLoadingRate", "LoadingRateDelta", "LandUseBlockID",
             "TrashCaptureStatus", "TrashCaptureStatusSortOrder", "AssessmentScore", "IsPriorityLandUse",
         ],
-        ["TreatmentBMPDelineations"] = ["PrimaryKey", "TreatmentBMPID", "TreatmentBMPName", "ProjectName"],
-        ["TreatmentBMPPointLocations"] = ["PrimaryKey", "TreatmentBMPName", "ProjectName"],
+        ["PlanningTreatmentBMPDelineations"] = ["PrimaryKey", "TreatmentBMPID", "TreatmentBMPName", "ProjectName"],
+        ["PlanningTreatmentBMPPointLocations"] = ["PrimaryKey", "TreatmentBMPName", "ProjectName"],
         ["WaterQualityManagementPlans"] =
         [
             "PrimaryKey", "WaterQualityManagementPlanID", "StormwaterJurisdictionID", "OrganizationName", "TrashCaptureEffectiveness",
@@ -822,7 +822,7 @@ public class MapLayerOgcFeaturesTests
         var reads = 0;
         var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var extents = new OgcCollectionExtents(
-            async (_, _) =>
+            async (_, _, _) =>
             {
                 Interlocked.Increment(ref reads);
                 await reading.Task;
@@ -848,7 +848,7 @@ public class MapLayerOgcFeaturesTests
         var reads = 0;
         var version = 7L;
         var extents = new OgcCollectionExtents(
-            (_, _) => Task.FromResult<NetTopologySuite.Geometries.Envelope?>(new NetTopologySuite.Geometries.Envelope(0, Interlocked.Increment(ref reads), 0, 1)),
+            (_, _, _) => Task.FromResult<NetTopologySuite.Geometries.Envelope?>(new NetTopologySuite.Geometries.Envelope(0, Interlocked.Increment(ref reads), 0, 1)),
             (_, _) => Task.FromResult(version), new ManualTimeProvider(), Microsoft.Extensions.Logging.Abstractions.NullLogger<OgcCollectionExtents>.Instance);
 
         Assert.AreEqual(1, (await extents.GetAsync(layer, CancellationToken.None))!.MaxX);
@@ -868,7 +868,7 @@ public class MapLayerOgcFeaturesTests
         var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var time = new ManualTimeProvider();
         var extents = new OgcCollectionExtents(
-            async (_, _) =>
+            async (_, _, _) =>
             {
                 Interlocked.Increment(ref reads);
                 await reading.Task;
@@ -994,7 +994,7 @@ public class MapLayerOgcFeaturesTests
         Assert.AreEqual("Land Use Blocks", TitleOf(MapLayerKey.LandUseBlocks));
         Assert.AreEqual("Water Quality Management Plans", TitleOf(MapLayerKey.WaterQualityManagementPlans));
         Assert.AreEqual("OCTA Prioritizations", TitleOf(MapLayerKey.OCTAPrioritizations));
-        Assert.AreEqual("Treatment BMP Point Locations", OgcCollections.TitleOf("TreatmentBMPPointLocations"));
+        Assert.AreEqual("Planning Treatment BMP Point Locations", OgcCollections.TitleOf("PlanningTreatmentBMPPointLocations"));
     }
 
     [TestMethod]

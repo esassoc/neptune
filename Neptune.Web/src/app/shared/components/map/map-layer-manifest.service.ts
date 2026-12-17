@@ -1,8 +1,10 @@
 import { inject, Injectable } from "@angular/core";
+import { AuthService as Auth0Service } from "@auth0/auth0-angular";
 import { addProtocol } from "maplibre-gl";
-import type { VectorSourceSpecification } from "maplibre-gl";
-import { Protocol } from "pmtiles";
-import { catchError, map, Observable, shareReplay, throwError } from "rxjs";
+import type { GetResourceResponse, VectorSourceSpecification } from "maplibre-gl";
+import { FetchSource, PMTiles, Protocol } from "pmtiles";
+import type { RangeResponse } from "pmtiles";
+import { catchError, defer, firstValueFrom, map, Observable, of, shareReplay, switchMap, take, throwError } from "rxjs";
 import { MapLayersService } from "src/app/shared/generated/api/map-layers.service";
 import { Configuration } from "src/app/shared/generated/configuration";
 import { MapLayerFeatureCollectionDto } from "src/app/shared/generated/model/map-layer-feature-collection-dto";
@@ -15,10 +17,48 @@ import { environment } from "src/environments/environment";
 /** MapLibre's addProtocol is global, so the PMTiles protocol is registered once for the whole app. */
 let pmtilesProtocol: Protocol | null = null;
 
-function registerPmtilesProtocol(): void {
+function registerPmtilesProtocol(): Protocol {
     if (!pmtilesProtocol) {
         pmtilesProtocol = new Protocol();
         addProtocol("pmtiles", pmtilesProtocol.tile);
+    }
+    return pmtilesProtocol;
+}
+
+/**
+ * The scheme of a limited layer's tile URLs (`neptune-signed://https://…`). Its tiles are fetched here and
+ * not by the map library, so that each one waits for the user's sign-in as it is at that moment: a token
+ * that ran out while the tab sat idle is renewed before the request, not sent and answered as signed out.
+ */
+export const SIGNED_TILE_PROTOCOL = "neptune-signed";
+const signedTilePrefix = `${SIGNED_TILE_PROTOCOL}://`;
+
+/** Like the PMTiles protocol, registered once; it fetches through the service that registered it last. */
+let signedTileFetch: ((url: string, abortController: AbortController) => Promise<GetResourceResponse<ArrayBuffer>>) | null = null;
+let signedTileProtocolRegistered = false;
+
+function registerSignedTileProtocol(fetchTile: (url: string, abortController: AbortController) => Promise<GetResourceResponse<ArrayBuffer>>): void {
+    signedTileFetch = fetchTile;
+    if (!signedTileProtocolRegistered) {
+        signedTileProtocolRegistered = true;
+        addProtocol(SIGNED_TILE_PROTOCOL, (request, abortController) => signedTileFetch!(request.url.substring(signedTilePrefix.length), abortController));
+    }
+}
+
+/** A PMTiles file read with the user's sign-in as it is at each byte-range read, for the same reason. */
+class SignedFetchSource extends FetchSource {
+    constructor(
+        url: string,
+        private readonly signInHeaders: () => Promise<Record<string, string>>
+    ) {
+        super(url);
+    }
+
+    override async getBytes(offset: number, length: number, passedSignal?: AbortSignal, etag?: string): Promise<RangeResponse> {
+        const headers = await this.signInHeaders();
+        // The read copies the headers as it starts, so a read begun alongside this one keeps its own.
+        this.customHeaders = new Headers(headers);
+        return super.getBytes(offset, length, passedSignal, etag);
     }
 }
 
@@ -40,6 +80,11 @@ export const MANIFEST_MAX_AGE_MS = 30000;
 /**
  * The map layers the API serves (`GET map-layers`): which layers exist, how each is served, and their URLs.
  * One read is shared by every layer that asks within `MANIFEST_MAX_AGE_MS`.
+ *
+ * Some layers' rows depend on who is asking (`LimitedByCaller`: data that belongs to a jurisdiction goes to
+ * that jurisdiction's people). The map library fetches tiles and files itself, outside the app's sign-in
+ * handling, so a limited layer's tiles and PMTiles file are fetched here instead, each request with the
+ * user's sign-in (`SIGNED_TILE_PROTOCOL`, `SignedFetchSource`). Other layers' requests go as they always have.
  */
 @Injectable({
     providedIn: "root",
@@ -49,11 +94,16 @@ export class MapLayerManifestService {
     /** The same base path the generated API client uses. */
     private readonly apiBaseUrl = inject(Configuration, { optional: true })?.basePath ?? environment.mainAppApiUrl;
 
+    private readonly auth0 = inject(Auth0Service, { optional: true });
+
     private manifest$: Observable<MapLayerManifestDto> | null = null;
     private manifestRequestedAt = 0;
 
+    private readonly protocol: Protocol;
+
     constructor() {
-        registerPmtilesProtocol();
+        this.protocol = registerPmtilesProtocol();
+        registerSignedTileProtocol((url, abortController) => this.fetchSignedTile(url, abortController));
     }
 
     public getManifest(): Observable<MapLayerManifestDto> {
@@ -89,6 +139,39 @@ export class MapLayerManifestService {
         this.manifest$ = null;
     }
 
+    /**
+     * A limited layer's tile (`SIGNED_TILE_PROTOCOL`), fetched with the user's sign-in. An empty tile (204) is
+     * an empty buffer; any other failure is an error, as the map library's own fetch would report it.
+     */
+    public async fetchSignedTile(url: string, abortController: AbortController): Promise<GetResourceResponse<ArrayBuffer>> {
+        const headers = await this.signInHeaders();
+        const response = await fetch(url, { headers, signal: abortController.signal });
+        if (response.status === 204) {
+            return { data: new ArrayBuffer(0) };
+        }
+        if (!response.ok) {
+            throw new Error(`Map tile request failed with ${response.status}: ${url}`);
+        }
+        return { data: await response.arrayBuffer(), cacheControl: response.headers.get("Cache-Control"), expires: response.headers.get("Expires") };
+    }
+
+    /**
+     * The user's sign-in, as a header, read when a request is about to go. The sign-in library keeps the token
+     * and renews it when it is about to run out, so this is cheap. None when signed out or when it can't be read.
+     */
+    private signInHeaders(): Promise<Record<string, string>> {
+        const auth0 = this.auth0;
+        if (!auth0) {
+            return Promise.resolve({});
+        }
+        return firstValueFrom(
+            defer(() => auth0.isAuthenticated$.pipe(take(1))).pipe(
+                switchMap((isAuthenticated) => (isAuthenticated ? auth0.getAccessTokenSilently().pipe(catchError(() => of(null))) : of(null))),
+                map((token): Record<string, string> => (token ? { Authorization: `Bearer ${token}` } : {}))
+            )
+        );
+    }
+
     /** The manifest entry for a layer, or null when the API doesn't list it. */
     public getLayer(layerKey: MapLayerKey): Observable<MapLayerManifestItemDto | null> {
         return this.getManifest().pipe(map((manifest) => manifest.Layers?.find((layer) => layer.Key === layerKey) ?? null));
@@ -107,14 +190,25 @@ export class MapLayerManifestService {
         return layer.Serving === ServingMode.Pmtiles && !!layer.PmtilesUrl;
     }
 
-    /** The layer's tile URL template. It carries the layer's data version, so a new version is a new URL. */
+    /**
+     * The layer's tile URL template. It carries the layer's data version, so a new version is a new URL. A
+     * limited layer's tiles are fetched with the user's sign-in (`SIGNED_TILE_PROTOCOL`).
+     */
     public tilesUrl(layer: MapLayerManifestItemDto): string {
-        return this.absoluteUrl(layer.TilesUrl);
+        const url = this.absoluteUrl(layer.TilesUrl);
+        return layer.LimitedByCaller ? `${signedTilePrefix}${url}` : url;
     }
 
-    /** The `pmtiles://` URL of a layer's built file. */
+    /**
+     * The `pmtiles://` URL of a layer's built file. A limited layer's file is sent only to a user who may read
+     * all of it, so it is read with the user's sign-in; each new version's file is set up for that here.
+     */
     public pmtilesUrl(layer: MapLayerManifestItemDto): string {
-        return `pmtiles://${this.absoluteUrl(layer.PmtilesUrl)}`;
+        const fileUrl = this.absoluteUrl(layer.PmtilesUrl);
+        if (layer.LimitedByCaller && !this.protocol.get(fileUrl)) {
+            this.protocol.add(new PMTiles(new SignedFetchSource(fileUrl, () => this.signInHeaders())));
+        }
+        return `pmtiles://${fileUrl}`;
     }
 
     /**

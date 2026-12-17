@@ -19,6 +19,10 @@ public static class MapLayerServiceCollectionExtensions
         services.AddSingleton<MapLayerVersions>();
         services.AddSingleton<MapLayerReader>();
         services.AddSingleton<MapLayerTileCache>();
+        // Made when first asked for, from the host's file store: a host that serves only the OGC endpoints
+        // registers no file store and never asks for it, and a registration by type would fail its startup
+        // check (Development validates every registration when the app is built).
+        services.AddSingleton(provider => new MapLayerPmtilesReader(provider.GetRequiredService<IMapLayerFileStore>()));
         return services;
     }
 

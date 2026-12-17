@@ -147,13 +147,21 @@ public sealed class MapLayerChangeInterceptor : SaveChangesInterceptor, IDbTrans
         return Task.CompletedTask;
     }
 
-    // Columns of TreatmentBMP that the Delineations layer's view reads or filters on.
+    // Columns of TreatmentBMP that the Delineations layer's view reads or filters on. Whether the BMP is
+    // verified decides whether the public sees its delineation.
     private static readonly string[] TreatmentBMPColumnsInDelineationLayer =
-        [nameof(TreatmentBMP.StormwaterJurisdictionID), nameof(TreatmentBMP.TreatmentBMPTypeID), nameof(TreatmentBMP.ProjectID)];
+    [
+        nameof(TreatmentBMP.StormwaterJurisdictionID), nameof(TreatmentBMP.TreatmentBMPTypeID), nameof(TreatmentBMP.ProjectID),
+        nameof(TreatmentBMP.InventoryIsVerified),
+    ];
 
-    // Columns of WaterQualityManagementPlan that its layer's view reads.
+    // Columns of WaterQualityManagementPlan that its layer's view reads. The status decides whether the
+    // public sees the plan.
     private static readonly string[] WaterQualityManagementPlanColumnsInLayer =
-        [nameof(WaterQualityManagementPlan.StormwaterJurisdictionID), nameof(WaterQualityManagementPlan.TrashCaptureStatusTypeID)];
+    [
+        nameof(WaterQualityManagementPlan.StormwaterJurisdictionID), nameof(WaterQualityManagementPlan.TrashCaptureStatusTypeID),
+        nameof(WaterQualityManagementPlan.WaterQualityManagementPlanStatusID),
+    ];
 
     // Columns of LandUseBlock that the LandUseBlocks layer draws from or filters on. Its tiles are a built
     // file, so a column missing here leaves the file showing the old value until some other change.

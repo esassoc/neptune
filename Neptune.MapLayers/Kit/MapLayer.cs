@@ -106,6 +106,12 @@ public abstract record LayerAccess
 /// Null sends every shape in full at every zoom.
 /// </param>
 /// <param name="TenantColumn">For multi-tenant apps: the column every read must be scoped by. Unused in Neptune.</param>
+/// <param name="PublicScopeColumn">
+/// For a published layer: the column that decides which of its rows an outside consumer may read. The OGC
+/// endpoints give each caller only the rows whose value the host's scope lists for them
+/// (<see cref="Ogc.OgcFeaturesOptions.ResolveScope"/>). Null publishes every row to every caller. The map's own
+/// endpoints don't read it.
+/// </param>
 public sealed record MapLayer(
     MapLayerKey Key,
     string View,
@@ -122,7 +128,8 @@ public sealed record MapLayer(
     LayerAccess Access,
     string? Where = null,
     string? TenantColumn = null,
-    MapLayerOverview? Overview = null) : IMapLayerSource
+    MapLayerOverview? Overview = null,
+    string? PublicScopeColumn = null) : IMapLayerSource
 {
     private static readonly Regex Identifier = new("^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.Compiled);
 
@@ -162,6 +169,11 @@ public sealed record MapLayer(
         if (TenantColumn != null)
         {
             RequireIdentifier(TenantColumn, nameof(TenantColumn));
+        }
+
+        if (PublicScopeColumn != null)
+        {
+            RequireIdentifier(PublicScopeColumn, nameof(PublicScopeColumn));
         }
 
         if (Overview != null)
