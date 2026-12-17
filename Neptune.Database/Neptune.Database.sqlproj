@@ -311,6 +311,10 @@
     <Build Include="dbo\Views\dbo.vMapLayerTrashGeneratingUnit.sql" />
     <Build Include="dbo\Views\dbo.vMapLayerWaterQualityManagementPlan.sql" />
     <Build Include="dbo\Views\dbo.vMapLayerParcelWithWaterQualityManagementPlan.sql" />
+    <Build Include="dbo\Views\dbo.vMapLayerTreatmentBMPDelineation.sql" />
+    <Build Include="dbo\Views\dbo.vMapLayerTreatmentBMPPointLocation.sql" />
+    <Build Include="dbo\Views\dbo.vMapLayerWatershed.sql" />
+    <Build Include="dbo\Views\dbo.vMapLayerMaskLayer.sql" />
     <Build Include="dbo\Views\dbo.vModelingResultUnitConversion.sql" />
     <Build Include="dbo\Views\dbo.vMostRecentTreatmentBMPAssessment.sql" />
     <Build Include="dbo\Views\dbo.vNereidBMPColocation.sql" />

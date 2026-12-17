@@ -32,4 +32,16 @@ public sealed class OgcFeaturesOptions
 
     /// <summary>Where the host's API documentation for people is, as a path on the host or a full URL.</summary>
     public string? ServiceDocumentationPath { get; set; }
+
+    /// <summary>
+    /// Collections published beyond the registry's map layers: views no map draws. Their ids must not be a
+    /// map layer's key.
+    /// </summary>
+    public IList<OgcCollection> Collections { get; } = [];
+
+    /// <summary>
+    /// Coordinate reference systems features can be asked for besides longitude and latitude (CRS84), by the
+    /// <c>crs</c> parameter, and boxes given in by <c>bbox-crs</c> (OGC API – Features Part 2).
+    /// </summary>
+    public IList<OgcCrs> AdditionalCrs { get; } = [];
 }

@@ -78,7 +78,7 @@ npm run e2e
 | Project | Role |
 |---|---|
 | **Neptune.API** | REST API (JWT Bearer auth, Swagger/OpenAPI) — consumed by Angular SPA |
-| **Neptune.ExternalAPI** | Public-facing external API (Scalar docs, API-key auth) — e.g. PowerBI/Web Services consumers. The one exception to the API key is `/ogc` (OGC API – Features, for GIS software): open to anyone, rate limited per address, and serving only map layers whose registry entry lists `PublicAttributes` (none yet) |
+| **Neptune.ExternalAPI** | Public-facing external API (Scalar docs, API-key auth) — e.g. PowerBI/Web Services consumers. The one exception to the API key is `/ogc` (OGC API – Features, for GIS software): open to anyone, rate limited per address, and serving only map layers whose registry entry lists `PublicAttributes` plus the views in `NeptuneOgcCollections` (the 14 old GeoServer layers that outside GIS users read, with GeoServer's fields; in longitude/latitude or EPSG:2230) |
 | **Neptune.Web** | Angular 21 SPA — outputs to `wwwroot/`, served as static files |
 | **Neptune.EFModels** | Database-first EF Core entities, generated from SQL Server schema |
 | **Neptune.Models** | Hand-written DTOs (Dto, UpsertDto, SimpleDto, GridDto variants) |

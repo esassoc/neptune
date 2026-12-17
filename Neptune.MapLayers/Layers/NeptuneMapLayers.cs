@@ -6,6 +6,10 @@ namespace Neptune.MapLayers.Layers;
 /// Neptune's map layers. Every layer here is readable without signing in, so its
 /// <see cref="MapLayer.TileAttributes"/> are public: keep them to ids and the values a style needs, and
 /// have the list reviewed in the pull request that adds or changes a layer.
+///
+/// <see cref="MapLayer.PublicAttributes"/> are what the external API's OGC endpoints publish for outside
+/// GIS users. They are the fields the GeoServer layer of the same data served, which those users still
+/// read; <see cref="NeptuneOgcCollections"/> holds the GeoServer layers that no map draws.
 /// </summary>
 public static class NeptuneMapLayers
 {
@@ -22,7 +26,8 @@ public static class NeptuneMapLayers
             // No address: this layer is readable without signing in. The pages that list a clicked parcel's
             // address read it from the signed-in parcel endpoint (GET parcels/{parcelID}).
             FeatureAttributes: ["ParcelID", "ParcelNumber", "ParcelArea"],
-            PublicAttributes: null,
+            // The GeoServer layer's fields, except the address and zip code (see above).
+            PublicAttributes: ["ParcelID", "ParcelNumber", "ParcelArea", "WQMPCount"],
             // Measured 2026-12-02: a zoom-12 tile in the densest area holds over 20,000 parcels (1.4 MB,
             // 0.9 s from the database). From zoom 13 a tile is about 100 KB and 70 ms.
             MinZoom: 13,
@@ -47,7 +52,11 @@ public static class NeptuneMapLayers
                 "DelineationID", "DelineationType", "DelineationStatus", "IsAnalyzedInModelingModule",
                 "TreatmentBMPID", "StormwaterJurisdictionID", "TreatmentBMPName", "OrganizationName",
             ],
-            PublicAttributes: null,
+            PublicAttributes:
+            [
+                "PrimaryKey", "DelineationID", "WaterQualityManagementPlanID", "DelineationType", "TreatmentBMPID", "StormwaterJurisdictionID",
+                "TreatmentBMPName", "OrganizationName", "DelineationStatus", "IsAnalyzedInModelingModule",
+            ],
             // Zoom 7 shows the whole county and its neighbours in one view.
             MinZoom: 7,
             MaxZoom: 16,
@@ -77,7 +86,7 @@ public static class NeptuneMapLayers
             Serving: ServingMode.Pmtiles,
             TileAttributes: ["RegionalSubbasinID"],
             FeatureAttributes: ["RegionalSubbasinID", "OCSurveyCatchmentID", "OCSurveyDownstreamCatchmentID", "DrainID", "Watershed"],
-            PublicAttributes: null,
+            PublicAttributes: ["RegionalSubbasinID", "OCSurveyCatchmentID", "OCSurveyDownstreamCatchmentID", "DrainID", "Watershed", "Area"],
             // The outlines are drawn from zoom 12 (the old style hid them above 1:75,000).
             MinZoom: 11,
             MaxZoom: 16,
@@ -93,7 +102,7 @@ public static class NeptuneMapLayers
             Serving: ServingMode.Pmtiles,
             TileAttributes: ["StormwaterJurisdictionID"],
             FeatureAttributes: ["StormwaterJurisdictionID", "OrganizationID"],
-            PublicAttributes: null,
+            PublicAttributes: ["StormwaterJurisdictionID", "OrganizationID", "StateProvinceID"],
             MinZoom: 6,
             MaxZoom: 14,
             Filters: [Filter.IntList("ids", "StormwaterJurisdictionID")],
@@ -112,7 +121,11 @@ public static class NeptuneMapLayers
                 "WaterQualityManagementPlanID", "StormwaterJurisdictionID", "OrganizationName",
                 "TrashCaptureStatusTypeID", "TrashCaptureStatusTypeDisplayName",
             ],
-            PublicAttributes: null,
+            PublicAttributes:
+            [
+                "PrimaryKey", "WaterQualityManagementPlanID", "StormwaterJurisdictionID", "OrganizationName", "TrashCaptureEffectiveness",
+                "TrashCaptureStatusTypeDisplayName", "TrashCaptureStatusTypeID", "TrashCaptureStatusTypeColorCode",
+            ],
             MinZoom: 7,
             MaxZoom: 16,
             Filters:
@@ -135,7 +148,11 @@ public static class NeptuneMapLayers
             Serving: ServingMode.Tiles,
             TileAttributes: ["LoadGeneratingUnitID", "RegionalSubbasinID"],
             FeatureAttributes: ["LoadGeneratingUnitID", "RegionalSubbasinID", "ModelBasinID", "DelineationID", "WaterQualityManagementPlanID"],
-            PublicAttributes: null,
+            PublicAttributes:
+            [
+                "LoadGeneratingUnitID", "ModelBasinID", "RegionalSubbasinID", "DelineationID", "WaterQualityManagementPlanID", "IsEmptyResponseFromHRUService",
+                "DateHRURequested",
+            ],
             MinZoom: 7,
             MaxZoom: 16,
             Filters:
@@ -172,7 +189,7 @@ public static class NeptuneMapLayers
             // PermitTypeID is for the trash map's Permit Types overlay, a second way of colouring the blocks.
             TileAttributes: ["LandUseBlockID", "PriorityLandUseTypeID", "StormwaterJurisdictionID", "PermitTypeID"],
             FeatureAttributes: ["LandUseBlockID", "PriorityLandUseTypeID", "StormwaterJurisdictionID", "PermitTypeID", "LandUseDescription"],
-            PublicAttributes: null,
+            PublicAttributes: ["PrimaryKey", "LandUseBlockID", "PriorityLandUseTypeID", "LandUseDescription", "PermitTypeID", "StormwaterJurisdictionID"],
             MinZoom: 7,
             MaxZoom: 16,
             Filters:
@@ -207,7 +224,11 @@ public static class NeptuneMapLayers
                 "OnlandVisualTrashAssessmentAreaID", "OnlandVisualTrashAssessmentAreaName", "StormwaterJurisdictionID",
                 "StormwaterJurisdictionName", "Score", "BaselineScore", "ProgressScore",
             ],
-            PublicAttributes: null,
+            PublicAttributes:
+            [
+                "OnlandVisualTrashAssessmentAreaID", "OnlandVisualTrashAssessmentAreaName", "StormwaterJurisdictionID", "StormwaterJurisdictionName",
+                "Score", "BaselineScore", "ProgressScore", "OnlandVisualTrashAssessmentID", "CompletedDate", "IsProgressAssessment",
+            ],
             MinZoom: 7,
             MaxZoom: 16,
             Filters:
@@ -243,7 +264,12 @@ public static class NeptuneMapLayers
                 "TrashGeneratingUnitID", "StormwaterJurisdictionID", "LandUseBlockID", "IsPriorityLandUse", "TrashCaptureStatus",
                 "TrashCaptureStatusSortOrder", "AssessmentScore", "CurrentLoadingRate", "LoadingRateDelta",
             ],
-            PublicAttributes: null,
+            PublicAttributes:
+            [
+                "TrashGeneratingUnitID", "TreatmentBMPID", "TreatmentBMPName", "StormwaterJurisdictionID", "OrganizationID", "OrganizationName",
+                "PriorityLandUseTypeDisplayName", "PriorityLandUseTypeID", "CurrentLoadingRate", "ProgressLoadingRate", "LoadingRateDelta", "LandUseBlockID",
+                "TrashCaptureStatus", "TrashCaptureStatusSortOrder", "AssessmentScore", "IsPriorityLandUse",
+            ],
             MinZoom: 7,
             MaxZoom: 16,
             Filters:
@@ -288,7 +314,13 @@ public static class NeptuneMapLayers
                 "LandUseBasedWaterQualityNeedScore", "ReceivingWaterScore", "StrategicallyEffectiveAreaScore",
                 "PC_BAC_PCT", "PC_MET_PCT", "PC_NUT_PCT", "PC_TSS_PCT", "PC_VOL_PCT",
             ],
-            PublicAttributes: null,
+            // The same columns, which are the GeoServer layer's.
+            PublicAttributes:
+            [
+                "OCTAPrioritizationID", "OCTAPrioritizationKey", "CatchIDN", "Watershed", "TransportationNexusScore",
+                "LandUseBasedWaterQualityNeedScore", "ReceivingWaterScore", "StrategicallyEffectiveAreaScore",
+                "PC_BAC_PCT", "PC_MET_PCT", "PC_NUT_PCT", "PC_TSS_PCT", "PC_VOL_PCT",
+            ],
             MinZoom: 7,
             MaxZoom: 14,
             Filters: [Filter.IntList("ids", "OCTAPrioritizationID")],

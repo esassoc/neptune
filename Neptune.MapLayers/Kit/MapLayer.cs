@@ -122,9 +122,18 @@ public sealed record MapLayer(
     LayerAccess Access,
     string? Where = null,
     string? TenantColumn = null,
-    MapLayerOverview? Overview = null)
+    MapLayerOverview? Overview = null) : IMapLayerSource
 {
     private static readonly Regex Identifier = new("^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.Compiled);
+
+    string IMapLayerSource.Name => Key.ToString();
+
+    string IMapLayerSource.QuotedView => QuotedView;
+
+    MapLayerStoredShape? IMapLayerSource.StoredShape => Overview?.StoredShape;
+
+    /// <summary>True for a plain SQL identifier, which the query builder may bracket-quote without escaping.</summary>
+    internal static bool IsIdentifier(string value) => Identifier.IsMatch(value);
 
     /// <summary>The name of the layer inside a vector tile or a PMTiles file.</summary>
     public string SourceLayerName => Key.ToString();

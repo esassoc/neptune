@@ -772,7 +772,7 @@ public class MapLayerEndpointTests
     [TestMethod]
     public async Task ReaderRole_IsGrantedExactlyTheRegisteredViewsAndTheVersionTable()
     {
-        var expected = NeptuneMapLayers.CreateRegistry().Layers.Select(l => l.View).Append("dbo.MapLayerVersion")
+        var expected = NeptuneMapLayers.CreateRegistry().Layers.Select(l => l.View).Concat(NeptuneOgcCollections.All.Select(c => c.View)).Append("dbo.MapLayerVersion")
             .Select(v => v.ToLowerInvariant()).OrderBy(v => v).ToList();
 
         var granted = new List<string>();
@@ -800,7 +800,7 @@ public class MapLayerEndpointTests
         }
 
         CollectionAssert.AreEqual(expected, granted.OrderBy(v => v).ToList(),
-            "Security/MapLayerReader.sql must grant SELECT on every registered layer view and on nothing else.");
+            "Security/MapLayerReader.sql must grant SELECT on every registered layer view and published collection view, and on nothing else.");
     }
 
     [TestMethod]
@@ -832,6 +832,11 @@ public class MapLayerEndpointTests
                 {
                     // The same shape of statement the tile endpoint runs.
                     await ExecuteAsync($"select top (1) [{layer.IDColumn}], [{layer.GeometryColumn}].STAsBinary() from {layer.View}");
+                }
+
+                foreach (var collection in NeptuneOgcCollections.All)
+                {
+                    await ExecuteAsync($"select top (1) [{collection.IDColumn}], [{collection.GeometryColumn}].STAsBinary() from {collection.View}");
                 }
 
                 await ExecuteAsync("select [Version] from dbo.MapLayerVersion");

@@ -112,54 +112,83 @@ public sealed class MapLayerReader(IOptions<MapLayerOptions> options, ILogger<Ma
     /// of them, from ids above <paramref name="afterID"/>, and only those meeting <paramref name="area"/>
     /// when one is given. Paging is by id and not by row count, so a page costs the same however deep
     /// into the layer it is, and rows added or removed between two requests don't shift the pages.
+    ///
+    /// The page is read in two steps: its ids first, then the rows in that range of ids. Asked for its first
+    /// rows in id order with every column, a view that works out columns from other tables (the trash
+    /// generating units' view joins fifteen) may work them out for every row before it can sort: measured
+    /// 2026-12-16, 91 s for the first hundred units. The ids alone take 0.7 s, and the rows of a range of
+    /// ids 0.5 s, at any depth into the layer.
     /// </summary>
-    public async Task<MapLayerPage> ReadPageAsync(MapLayer layer, IReadOnlyList<string> attributes, Geometry? area, int? afterID, int limit,
+    public async Task<MapLayerPage> ReadPageAsync(IMapLayerSource layer, IReadOnlyList<string> attributes, Geometry? area, int? afterID, int limit,
         CancellationToken cancellationToken)
     {
-        var filters = new List<BoundFilter>();
-        if (area != null)
+        // Each statement gets parameters of its own: a parameter belongs to one command.
+        List<BoundFilter> Filters()
         {
-            filters.Add(new BoundFilter(
-                $"{MapLayer.Quote(layer.GeometryColumn)}.STIntersects(geometry::STGeomFromText(@area, 4326)) = 1",
-                [new SqlParameter("@area", area.AsText())]));
+            var filters = new List<BoundFilter>();
+            if (area != null)
+            {
+                filters.Add(new BoundFilter(
+                    $"{MapLayer.Quote(layer.GeometryColumn)}.STIntersects(geometry::STGeomFromText(@area, 4326)) = 1",
+                    [new SqlParameter("@area", area.AsText())]));
+            }
+
+            if (afterID.HasValue)
+            {
+                filters.Add(new BoundFilter($"{MapLayer.Quote(layer.IDColumn)} > @afterID", [new SqlParameter("@afterID", afterID.Value)]));
+            }
+
+            return filters;
         }
 
-        if (afterID.HasValue)
+        await using var connection = await MapLayerConnections.OpenAsync(options.Value, cancellationToken);
+
+        // The ids, one more than the page, so the last page can be told from a full one.
+        var ids = new List<int>();
+        await using (var idCommand = connection.CreateCommand())
         {
-            filters.Add(new BoundFilter($"{MapLayer.Quote(layer.IDColumn)} > @afterID", [new SqlParameter("@afterID", afterID.Value)]));
+            var filters = Filters();
+            idCommand.CommandText = BuildSelect(layer, [layer.IDColumn], filters, top: limit + 1, orderByID: true, withGeometry: false);
+            idCommand.CommandTimeout = options.Value.CommandTimeoutSeconds;
+            foreach (var parameter in filters.SelectMany(x => x.Parameters))
+            {
+                idCommand.Parameters.Add(parameter);
+            }
+
+            await using var idReader = await idCommand.ExecuteReaderAsync(cancellationToken);
+            while (await idReader.ReadAsync(cancellationToken))
+            {
+                ids.Add(Convert.ToInt32(idReader.GetValue(0), CultureInfo.InvariantCulture));
+            }
         }
+
+        if (ids.Count == 0)
+        {
+            return new MapLayerPage([], null, 0);
+        }
+
+        // The page ends at its last id. The next page starts after it, whether or not that row's shape can
+        // be read, so an unreadable row is passed over once and not again.
+        var more = ids.Count > limit;
+        var lastID = ids[Math.Min(ids.Count, limit) - 1];
 
         var columns = Columns(layer, attributes);
-        await using var connection = await MapLayerConnections.OpenAsync(options.Value, cancellationToken);
+        var rowFilters = Filters();
+        rowFilters.Add(new BoundFilter($"{MapLayer.Quote(layer.IDColumn)} <= @lastID", [new SqlParameter("@lastID", lastID)]));
         await using var command = connection.CreateCommand();
-
-        // One row more than the page, so the last page can be told from a full one.
-        command.CommandText = BuildSelect(layer, columns, filters, top: limit + 1, orderByID: true);
+        command.CommandText = BuildSelect(layer, columns, rowFilters, top: null, orderByID: true);
         command.CommandTimeout = options.Value.CommandTimeoutSeconds;
-        foreach (var parameter in filters.SelectMany(x => x.Parameters))
+        foreach (var parameter in rowFilters.SelectMany(x => x.Parameters))
         {
             command.Parameters.Add(parameter);
         }
 
         var features = new List<IFeature>();
         var wkbReader = new WKBReader();
-        var rows = 0;
         var skipped = 0;
-        int? lastID = null;
-        var more = false;
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
         {
-            if (rows == limit)
-            {
-                more = true;
-                break;
-            }
-
-            // Rows are counted, and the last id kept, whether or not the shape can be read: the next page
-            // starts after the last row looked at, so an unreadable row is passed over once and not again.
-            rows++;
-            lastID = Convert.ToInt32(reader.GetValue(0), CultureInfo.InvariantCulture);
             var feature = ToFeature(layer, columns, reader, wkbReader, forTile: false);
             if (feature == null)
             {
@@ -172,14 +201,14 @@ public sealed class MapLayerReader(IOptions<MapLayerOptions> options, ILogger<Ma
 
         if (skipped > 0)
         {
-            logger.LogWarning("Map layer {MapLayerKey}: skipped {SkippedRows} row(s) with unreadable geometry.", layer.Key, skipped);
+            logger.LogWarning("Map layer {MapLayerKey}: skipped {SkippedRows} row(s) with unreadable geometry.", layer.Name, skipped);
         }
 
         return new MapLayerPage(features, more ? lastID : null, skipped);
     }
 
     /// <summary>One whole feature by id, with the columns asked for; null when the layer has no such feature.</summary>
-    public async Task<IFeature?> ReadOneAsync(MapLayer layer, IReadOnlyList<string> attributes, int id, CancellationToken cancellationToken)
+    public async Task<IFeature?> ReadOneAsync(IMapLayerSource layer, IReadOnlyList<string> attributes, int id, CancellationToken cancellationToken)
     {
         var byID = new BoundFilter($"{MapLayer.Quote(layer.IDColumn)} = @id", [new SqlParameter("@id", id)]);
         var result = await ReadAsync(layer, attributes, [byID], cap: 1, forTile: false, cancellationToken);
@@ -190,10 +219,10 @@ public sealed class MapLayerReader(IOptions<MapLayerOptions> options, ILogger<Ma
     /// The box around everything in a layer, in degrees; null for a layer with nothing in it. Read from
     /// the stored shape columns where the layer has them, which measures nothing.
     /// </summary>
-    public async Task<Envelope?> ReadExtentAsync(MapLayer layer, CancellationToken cancellationToken)
+    public async Task<Envelope?> ReadExtentAsync(IMapLayerSource layer, CancellationToken cancellationToken)
     {
         var where = string.IsNullOrWhiteSpace(layer.Where) ? "" : $" where ({layer.Where})";
-        var stored = layer.Overview?.StoredShape;
+        var stored = layer.StoredShape;
         await using var connection = await MapLayerConnections.OpenAsync(options.Value, cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandTimeout = options.Value.CommandTimeoutSeconds;
@@ -243,7 +272,7 @@ public sealed class MapLayerReader(IOptions<MapLayerOptions> options, ILogger<Ma
         }
     }
 
-    private async Task<MapLayerReadResult> ReadAsync(MapLayer layer, IReadOnlyList<string> attributes, IReadOnlyList<BoundFilter> filters,
+    private async Task<MapLayerReadResult> ReadAsync(IMapLayerSource layer, IReadOnlyList<string> attributes, IReadOnlyList<BoundFilter> filters,
         int cap, bool forTile, CancellationToken cancellationToken)
     {
         var columns = Columns(layer, attributes);
@@ -428,7 +457,7 @@ public sealed class MapLayerReader(IOptions<MapLayerOptions> options, ILogger<Ma
     }
 
     /// <summary>Reads a shapes statement's rows into <paramref name="features"/>, up to the cap. Returns the rows skipped and whether the cap cut it short.</summary>
-    private async Task<(int Skipped, bool Truncated)> ReadShapesAsync(SqlCommand command, MapLayer layer, List<string> columns, int cap, bool forTile,
+    private async Task<(int Skipped, bool Truncated)> ReadShapesAsync(SqlCommand command, IMapLayerSource layer, List<string> columns, int cap, bool forTile,
         List<IFeature> features, CancellationToken cancellationToken)
     {
         var skipped = 0;
@@ -458,26 +487,27 @@ public sealed class MapLayerReader(IOptions<MapLayerOptions> options, ILogger<Ma
         return (skipped, rows > cap);
     }
 
-    private MapLayerReadResult Finish(MapLayer layer, List<IFeature> features, bool truncated, int skipped, int cap)
+    private MapLayerReadResult Finish(IMapLayerSource layer, List<IFeature> features, bool truncated, int skipped, int cap)
     {
         if (skipped > 0)
         {
-            logger.LogWarning("Map layer {MapLayerKey}: skipped {SkippedRows} row(s) with unreadable geometry.", layer.Key, skipped);
+            logger.LogWarning("Map layer {MapLayerKey}: skipped {SkippedRows} row(s) with unreadable geometry.", layer.Name, skipped);
         }
 
         if (truncated)
         {
-            logger.LogWarning("Map layer {MapLayerKey}: result truncated at {FeatureCap} features.", layer.Key, cap);
+            logger.LogWarning("Map layer {MapLayerKey}: result truncated at {FeatureCap} features.", layer.Name, cap);
         }
 
         return new MapLayerReadResult(features, truncated, skipped);
     }
 
     // The id column always comes first; an attribute list that repeats it doesn't select it twice.
-    private static List<string> Columns(MapLayer layer, IReadOnlyList<string> attributes) =>
+    private static List<string> Columns(IMapLayerSource layer, IReadOnlyList<string> attributes) =>
         new[] { layer.IDColumn }.Concat(attributes.Where(x => !string.Equals(x, layer.IDColumn, StringComparison.OrdinalIgnoreCase))).ToList();
 
-    private static string BuildSelect(MapLayer layer, List<string> columns, IReadOnlyList<BoundFilter> filters, int? top, bool orderByID = false)
+    private static string BuildSelect(IMapLayerSource layer, List<string> columns, IReadOnlyList<BoundFilter> filters, int? top, bool orderByID = false,
+        bool withGeometry = true)
     {
         var geometry = MapLayer.Quote(layer.GeometryColumn);
 
@@ -493,11 +523,11 @@ public sealed class MapLayerReader(IOptions<MapLayerOptions> options, ILogger<Ma
         // The geometry is read as well-known binary and parsed row by row, so one unreadable shape costs a
         // row and not the whole response.
         var order = orderByID ? $" order by {MapLayer.Quote(layer.IDColumn)}" : "";
-        return $"select {topClause}{string.Join(", ", columns.Select(MapLayer.Quote))}, " +
-               $"{geometry}.STAsBinary() as {GeometryAlias} from {layer.QuotedView}{where}{order}";
+        var geometryColumn = withGeometry ? $", {geometry}.STAsBinary() as {GeometryAlias}" : "";
+        return $"select {topClause}{string.Join(", ", columns.Select(MapLayer.Quote))}{geometryColumn} from {layer.QuotedView}{where}{order}";
     }
 
-    private Feature? ToFeature(MapLayer layer, List<string> columns, SqlDataReader reader, WKBReader wkbReader, bool forTile)
+    private Feature? ToFeature(IMapLayerSource layer, List<string> columns, SqlDataReader reader, WKBReader wkbReader, bool forTile)
     {
         // SequentialAccess: columns are read in select order, geometry last.
         var attributes = new AttributesTable();
@@ -533,7 +563,7 @@ public sealed class MapLayerReader(IOptions<MapLayerOptions> options, ILogger<Ma
 
         if (failure != null)
         {
-            logger.LogWarning(failure, "Map layer {MapLayerKey}: unreadable geometry on {IDColumn} {FeatureID}.", layer.Key, layer.IDColumn, id);
+            logger.LogWarning(failure, "Map layer {MapLayerKey}: unreadable geometry on {IDColumn} {FeatureID}.", layer.Name, layer.IDColumn, id);
         }
 
         return null;
