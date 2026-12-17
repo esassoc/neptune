@@ -69,6 +69,144 @@ public static class OgcQuery
     }
 
     /// <summary>
+    /// A bounding box in a projected system (<c>bbox-crs</c>): four numbers, min easting, min northing, max
+    /// easting, max northing, or six with heights, which are ignored. The box is turned into longitude and
+    /// latitude with its edges followed, not only its corners, since a straight edge in one system is a
+    /// curve in the other.
+    /// </summary>
+    public static bool TryParseProjectedBbox(string? bbox, Func<Geometry, Geometry> toCrs84, out Geometry? area, out string? error)
+    {
+        area = null;
+        error = null;
+        if (bbox == null)
+        {
+            return true;
+        }
+
+        error = "bbox must be four numbers, min x,min y,max x,max y, in the units of bbox-crs (or six, with heights).";
+        var parts = bbox.Split(',');
+        if (parts.Length != 4 && parts.Length != 6)
+        {
+            return false;
+        }
+
+        var numbers = new double[parts.Length];
+        for (var i = 0; i < parts.Length; i++)
+        {
+            if (!double.TryParse(parts[i].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out numbers[i]) || !double.IsFinite(numbers[i]))
+            {
+                return false;
+            }
+        }
+
+        var (minX, minY, maxX, maxY) = parts.Length == 4
+            ? (numbers[0], numbers[1], numbers[2], numbers[3])
+            : (numbers[0], numbers[1], numbers[3], numbers[4]);
+        if (minX > maxX || minY > maxY)
+        {
+            return false;
+        }
+
+        const int pointsPerEdge = 16;
+        var ring = new List<Coordinate>(4 * pointsPerEdge + 1);
+        for (var i = 0; i < pointsPerEdge; i++)
+        {
+            ring.Add(new Coordinate(minX + (maxX - minX) * i / pointsPerEdge, minY));
+        }
+
+        for (var i = 0; i < pointsPerEdge; i++)
+        {
+            ring.Add(new Coordinate(maxX, minY + (maxY - minY) * i / pointsPerEdge));
+        }
+
+        for (var i = 0; i < pointsPerEdge; i++)
+        {
+            ring.Add(new Coordinate(maxX - (maxX - minX) * i / pointsPerEdge, maxY));
+        }
+
+        for (var i = 0; i < pointsPerEdge; i++)
+        {
+            ring.Add(new Coordinate(minX, maxY - (maxY - minY) * i / pointsPerEdge));
+        }
+
+        ring.Add(ring[0].Copy());
+        Geometry converted;
+        try
+        {
+            converted = toCrs84(Factory.CreatePolygon(ring.ToArray()));
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or ArithmeticException)
+        {
+            error = "bbox is outside the area bbox-crs covers.";
+            return false;
+        }
+
+        var envelope = converted.EnvelopeInternal;
+        if (converted.Coordinates.Any(c => !double.IsFinite(c.X) || !double.IsFinite(c.Y)) || envelope.MinX < -180 || envelope.MaxX > 180 || envelope.MinY < -90 ||
+            envelope.MaxY > 90)
+        {
+            error = "bbox is outside the area bbox-crs covers.";
+            return false;
+        }
+
+        // A box with no width or no height is given a sliver, as a box in degrees is. It is judged in its own
+        // units too: a line in feet comes back slanted, with an envelope of some width and height, but the
+        // ring traced along it is no polygon the database will take.
+        if (maxX - minX <= 0 || maxY - minY <= 0 || envelope.Width < Sliver || envelope.Height < Sliver)
+        {
+            area = Box(envelope.MinX, envelope.MinY, envelope.MaxX, envelope.MaxY);
+            error = null;
+            return true;
+        }
+
+        converted.SRID = 4326;
+        area = converted;
+        error = null;
+        return true;
+    }
+
+    /// <summary>
+    /// <c>crs</c> or <c>bbox-crs</c>: absent means longitude and latitude (CRS84). Otherwise the URI of CRS84 or
+    /// of one of <paramref name="additional"/>, or its safe CURIE (<c>[EPSG:2230]</c>, <c>[OGC:CRS84]</c>).
+    /// Gives null for CRS84.
+    /// </summary>
+    public static bool TryParseCrs(string? value, string parameter, IEnumerable<OgcCrs> additional, out OgcCrs? crs, out string? error)
+    {
+        crs = null;
+        error = null;
+        if (value == null)
+        {
+            return true;
+        }
+
+        var uri = value.Trim();
+        var curie = SafeCurie.Match(uri);
+        if (curie.Success)
+        {
+            uri = string.Equals(curie.Groups["authority"].Value, "OGC", StringComparison.OrdinalIgnoreCase)
+                ? $"http://www.opengis.net/def/crs/OGC/1.3/{curie.Groups["code"].Value}"
+                : $"http://www.opengis.net/def/crs/{curie.Groups["authority"].Value.ToUpperInvariant()}/0/{curie.Groups["code"].Value}";
+        }
+
+        if (string.Equals(uri, OgcFeaturesEndpoints.Crs84, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        crs = additional.FirstOrDefault(x => string.Equals(x.Uri, uri, StringComparison.OrdinalIgnoreCase));
+        if (crs != null)
+        {
+            return true;
+        }
+
+        var offered = new[] { OgcFeaturesEndpoints.Crs84 }.Concat(additional.Select(x => x.Uri));
+        error = $"{parameter} must be one of the collection's coordinate reference systems: {string.Join(", ", offered)}.";
+        return false;
+    }
+
+    private static readonly Regex SafeCurie = new(@"^\[(?<authority>[A-Za-z]+):(?<code>[A-Za-z0-9]+)\]$", RegexOptions.Compiled);
+
+    /// <summary>
     /// <c>limit</c>: a whole number, one or more. A number above <paramref name="maximum"/> is not an
     /// error; the page holds the maximum. Absent gives <paramref name="defaultLimit"/>.
     /// </summary>

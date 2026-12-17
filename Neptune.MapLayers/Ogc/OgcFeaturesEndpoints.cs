@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,9 +18,10 @@ using NetTopologySuite.Geometries;
 namespace Neptune.MapLayers.Ogc;
 
 /// <summary>
-/// OGC API – Features (Part 1: Core, with GeoJSON) over the layer registry, for people who read the
-/// layers from their own GIS software. It serves the layers whose entries list
-/// <see cref="MapLayer.PublicAttributes"/>, with those columns only, to anyone, read-only.
+/// OGC API – Features (Part 1: Core, with GeoJSON, and Part 2: coordinate reference systems by reference)
+/// over the layer registry, for people who read the layers from their own GIS software. It serves the
+/// layers whose entries list <see cref="MapLayer.PublicAttributes"/>, and the host's own
+/// <see cref="OgcFeaturesOptions.Collections"/>, with their published columns only, to anyone, read-only.
 ///
 /// Nothing here is found by a host on its own. A host that wants the endpoints calls
 /// <see cref="AddOgcFeatures"/> and <see cref="MapOgcFeatures"/>; one that loads the kit's controllers
@@ -34,16 +36,20 @@ public static class OgcFeaturesEndpoints
     /// <summary>The name of the rate-limit policy <see cref="AddOgcFeaturesPolicy"/> adds.</summary>
     public const string RateLimitPolicy = "OgcFeatures";
 
-    /// <summary>The conformance classes the endpoints declare.</summary>
+    /// <summary>The conformance classes the endpoints always declare.</summary>
     public static readonly IReadOnlyList<string> ConformanceClasses =
     [
         "http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/core",
         "http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/geojson",
     ];
 
+    /// <summary>The conformance class declared as well when the host offers <see cref="OgcFeaturesOptions.AdditionalCrs"/>.</summary>
+    public const string CrsConformanceClass = "http://www.opengis.net/spec/ogcapi-features-2/1.0/conf/crs";
+
     private const string Tag = "OGC API - Features";
     private static readonly string[] FormatOnly = ["f"];
-    private static readonly string[] ItemsParameters = ["bbox", "limit", "datetime", "after", "f"];
+    private static readonly string[] ItemParameters = ["f", "crs"];
+    private static readonly string[] ItemsParameters = ["bbox", "bbox-crs", "limit", "datetime", "after", "f", "crs"];
 
     /// <summary>
     /// Registers what the endpoints need beyond <see cref="MapLayerServiceCollectionExtensions.AddMapLayers"/>,
@@ -58,7 +64,9 @@ public static class OgcFeaturesEndpoints
         }
 
         services.TryAddSingleton(TimeProvider.System);
-        services.AddSingleton<OgcCollections>();
+        services.AddSingleton(provider => new OgcCollections(
+            provider.GetRequiredService<MapLayerRegistry>(),
+            provider.GetRequiredService<IOptions<OgcFeaturesOptions>>()));
         // Named constructor: the class has a second one, for a caller that reads boxes and versions its own way.
         services.AddSingleton(provider => new OgcCollectionExtents(
             provider.GetRequiredService<MapLayerReader>(),
@@ -105,7 +113,7 @@ public static class OgcFeaturesEndpoints
         var prefix = endpoints.ServiceProvider.GetRequiredService<IOptions<OgcFeaturesOptions>>().Value.RoutePrefix.Trim('/');
         var group = endpoints.MapGroup("/" + prefix)
             .AllowAnonymous()
-            .RequireCors(policy => policy.AllowAnyOrigin().AllowAnyHeader().WithMethods("GET", "HEAD", "OPTIONS"))
+            .RequireCors(policy => policy.AllowAnyOrigin().AllowAnyHeader().WithMethods("GET", "HEAD", "OPTIONS").WithExposedHeaders("Content-Crs"))
             .WithTags(Tag);
 
         Map(group, "", Landing)
@@ -116,24 +124,25 @@ public static class OgcFeaturesEndpoints
         Map(group, "conformance", Conformance)
             .WithName("OgcConformance")
             .WithSummary("Conformance declaration")
-            .WithDescription("The OGC API – Features conformance classes these endpoints implement: Core and GeoJSON.")
+            .WithDescription("The OGC API – Features conformance classes these endpoints implement: Core and GeoJSON, and coordinate reference systems by reference where other systems are offered.")
             .Produces(StatusCodes.Status200OK, typeof(JsonElement), contentType: JsonContentType);
         Map(group, "collections", Collections)
             .WithName("OgcCollections")
             .WithSummary("Collections")
-            .WithDescription("The published map layers. Each is a collection of features.")
+            .WithDescription("The published layers. Each is a collection of features.")
             .Produces(StatusCodes.Status200OK, typeof(JsonElement), contentType: JsonContentType);
         Map(group, "collections/{collectionId}", Collection)
             .WithName("OgcCollection")
             .WithSummary("One collection")
-            .WithDescription("A published map layer: its title, its extent and the link to its features.")
+            .WithDescription("A published layer: its title, its extent, the coordinate reference systems its features can be asked for in, and the link to its features.")
             .Produces(StatusCodes.Status200OK, typeof(JsonElement), contentType: JsonContentType)
             .Produces(StatusCodes.Status404NotFound, typeof(JsonElement), contentType: JsonContentType);
         Map(group, "collections/{collectionId}/items", Items)
             .WithName("OgcItems")
             .WithSummary("Features of a collection")
-            .WithDescription("A page of the layer's features as GeoJSON, in longitude and latitude (CRS84), in id order. " +
-                             "`bbox` (west,south,east,north) keeps the features that meet a box. `limit` sets the page size; a number above the maximum gets the maximum. " +
+            .WithDescription("A page of the layer's features as GeoJSON, in id order, in longitude and latitude (CRS84) unless `crs` names another of the collection's systems. " +
+                             "`bbox` (west,south,east,north) keeps the features that meet a box, given in degrees unless `bbox-crs` names another system. " +
+                             "`limit` sets the page size; a number above the maximum gets the maximum. " +
                              "Follow the `next` link for the page after; the last page has none. `datetime` is accepted and selects every feature, since the layers carry no dates.")
             .Produces(StatusCodes.Status200OK, typeof(JsonElement), contentType: GeoJsonContentType)
             .Produces(StatusCodes.Status400BadRequest, typeof(JsonElement), contentType: JsonContentType)
@@ -141,7 +150,7 @@ public static class OgcFeaturesEndpoints
         Map(group, "collections/{collectionId}/items/{featureId}", Item)
             .WithName("OgcItem")
             .WithSummary("One feature")
-            .WithDescription("One feature of the layer as GeoJSON, by its id.")
+            .WithDescription("One feature of the layer as GeoJSON, by its id, in longitude and latitude (CRS84) unless `crs` names another of the collection's systems.")
             .Produces(StatusCodes.Status200OK, typeof(JsonElement), contentType: GeoJsonContentType)
             .Produces(StatusCodes.Status404NotFound, typeof(JsonElement), contentType: JsonContentType);
 
@@ -193,18 +202,19 @@ public static class OgcFeaturesEndpoints
         });
     }
 
-    private static IResult Conformance(HttpContext context, string? f)
+    private static IResult Conformance(HttpContext context, string? f, IOptions<OgcFeaturesOptions> options)
     {
         if (Refused(context, f, FormatOnly) is { } refusal)
         {
             return refusal;
         }
 
+        var classes = options.Value.AdditionalCrs.Count > 0 ? ConformanceClasses.Append(CrsConformanceClass) : ConformanceClasses;
         return Json(writer =>
         {
             writer.WriteStartObject();
             writer.WriteStartArray("conformsTo");
-            foreach (var conformanceClass in ConformanceClasses)
+            foreach (var conformanceClass in classes)
             {
                 writer.WriteStringValue(conformanceClass);
             }
@@ -223,7 +233,7 @@ public static class OgcFeaturesEndpoints
         }
 
         var root = Root(context, options.Value);
-        var boxes = new List<(MapLayer Layer, Envelope? Box)>();
+        var boxes = new List<(OgcCollection Layer, Envelope? Box)>();
         foreach (var layer in collections.Published)
         {
             boxes.Add((layer, await extents.GetAsync(layer, context.RequestAborted)));
@@ -238,7 +248,7 @@ public static class OgcFeaturesEndpoints
             writer.WriteStartArray("collections");
             foreach (var (layer, box) in boxes)
             {
-                WriteCollection(writer, root, layer, box);
+                WriteCollection(writer, root, layer, box, options.Value.AdditionalCrs);
             }
 
             writer.WriteEndArray();
@@ -261,11 +271,12 @@ public static class OgcFeaturesEndpoints
 
         var box = await extents.GetAsync(layer, context.RequestAborted);
         var root = Root(context, options.Value);
-        return Json(writer => WriteCollection(writer, root, layer, box));
+        return Json(writer => WriteCollection(writer, root, layer, box, options.Value.AdditionalCrs));
     }
 
-    private static async Task<IResult> Items(HttpContext context, string collectionId, string? bbox, string? limit, string? datetime, string? after, string? f,
-        OgcCollections collections, MapLayerReader reader, IOptions<OgcFeaturesOptions> options, IOptions<MapLayerOptions> mapLayerOptions)
+    private static async Task<IResult> Items(HttpContext context, string collectionId, string? bbox, [FromQuery(Name = "bbox-crs")] string? bboxCrs, string? limit,
+        string? datetime, string? after, string? f, string? crs, OgcCollections collections, MapLayerReader reader, IOptions<OgcFeaturesOptions> options,
+        IOptions<MapLayerOptions> mapLayerOptions)
     {
         if (Refused(context, f, ItemsParameters) is { } refusal)
         {
@@ -277,7 +288,16 @@ public static class OgcFeaturesEndpoints
             return NoSuchCollection(collectionId);
         }
 
-        if (!OgcQuery.TryParseBbox(bbox, out var area, out var error))
+        if (!OgcQuery.TryParseCrs(crs, "crs", options.Value.AdditionalCrs, out var outputCrs, out var error)
+            || !OgcQuery.TryParseCrs(bboxCrs, "bbox-crs", options.Value.AdditionalCrs, out var boxCrs, out error))
+        {
+            return Error(StatusCodes.Status400BadRequest, "InvalidParameterValue", error!);
+        }
+
+        var parsed = boxCrs == null
+            ? OgcQuery.TryParseBbox(bbox, out var area, out error)
+            : OgcQuery.TryParseProjectedBbox(bbox, boxCrs.ToCrs84(), out area, out error);
+        if (!parsed)
         {
             return Error(StatusCodes.Status400BadRequest, "InvalidParameterValue", error!);
         }
@@ -295,9 +315,10 @@ public static class OgcFeaturesEndpoints
                 "datetime must be a date-time (2026-01-31T00:00:00Z) or an interval of two, start/end, either of which may be \"..\".");
         }
 
-        var page = await reader.ReadPageAsync(layer, layer.PublicAttributes!, area, afterID, pageSize, context.RequestAborted);
+        var page = await reader.ReadPageAsync(layer, layer.Attributes, area, afterID, pageSize, context.RequestAborted);
+        Project(page.Features, outputCrs);
 
-        var collectionUrl = $"{Root(context, options.Value)}/collections/{OgcCollections.IdOf(layer)}";
+        var collectionUrl = $"{Root(context, options.Value)}/collections/{layer.Id}";
         var itemsUrl = $"{collectionUrl}/items";
         string? nextUrl = null;
         if (page.NextAfterID.HasValue)
@@ -306,6 +327,16 @@ public static class OgcFeaturesEndpoints
             if (bbox != null)
             {
                 query.Add($"bbox={Uri.EscapeDataString(bbox)}");
+            }
+
+            if (bboxCrs != null)
+            {
+                query.Add($"bbox-crs={Uri.EscapeDataString(bboxCrs)}");
+            }
+
+            if (crs != null)
+            {
+                query.Add($"crs={Uri.EscapeDataString(crs)}");
             }
 
             if (datetime != null)
@@ -323,6 +354,7 @@ public static class OgcFeaturesEndpoints
         }
 
         context.Response.Headers.CacheControl = "no-cache";
+        context.Response.Headers["Content-Crs"] = $"<{outputCrs?.Uri ?? Crs84}>";
         return Json(writer =>
         {
             writer.WriteStartObject();
@@ -349,10 +381,10 @@ public static class OgcFeaturesEndpoints
         }, GeoJsonContentType);
     }
 
-    private static async Task<IResult> Item(HttpContext context, string collectionId, string featureId, string? f, OgcCollections collections, MapLayerReader reader,
-        IOptions<OgcFeaturesOptions> options)
+    private static async Task<IResult> Item(HttpContext context, string collectionId, string featureId, string? f, string? crs, OgcCollections collections,
+        MapLayerReader reader, IOptions<OgcFeaturesOptions> options)
     {
-        if (Refused(context, f, FormatOnly) is { } refusal)
+        if (Refused(context, f, ItemParameters) is { } refusal)
         {
             return refusal;
         }
@@ -362,25 +394,48 @@ public static class OgcFeaturesEndpoints
             return NoSuchCollection(collectionId);
         }
 
+        if (!OgcQuery.TryParseCrs(crs, "crs", options.Value.AdditionalCrs, out var outputCrs, out var error))
+        {
+            return Error(StatusCodes.Status400BadRequest, "InvalidParameterValue", error!);
+        }
+
         // Ids are whole numbers; anything else names no feature.
         var feature = int.TryParse(featureId, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var id)
-            ? await reader.ReadOneAsync(layer, layer.PublicAttributes!, id, context.RequestAborted)
+            ? await reader.ReadOneAsync(layer, layer.Attributes, id, context.RequestAborted)
             : null;
         if (feature == null)
         {
             return Error(StatusCodes.Status404NotFound, "NotFound", $"The collection has no feature \"{featureId}\".");
         }
 
-        var collectionUrl = $"{Root(context, options.Value)}/collections/{OgcCollections.IdOf(layer)}";
+        Project([feature], outputCrs);
+        var collectionUrl = $"{Root(context, options.Value)}/collections/{layer.Id}";
         context.Response.Headers.CacheControl = "no-cache";
+        context.Response.Headers["Content-Crs"] = $"<{outputCrs?.Uri ?? Crs84}>";
         return Json(writer => WriteFeature(writer, layer, feature, links: linkWriter =>
         {
-            WriteLink(linkWriter, $"{collectionUrl}/items/{id.ToString(CultureInfo.InvariantCulture)}", "self", GeoJsonContentType, "This feature");
+            var self = $"{collectionUrl}/items/{id.ToString(CultureInfo.InvariantCulture)}";
+            WriteLink(linkWriter, crs == null ? self : $"{self}?crs={Uri.EscapeDataString(crs)}", "self", GeoJsonContentType, "This feature");
             WriteLink(linkWriter, collectionUrl, "collection", JsonContentType, "The collection this feature belongs to");
         }), GeoJsonContentType);
     }
 
     // ---- what the handlers share ----
+
+    /// <summary>Puts the features' shapes into <paramref name="crs"/>; null leaves them in longitude and latitude.</summary>
+    private static void Project(IEnumerable<IFeature> features, OgcCrs? crs)
+    {
+        if (crs == null)
+        {
+            return;
+        }
+
+        var fromCrs84 = crs.FromCrs84();
+        foreach (var feature in features)
+        {
+            feature.Geometry = fromCrs84(feature.Geometry);
+        }
+    }
 
     /// <summary>The refusal for a request that asks for another format or sends a parameter the endpoint does not define; null when it does neither.</summary>
     private static IResult? Refused(HttpContext context, string? f, IReadOnlyCollection<string> defined)
@@ -455,12 +510,12 @@ public static class OgcFeaturesEndpoints
         writer.WriteEndObject();
     }
 
-    private static void WriteCollection(Utf8JsonWriter writer, string root, MapLayer layer, Envelope? box)
+    private static void WriteCollection(Utf8JsonWriter writer, string root, OgcCollection layer, Envelope? box, IEnumerable<OgcCrs> additionalCrs)
     {
-        var id = OgcCollections.IdOf(layer);
+        var id = layer.Id;
         writer.WriteStartObject();
         writer.WriteString("id", id);
-        writer.WriteString("title", OgcCollections.TitleOf(layer));
+        writer.WriteString("title", layer.Title);
         writer.WriteString("itemType", "feature");
         if (box is { IsNull: false })
         {
@@ -481,7 +536,13 @@ public static class OgcFeaturesEndpoints
 
         writer.WriteStartArray("crs");
         writer.WriteStringValue(Crs84);
+        foreach (var crs in additionalCrs)
+        {
+            writer.WriteStringValue(crs.Uri);
+        }
+
         writer.WriteEndArray();
+        writer.WriteString("storageCrs", Crs84);
         writer.WriteStartArray("links");
         WriteLink(writer, $"{root}/collections/{id}", "self", JsonContentType, "This collection");
         WriteLink(writer, $"{root}/collections/{id}/items", "items", GeoJsonContentType, "The features of this collection");
@@ -489,7 +550,7 @@ public static class OgcFeaturesEndpoints
         writer.WriteEndObject();
     }
 
-    private static void WriteFeature(Utf8JsonWriter writer, MapLayer layer, IFeature feature, Action<Utf8JsonWriter>? links)
+    private static void WriteFeature(Utf8JsonWriter writer, OgcCollection layer, IFeature feature, Action<Utf8JsonWriter>? links)
     {
         writer.WriteStartObject();
         writer.WriteString("type", "Feature");
@@ -505,7 +566,7 @@ public static class OgcFeaturesEndpoints
 
         // The published columns and nothing else: the reader selected exactly these, plus the id above.
         writer.WriteStartObject("properties");
-        foreach (var name in layer.PublicAttributes!)
+        foreach (var name in layer.Attributes)
         {
             writer.WritePropertyName(name);
             var value = feature.Attributes.GetOptionalValue(name);

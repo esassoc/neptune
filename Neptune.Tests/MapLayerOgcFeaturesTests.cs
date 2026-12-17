@@ -55,7 +55,7 @@ public class MapLayerOgcFeaturesTests
         [
             real.Get(MapLayerKey.Delineations) with { PublicAttributes = PublishedDelineationColumns },
             real.Get(MapLayerKey.OnlandVisualTrashAssessmentAreas) with { PublicAttributes = ["OnlandVisualTrashAssessmentAreaName"] },
-            real.Get(MapLayerKey.Parcels),
+            real.Get(MapLayerKey.Parcels) with { PublicAttributes = null },
             real.Get(MapLayerKey.Jurisdictions) with { PublicAttributes = ["StormwaterJurisdictionID"], Access = LayerAccess.Authenticated },
         ]);
     }
@@ -204,28 +204,204 @@ public class MapLayerOgcFeaturesTests
         Assert.AreEqual("http://localhost/ogc/collections", Link(json.RootElement, "self"));
     }
 
-    [TestMethod]
-    public async Task Collections_OfNeptunesOwnRegistry_AreNone()
+    /// <summary>
+    /// What Neptune publishes: the GeoServer layers outside GIS users read, by collection id, with the fields
+    /// GeoServer served, in its order. Parcels leave out the address and zip code. Changing this list is a
+    /// decision about what outside consumers may read.
+    /// </summary>
+    private static readonly Dictionary<string, string[]> NeptunesCollections = new()
     {
-        // Which layers and columns go to outside consumers is not decided, so the registry publishes nothing.
-        Assert.IsFalse(NeptuneMapLayers.CreateRegistry().Layers.Any(OgcCollections.IsPublished),
-            "A layer of the registry is published. That is a decision about what outside consumers may read: add its collection to these tests.");
+        ["Delineations"] =
+        [
+            "PrimaryKey", "DelineationID", "WaterQualityManagementPlanID", "DelineationType", "TreatmentBMPID", "StormwaterJurisdictionID",
+            "TreatmentBMPName", "OrganizationName", "DelineationStatus", "IsAnalyzedInModelingModule",
+        ],
+        ["Jurisdictions"] = ["StormwaterJurisdictionID", "OrganizationID", "StateProvinceID"],
+        ["LandUseBlocks"] = ["PrimaryKey", "LandUseBlockID", "PriorityLandUseTypeID", "LandUseDescription", "PermitTypeID", "StormwaterJurisdictionID"],
+        ["LoadGeneratingUnits"] =
+        [
+            "LoadGeneratingUnitID", "ModelBasinID", "RegionalSubbasinID", "DelineationID", "WaterQualityManagementPlanID", "IsEmptyResponseFromHRUService",
+            "DateHRURequested",
+        ],
+        ["MaskLayers"] = [],
+        ["OCTAPrioritizations"] =
+        [
+            "OCTAPrioritizationID", "OCTAPrioritizationKey", "CatchIDN", "Watershed", "TransportationNexusScore", "LandUseBasedWaterQualityNeedScore",
+            "ReceivingWaterScore", "StrategicallyEffectiveAreaScore", "PC_BAC_PCT", "PC_MET_PCT", "PC_NUT_PCT", "PC_TSS_PCT", "PC_VOL_PCT",
+        ],
+        ["OnlandVisualTrashAssessmentAreas"] =
+        [
+            "OnlandVisualTrashAssessmentAreaID", "OnlandVisualTrashAssessmentAreaName", "StormwaterJurisdictionID", "StormwaterJurisdictionName",
+            "Score", "BaselineScore", "ProgressScore", "OnlandVisualTrashAssessmentID", "CompletedDate", "IsProgressAssessment",
+        ],
+        ["Parcels"] = ["ParcelID", "ParcelNumber", "ParcelArea", "WQMPCount"],
+        ["RegionalSubbasins"] = ["RegionalSubbasinID", "OCSurveyCatchmentID", "OCSurveyDownstreamCatchmentID", "DrainID", "Watershed", "Area"],
+        ["TrashGeneratingUnits"] =
+        [
+            "TrashGeneratingUnitID", "TreatmentBMPID", "TreatmentBMPName", "StormwaterJurisdictionID", "OrganizationID", "OrganizationName",
+            "PriorityLandUseTypeDisplayName", "PriorityLandUseTypeID", "CurrentLoadingRate", "ProgressLoadingRate", "LoadingRateDelta", "LandUseBlockID",
+            "TrashCaptureStatus", "TrashCaptureStatusSortOrder", "AssessmentScore", "IsPriorityLandUse",
+        ],
+        ["TreatmentBMPDelineations"] = ["PrimaryKey", "TreatmentBMPID", "TreatmentBMPName", "ProjectName"],
+        ["TreatmentBMPPointLocations"] = ["PrimaryKey", "TreatmentBMPName", "ProjectName"],
+        ["WaterQualityManagementPlans"] =
+        [
+            "PrimaryKey", "WaterQualityManagementPlanID", "StormwaterJurisdictionID", "OrganizationName", "TrashCaptureEffectiveness",
+            "TrashCaptureStatusTypeDisplayName", "TrashCaptureStatusTypeID", "TrashCaptureStatusTypeColorCode",
+        ],
+        ["Watersheds"] = ["WatershedID", "WatershedName"],
+    };
 
-        var host = await StartHostAsync(NeptuneMapLayers.CreateRegistry());
+    private const string Epsg2230 = "http://www.opengis.net/def/crs/EPSG/0/2230";
+
+    /// <summary>Neptune's own settings, as the external API makes them.</summary>
+    private static void NeptunesOptions(OgcFeaturesOptions options)
+    {
+        foreach (var collection in NeptuneOgcCollections.All)
+        {
+            options.Collections.Add(collection);
+        }
+
+        options.AdditionalCrs.Add(NeptuneOgcCollections.CaliforniaZone6Feet);
+    }
+
+    [TestMethod]
+    public async Task Collections_OfNeptune_AreTheGeoServerLayersWithTheirFields()
+    {
+        var host = await StartHostAsync(NeptuneMapLayers.CreateRegistry(), configure: NeptunesOptions);
         try
         {
             using var client = host.GetTestClient();
             using var json = await GetJsonAsync(client, "ogc/collections");
-            Assert.AreEqual(0, json.RootElement.GetProperty("collections").GetArrayLength());
-            Assert.AreEqual(HttpStatusCode.NotFound, (await client.GetAsync("ogc/collections/Delineations")).StatusCode);
-            Assert.AreEqual(HttpStatusCode.NotFound, (await client.GetAsync("ogc/collections/Delineations/items")).StatusCode);
-            Assert.AreEqual(HttpStatusCode.NotFound, (await client.GetAsync("ogc/collections/Parcels/items/1")).StatusCode);
+            var ids = json.RootElement.GetProperty("collections").EnumerateArray().Select(c => c.GetProperty("id").GetString()).ToList();
+            CollectionAssert.AreEqual(NeptunesCollections.Keys.OrderBy(x => x, StringComparer.Ordinal).ToList(), ids);
+            Assert.AreEqual(HttpStatusCode.NotFound, (await client.GetAsync("ogc/collections/ParcelsWithWaterQualityManagementPlans")).StatusCode,
+                "A layer that lists no public columns is not published.");
+
+            // One feature of each, read through the real view: the published fields, and nothing else, in order.
+            foreach (var (id, fields) in NeptunesCollections)
+            {
+                using var page = await GetJsonAsync(client, $"ogc/collections/{id}/items?limit=1");
+                var features = page.RootElement.GetProperty("features");
+                if (features.GetArrayLength() == 0)
+                {
+                    continue;
+                }
+
+                var names = features[0].GetProperty("properties").EnumerateObject().Select(p => p.Name).ToList();
+                CollectionAssert.AreEqual(fields, names, id);
+            }
         }
         finally
         {
             await host.StopAsync();
             host.Dispose();
         }
+    }
+
+    [TestMethod]
+    public async Task Crs_NeptunesCollections_CanBeReadInCaliforniaZone6Feet()
+    {
+        var known = Known();
+        var host = await StartHostAsync(NeptuneMapLayers.CreateRegistry(), configure: NeptunesOptions);
+        try
+        {
+            using var client = host.GetTestClient();
+            using (var conformance = await GetJsonAsync(client, "ogc/conformance"))
+            {
+                CollectionAssert.Contains(conformance.RootElement.GetProperty("conformsTo").EnumerateArray().Select(x => x.GetString()).ToList(),
+                    OgcFeaturesEndpoints.CrsConformanceClass);
+            }
+
+            using (var collection = await GetJsonAsync(client, "ogc/collections/Delineations"))
+            {
+                CollectionAssert.AreEqual(new[] { OgcFeaturesEndpoints.Crs84, Epsg2230 },
+                    collection.RootElement.GetProperty("crs").EnumerateArray().Select(x => x.GetString()).ToList());
+                Assert.AreEqual(OgcFeaturesEndpoints.Crs84, collection.RootElement.GetProperty("storageCrs").GetString());
+            }
+
+            // A box of 20 feet around a point inside the known delineation, given in feet, finds it; and its
+            // shape comes back in feet, near that point.
+            var point = NeptuneOgcCollections.CaliforniaZone6Feet.FromCrs84()(
+                new NetTopologySuite.Geometries.Point(known.Longitude, known.Latitude)).Coordinate;
+            var box = string.Join(",", new[] { point.X - 10, point.Y - 10, point.X + 10, point.Y + 10 }.Select(x => x.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            var response = await client.GetAsync($"ogc/collections/Delineations/items?bbox={box}&bbox-crs={Uri.EscapeDataString(Epsg2230)}&crs=%5BEPSG:2230%5D&limit=1000");
+            var body = await response.Content.ReadAsStringAsync();
+            Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, body);
+            Assert.AreEqual($"<{Epsg2230}>", string.Join("", response.Headers.GetValues("Content-Crs")));
+            using (var page = JsonDocument.Parse(body))
+            {
+                var feature = page.RootElement.GetProperty("features").EnumerateArray().Single(f => f.GetProperty("id").GetInt32() == known.DelineationID);
+                var coordinates = feature.GetProperty("geometry").GetRawText();
+                var first = JsonSerializer.Deserialize<NetTopologySuite.Geometries.Geometry>(coordinates, MapLayerGeoJson.Options)!;
+                Assert.IsTrue(first.EnvelopeInternal.Contains(point), $"The shape in feet should hold the point it was found by: {first.EnvelopeInternal} and {point}.");
+            }
+
+            // A box with no width, a line in feet, is read as a sliver and not refused by the database.
+            var line = string.Join(",", new[] { point.X, point.Y - 10, point.X, point.Y + 10 }.Select(x => x.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            var lineResponse = await client.GetAsync($"ogc/collections/Delineations/items?bbox={line}&bbox-crs=%5BEPSG:2230%5D&limit=1000");
+            var lineBody = await lineResponse.Content.ReadAsStringAsync();
+            Assert.AreEqual(HttpStatusCode.OK, lineResponse.StatusCode, lineBody);
+            using (var page = JsonDocument.Parse(lineBody))
+            {
+                Assert.IsTrue(page.RootElement.GetProperty("features").EnumerateArray().Any(f => f.GetProperty("id").GetInt32() == known.DelineationID),
+                    "A line through the delineation finds it.");
+            }
+
+            // The next page asks for the same system.
+            using (var page = await GetJsonAsync(client, "ogc/collections/Delineations/items?limit=1&crs=%5BEPSG:2230%5D"))
+            {
+                if (HasLink(page.RootElement, "next"))
+                {
+                    StringAssert.Contains(Link(page.RootElement, "next"), "crs=%5BEPSG%3A2230%5D");
+                }
+            }
+
+            // One feature, in feet.
+            var item = await client.GetAsync($"ogc/collections/Delineations/items/{known.DelineationID}?crs={Uri.EscapeDataString(Epsg2230)}");
+            Assert.AreEqual(HttpStatusCode.OK, item.StatusCode);
+            Assert.AreEqual($"<{Epsg2230}>", string.Join("", item.Headers.GetValues("Content-Crs")));
+
+            // A system the collection does not offer is refused.
+            Assert.AreEqual(HttpStatusCode.BadRequest, (await client.GetAsync("ogc/collections/Delineations/items?crs=http://www.opengis.net/def/crs/EPSG/0/4326")).StatusCode);
+            Assert.AreEqual(HttpStatusCode.BadRequest, (await client.GetAsync("ogc/collections/Delineations/items?bbox=1,2,3,4&bbox-crs=%5BEPSG:2771%5D")).StatusCode);
+            Assert.AreEqual(HttpStatusCode.BadRequest, (await client.GetAsync($"ogc/collections/Delineations/items/{known.DelineationID}?crs=%5BEPSG:2771%5D")).StatusCode);
+        }
+        finally
+        {
+            await host.StopAsync();
+            host.Dispose();
+        }
+    }
+
+    [TestMethod]
+    public void Crs_CaliforniaZone6Feet_GivesWhatGeoServerGave()
+    {
+        // A BMP's location as GeoServer served it on 2026-12-16, in degrees and in EPSG:2230.
+        var degrees = new NetTopologySuite.Geometries.Point(-117.68979939, 33.62487928);
+        var feet = NeptuneOgcCollections.CaliforniaZone6Feet.FromCrs84()(degrees).Coordinate;
+        Assert.AreEqual(6123384.2728965, feet.X, 0.05);
+        Assert.AreEqual(2174023.19824211, feet.Y, 0.05);
+
+        var back = NeptuneOgcCollections.CaliforniaZone6Feet.ToCrs84()(new NetTopologySuite.Geometries.Point(feet.X, feet.Y)).Coordinate;
+        Assert.AreEqual(degrees.X, back.X, 1e-6);
+        Assert.AreEqual(degrees.Y, back.Y, 1e-6);
+    }
+
+    [TestMethod]
+    public void Collections_ACollectionWithAMapLayersKey_IsRefused()
+    {
+        var registry = NeptuneMapLayers.CreateRegistry();
+        var clash = new OgcCollection("Delineations", "Delineations", "dbo.vMapLayerDelineation", "DelineationID", "DelineationGeometry", ["DelineationType"]);
+        Assert.ThrowsExactly<InvalidOperationException>(() => new OgcCollections(registry, [clash]));
+        Assert.ThrowsExactly<InvalidOperationException>(() => new OgcCollections(registry, [clash with { VersionKey = MapLayerKey.Delineations }]));
+
+        // Nor the key of a layer that is not published, whatever its extent follows.
+        var unpublished = new OgcCollection("ParcelsWithWaterQualityManagementPlans", "Parcels", "dbo.vMapLayerParcel", "ParcelID", "ParcelGeometry", ["ParcelNumber"],
+            VersionKey: MapLayerKey.Delineations);
+        Assert.ThrowsExactly<InvalidOperationException>(() => new OgcCollections(registry, [unpublished]));
+        Assert.ThrowsExactly<InvalidOperationException>(() => new OgcCollections(registry, [NeptuneOgcCollections.All[0], NeptuneOgcCollections.All[0]]));
+        Assert.ThrowsExactly<InvalidOperationException>(() => new OgcCollections(registry, [NeptuneOgcCollections.All[0] with { View = "dbo.v; drop table x" }]));
     }
 
     [TestMethod]
@@ -506,6 +682,8 @@ public class MapLayerOgcFeaturesTests
         var response = await _client.SendAsync(request);
         Assert.AreEqual("*", response.Headers.GetValues("Access-Control-Allow-Origin").Single());
         Assert.IsFalse(response.Headers.Contains("Access-Control-Allow-Credentials"));
+        CollectionAssert.Contains(response.Headers.GetValues("Access-Control-Expose-Headers").SelectMany(x => x.Split(',')).Select(x => x.Trim()).ToList(),
+            "Content-Crs", "A browser may read which system the coordinates are in.");
 
         Assert.AreEqual(HttpStatusCode.MethodNotAllowed, (await _client.PostAsync("ogc/collections/Delineations/items", new StringContent("{}"))).StatusCode);
         Assert.AreEqual(HttpStatusCode.MethodNotAllowed, (await _client.DeleteAsync("ogc/collections/Delineations/items/1")).StatusCode);
@@ -640,7 +818,7 @@ public class MapLayerOgcFeaturesTests
     [TestMethod]
     public async Task Extent_RequestsThatArriveTogether_ReadTheLayerOnce()
     {
-        var layer = TestRegistry().Get(MapLayerKey.Delineations);
+        var layer = OgcCollection.FromMapLayer(TestRegistry().Get(MapLayerKey.Delineations));
         var reads = 0;
         var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var extents = new OgcCollectionExtents(
@@ -666,7 +844,7 @@ public class MapLayerOgcFeaturesTests
     [TestMethod]
     public async Task Extent_IsReadAgainWhenTheLayersDataChanges()
     {
-        var layer = TestRegistry().Get(MapLayerKey.Delineations);
+        var layer = OgcCollection.FromMapLayer(TestRegistry().Get(MapLayerKey.Delineations));
         var reads = 0;
         var version = 7L;
         var extents = new OgcCollectionExtents(
@@ -684,7 +862,7 @@ public class MapLayerOgcFeaturesTests
     [TestMethod]
     public async Task Extent_AFailedRead_IsNotRepeatedByTheRequestsWaitingOnIt_AndIsTriedAgainAfterAMinute()
     {
-        var layer = TestRegistry().Get(MapLayerKey.Delineations);
+        var layer = OgcCollection.FromMapLayer(TestRegistry().Get(MapLayerKey.Delineations));
         var reads = 0;
         var fail = true;
         var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -810,11 +988,13 @@ public class MapLayerOgcFeaturesTests
     public void Titles_AreTheLayerKeyAsWords()
     {
         var registry = NeptuneMapLayers.CreateRegistry();
+        string TitleOf(MapLayerKey key) => OgcCollection.FromMapLayer(registry.Get(key)).Title;
 
-        Assert.AreEqual("Delineations", OgcCollections.TitleOf(registry.Get(MapLayerKey.Delineations)));
-        Assert.AreEqual("Land Use Blocks", OgcCollections.TitleOf(registry.Get(MapLayerKey.LandUseBlocks)));
-        Assert.AreEqual("Water Quality Management Plans", OgcCollections.TitleOf(registry.Get(MapLayerKey.WaterQualityManagementPlans)));
-        Assert.AreEqual("OCTA Prioritizations", OgcCollections.TitleOf(registry.Get(MapLayerKey.OCTAPrioritizations)));
+        Assert.AreEqual("Delineations", TitleOf(MapLayerKey.Delineations));
+        Assert.AreEqual("Land Use Blocks", TitleOf(MapLayerKey.LandUseBlocks));
+        Assert.AreEqual("Water Quality Management Plans", TitleOf(MapLayerKey.WaterQualityManagementPlans));
+        Assert.AreEqual("OCTA Prioritizations", TitleOf(MapLayerKey.OCTAPrioritizations));
+        Assert.AreEqual("Treatment BMP Point Locations", OgcCollections.TitleOf("TreatmentBMPPointLocations"));
     }
 
     [TestMethod]

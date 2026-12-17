@@ -13,6 +13,7 @@ using Neptune.ExternalAPI.Filters;
 using Neptune.ExternalAPI.Logging;
 using Neptune.ExternalAPI.Middleware;
 using Neptune.MapLayers.Kit;
+using Neptune.MapLayers.Layers;
 using Neptune.MapLayers.Ogc;
 using Scalar.AspNetCore;
 using Serilog;
@@ -70,9 +71,10 @@ builder.Services.AddSingleton(_ => new AzureBlobStorageService(configuration.Azu
 
 // NPT-1165: OGC API – Features over the map-layer registry, for people who read the layers from their
 // own GIS software. Only layers whose registry entry lists PublicAttributes are served, with those
-// columns only. The endpoints take no API key, so they read the database through the map layers' own
-// read-only connection and never through the application's. The connection is resolved when a layer is
-// first read and not here, so a missing setting fails those endpoints and leaves the rest of the API up.
+// columns only, plus the collections of NeptuneOgcCollections. The endpoints take no API key, so they
+// read the database through the map layers' own read-only connection and never through the
+// application's. The connection is resolved when a layer is first read and not here, so a missing
+// setting fails those endpoints and leaves the rest of the API up.
 var isDevelopment = builder.Environment.IsDevelopment();
 var environmentName = builder.Environment.EnvironmentName;
 builder.Services.AddMapLayers(options =>
@@ -88,6 +90,13 @@ builder.Services.AddOgcFeatures(options =>
     options.Description = "Published map layers of the Orange County Stormwater Tools, as OGC API – Features. Read-only; no API key is needed.";
     options.ServiceDescriptionPath = "/openapi/v1.json";
     options.ServiceDocumentationPath = "/docs";
+    // The GeoServer layers no map draws, and the state plane system outside users read GeoServer's layers in.
+    foreach (var collection in NeptuneOgcCollections.All)
+    {
+        options.Collections.Add(collection);
+    }
+
+    options.AdditionalCrs.Add(NeptuneOgcCollections.CaliforniaZone6Feet);
 });
 
 // One address may make so many requests a minute to the OGC endpoints. The address is the caller's own
