@@ -21,6 +21,10 @@ namespace Neptune.MapLayers.Ogc;
 /// The map layer whose data version tells when the collection's extent has to be read again. A collection
 /// with none has its extent read again every hour.
 /// </param>
+/// <param name="ScopeColumn">
+/// The column that decides which rows a caller may read (<see cref="OgcScope"/>), or null when every caller
+/// reads the whole collection. It need not be published.
+/// </param>
 public sealed record OgcCollection(
     string Id,
     string Title,
@@ -30,7 +34,8 @@ public sealed record OgcCollection(
     IReadOnlyList<string> Attributes,
     string? Where = null,
     MapLayerStoredShape? StoredShape = null,
-    MapLayerKey? VersionKey = null) : IMapLayerSource
+    MapLayerKey? VersionKey = null,
+    string? ScopeColumn = null) : IMapLayerSource
 {
     string IMapLayerSource.Name => Id;
 
@@ -46,7 +51,8 @@ public sealed record OgcCollection(
         Attributes: layer.PublicAttributes ?? throw new InvalidOperationException($"{layer.Key} lists no public columns, so it is not published."),
         Where: layer.Where,
         StoredShape: layer.Overview?.StoredShape,
-        VersionKey: layer.Key);
+        VersionKey: layer.Key,
+        ScopeColumn: layer.PublicScopeColumn);
 
     /// <summary>
     /// Throws if any name is not a plain SQL identifier. Names are written in code, so this guards against
@@ -57,7 +63,7 @@ public sealed record OgcCollection(
         var viewParts = View.Split('.');
         Require(viewParts.Length == 2 && viewParts.All(MapLayer.IsIdentifier), $"View must be schema.name, got \"{View}\".");
         Require(MapLayer.IsIdentifier(Id), $"the id \"{Id}\" is not a plain identifier.");
-        foreach (var column in new[] { IDColumn, GeometryColumn }.Concat(Attributes).Concat(StoredShape?.Columns ?? []))
+        foreach (var column in new[] { IDColumn, GeometryColumn }.Concat(Attributes).Concat(StoredShape?.Columns ?? []).Concat(ScopeColumn == null ? [] : [ScopeColumn]))
         {
             Require(MapLayer.IsIdentifier(column), $"column \"{column}\" is not a plain identifier.");
         }

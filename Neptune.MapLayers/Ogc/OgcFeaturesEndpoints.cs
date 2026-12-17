@@ -21,7 +21,9 @@ namespace Neptune.MapLayers.Ogc;
 /// OGC API – Features (Part 1: Core, with GeoJSON, and Part 2: coordinate reference systems by reference)
 /// over the layer registry, for people who read the layers from their own GIS software. It serves the
 /// layers whose entries list <see cref="MapLayer.PublicAttributes"/>, and the host's own
-/// <see cref="OgcFeaturesOptions.Collections"/>, with their published columns only, to anyone, read-only.
+/// <see cref="OgcFeaturesOptions.Collections"/>, with their published columns only, read-only: to anyone, or
+/// to signed-in callers only (<see cref="OgcFeaturesOptions.RequireSignIn"/>), each limited to the rows the
+/// host's scope allows them (<see cref="OgcFeaturesOptions.ResolveScope"/>).
 ///
 /// Nothing here is found by a host on its own. A host that wants the endpoints calls
 /// <see cref="AddOgcFeatures"/> and <see cref="MapOgcFeatures"/>; one that loads the kit's controllers
@@ -103,23 +105,31 @@ public static class OgcFeaturesEndpoints
     }
 
     /// <summary>
-    /// Maps the endpoints under <see cref="OgcFeaturesOptions.RoutePrefix"/>. They take no sign-in
-    /// whatever the host requires elsewhere, and answer a browser on any site (the host needs
-    /// <c>UseCors</c> in its pipeline): the GIS products that read these endpoints fetch from the user's
-    /// browser and can send no credentials.
+    /// Maps the endpoints under <see cref="OgcFeaturesOptions.RoutePrefix"/>. They need the caller signed in
+    /// when <see cref="OgcFeaturesOptions.RequireSignIn"/> says so, and otherwise take no sign-in whatever the
+    /// host requires elsewhere. They answer a browser on any site (the host needs <c>UseCors</c> in its
+    /// pipeline), which sends no cookies: the GIS products that read these endpoints fetch from the user's
+    /// browser, and a key travels in a header or the URL.
     /// </summary>
     public static RouteGroupBuilder MapOgcFeatures(this IEndpointRouteBuilder endpoints)
     {
-        var prefix = endpoints.ServiceProvider.GetRequiredService<IOptions<OgcFeaturesOptions>>().Value.RoutePrefix.Trim('/');
-        var group = endpoints.MapGroup("/" + prefix)
-            .AllowAnonymous()
+        var options = endpoints.ServiceProvider.GetRequiredService<IOptions<OgcFeaturesOptions>>().Value;
+        var group = endpoints.MapGroup("/" + options.RoutePrefix.Trim('/'))
             .RequireCors(policy => policy.AllowAnyOrigin().AllowAnyHeader().WithMethods("GET", "HEAD", "OPTIONS").WithExposedHeaders("Content-Crs"))
             .WithTags(Tag);
+        if (options.RequireSignIn)
+        {
+            group.RequireAuthorization();
+        }
+        else
+        {
+            group.AllowAnonymous();
+        }
 
         Map(group, "", Landing)
             .WithName("OgcLandingPage")
             .WithSummary("Landing page")
-            .WithDescription("Where to start: links to the API definition, the conformance declaration and the collections. No API key is needed for any OGC endpoint.")
+            .WithDescription("Where to start: links to the API definition, the conformance declaration and the collections.")
             .Produces(StatusCodes.Status200OK, typeof(JsonElement), contentType: JsonContentType);
         Map(group, "conformance", Conformance)
             .WithName("OgcConformance")
@@ -168,12 +178,14 @@ public static class OgcFeaturesEndpoints
 
     private static IResult Landing(HttpContext context, string? f, IOptions<OgcFeaturesOptions> options)
     {
-        if (Refused(context, f, FormatOnly) is { } refusal)
+        KeepPrivate(context, options.Value);
+        if (Refused(context, f, FormatOnly, options.Value) is { } refusal)
         {
             return refusal;
         }
 
         var root = Root(context, options.Value);
+        var carried = Carried(context, options.Value);
         return Json(writer =>
         {
             writer.WriteStartObject();
@@ -184,7 +196,7 @@ public static class OgcFeaturesEndpoints
             }
 
             writer.WriteStartArray("links");
-            WriteLink(writer, root, "self", JsonContentType, "This document");
+            WriteLink(writer, With(root, carried), "self", JsonContentType, "This document");
             if (!string.IsNullOrWhiteSpace(options.Value.ServiceDescriptionPath))
             {
                 WriteLink(writer, HostUrl(context, options.Value.ServiceDescriptionPath), "service-desc", options.Value.ServiceDescriptionType, "The API definition");
@@ -195,8 +207,8 @@ public static class OgcFeaturesEndpoints
                 WriteLink(writer, HostUrl(context, options.Value.ServiceDocumentationPath), "service-doc", "text/html", "The API documentation");
             }
 
-            WriteLink(writer, $"{root}/conformance", "conformance", JsonContentType, "The conformance classes this API implements");
-            WriteLink(writer, $"{root}/collections", "data", JsonContentType, "The collections");
+            WriteLink(writer, With($"{root}/conformance", carried), "conformance", JsonContentType, "The conformance classes this API implements");
+            WriteLink(writer, With($"{root}/collections", carried), "data", JsonContentType, "The collections");
             writer.WriteEndArray();
             writer.WriteEndObject();
         });
@@ -204,7 +216,8 @@ public static class OgcFeaturesEndpoints
 
     private static IResult Conformance(HttpContext context, string? f, IOptions<OgcFeaturesOptions> options)
     {
-        if (Refused(context, f, FormatOnly) is { } refusal)
+        KeepPrivate(context, options.Value);
+        if (Refused(context, f, FormatOnly, options.Value) is { } refusal)
         {
             return refusal;
         }
@@ -227,28 +240,31 @@ public static class OgcFeaturesEndpoints
     private static async Task<IResult> Collections(HttpContext context, string? f, OgcCollections collections, OgcCollectionExtents extents,
         IOptions<OgcFeaturesOptions> options)
     {
-        if (Refused(context, f, FormatOnly) is { } refusal)
+        KeepPrivate(context, options.Value);
+        if (Refused(context, f, FormatOnly, options.Value) is { } refusal)
         {
             return refusal;
         }
 
         var root = Root(context, options.Value);
+        var carried = Carried(context, options.Value);
+        var scope = collections.Published.Any(x => x.ScopeColumn != null) ? await ScopeAsync(context, options.Value) : OgcScope.Everything;
         var boxes = new List<(OgcCollection Layer, Envelope? Box)>();
         foreach (var layer in collections.Published)
         {
-            boxes.Add((layer, await extents.GetAsync(layer, context.RequestAborted)));
+            boxes.Add((layer, await extents.GetAsync(layer, scope, context.RequestAborted)));
         }
 
         return Json(writer =>
         {
             writer.WriteStartObject();
             writer.WriteStartArray("links");
-            WriteLink(writer, $"{root}/collections", "self", JsonContentType, "This document");
+            WriteLink(writer, With($"{root}/collections", carried), "self", JsonContentType, "This document");
             writer.WriteEndArray();
             writer.WriteStartArray("collections");
             foreach (var (layer, box) in boxes)
             {
-                WriteCollection(writer, root, layer, box, options.Value.AdditionalCrs);
+                WriteCollection(writer, root, carried, layer, box, options.Value.AdditionalCrs);
             }
 
             writer.WriteEndArray();
@@ -259,7 +275,8 @@ public static class OgcFeaturesEndpoints
     private static async Task<IResult> Collection(HttpContext context, string collectionId, string? f, OgcCollections collections, OgcCollectionExtents extents,
         IOptions<OgcFeaturesOptions> options)
     {
-        if (Refused(context, f, FormatOnly) is { } refusal)
+        KeepPrivate(context, options.Value);
+        if (Refused(context, f, FormatOnly, options.Value) is { } refusal)
         {
             return refusal;
         }
@@ -269,16 +286,17 @@ public static class OgcFeaturesEndpoints
             return NoSuchCollection(collectionId);
         }
 
-        var box = await extents.GetAsync(layer, context.RequestAborted);
+        var box = await extents.GetAsync(layer, await ScopeAsync(context, options.Value, layer), context.RequestAborted);
         var root = Root(context, options.Value);
-        return Json(writer => WriteCollection(writer, root, layer, box, options.Value.AdditionalCrs));
+        return Json(writer => WriteCollection(writer, root, Carried(context, options.Value), layer, box, options.Value.AdditionalCrs));
     }
 
     private static async Task<IResult> Items(HttpContext context, string collectionId, string? bbox, [FromQuery(Name = "bbox-crs")] string? bboxCrs, string? limit,
         string? datetime, string? after, string? f, string? crs, OgcCollections collections, MapLayerReader reader, IOptions<OgcFeaturesOptions> options,
         IOptions<MapLayerOptions> mapLayerOptions)
     {
-        if (Refused(context, f, ItemsParameters) is { } refusal)
+        KeepPrivate(context, options.Value);
+        if (Refused(context, f, ItemsParameters, options.Value) is { } refusal)
         {
             return refusal;
         }
@@ -315,9 +333,11 @@ public static class OgcFeaturesEndpoints
                 "datetime must be a date-time (2026-01-31T00:00:00Z) or an interval of two, start/end, either of which may be \"..\".");
         }
 
-        var page = await reader.ReadPageAsync(layer, layer.Attributes, area, afterID, pageSize, context.RequestAborted);
+        var scope = await ScopeAsync(context, options.Value, layer);
+        var page = await reader.ReadPageAsync(layer, layer.Attributes, area, afterID, pageSize, context.RequestAborted, () => scope.FilterFor(layer));
         Project(page.Features, outputCrs);
 
+        var carried = Carried(context, options.Value);
         var collectionUrl = $"{Root(context, options.Value)}/collections/{layer.Id}";
         var itemsUrl = $"{collectionUrl}/items";
         string? nextUrl = null;
@@ -350,10 +370,10 @@ public static class OgcFeaturesEndpoints
             }
 
             query.Add($"after={page.NextAfterID.Value.ToString(CultureInfo.InvariantCulture)}");
-            nextUrl = $"{itemsUrl}?{string.Join("&", query)}";
+            nextUrl = With($"{itemsUrl}?{string.Join("&", query)}", carried);
         }
 
-        context.Response.Headers.CacheControl = "no-cache";
+        context.Response.Headers.CacheControl = options.Value.RequireSignIn ? "private, no-cache" : "no-cache";
         context.Response.Headers["Content-Crs"] = $"<{outputCrs?.Uri ?? Crs84}>";
         return Json(writer =>
         {
@@ -368,7 +388,7 @@ public static class OgcFeaturesEndpoints
                 WriteLink(writer, nextUrl, "next", GeoJsonContentType, "The next page");
             }
 
-            WriteLink(writer, collectionUrl, "collection", JsonContentType, "The collection these features belong to");
+            WriteLink(writer, With(collectionUrl, carried), "collection", JsonContentType, "The collection these features belong to");
             writer.WriteEndArray();
             writer.WriteStartArray("features");
             foreach (var feature in page.Features)
@@ -384,7 +404,8 @@ public static class OgcFeaturesEndpoints
     private static async Task<IResult> Item(HttpContext context, string collectionId, string featureId, string? f, string? crs, OgcCollections collections,
         MapLayerReader reader, IOptions<OgcFeaturesOptions> options)
     {
-        if (Refused(context, f, ItemParameters) is { } refusal)
+        KeepPrivate(context, options.Value);
+        if (Refused(context, f, ItemParameters, options.Value) is { } refusal)
         {
             return refusal;
         }
@@ -399,24 +420,31 @@ public static class OgcFeaturesEndpoints
             return Error(StatusCodes.Status400BadRequest, "InvalidParameterValue", error!);
         }
 
-        // Ids are whole numbers; anything else names no feature.
-        var feature = int.TryParse(featureId, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var id)
-            ? await reader.ReadOneAsync(layer, layer.Attributes, id, context.RequestAborted)
-            : null;
+        // Ids are whole numbers; anything else names no feature. A feature outside the caller's scope is not
+        // found either, the same answer as for one that doesn't exist.
+        var isNumber = int.TryParse(featureId, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var id);
+        var feature = null as IFeature;
+        if (isNumber)
+        {
+            var scope = await ScopeAsync(context, options.Value, layer);
+            feature = await reader.ReadOneAsync(layer, layer.Attributes, id, context.RequestAborted, () => scope.FilterFor(layer));
+        }
+
         if (feature == null)
         {
             return Error(StatusCodes.Status404NotFound, "NotFound", $"The collection has no feature \"{featureId}\".");
         }
 
         Project([feature], outputCrs);
+        var carried = Carried(context, options.Value);
         var collectionUrl = $"{Root(context, options.Value)}/collections/{layer.Id}";
-        context.Response.Headers.CacheControl = "no-cache";
+        context.Response.Headers.CacheControl = options.Value.RequireSignIn ? "private, no-cache" : "no-cache";
         context.Response.Headers["Content-Crs"] = $"<{outputCrs?.Uri ?? Crs84}>";
         return Json(writer => WriteFeature(writer, layer, feature, links: linkWriter =>
         {
             var self = $"{collectionUrl}/items/{id.ToString(CultureInfo.InvariantCulture)}";
-            WriteLink(linkWriter, crs == null ? self : $"{self}?crs={Uri.EscapeDataString(crs)}", "self", GeoJsonContentType, "This feature");
-            WriteLink(linkWriter, collectionUrl, "collection", JsonContentType, "The collection this feature belongs to");
+            WriteLink(linkWriter, With(crs == null ? self : $"{self}?crs={Uri.EscapeDataString(crs)}", carried), "self", GeoJsonContentType, "This feature");
+            WriteLink(linkWriter, With(collectionUrl, carried), "collection", JsonContentType, "The collection this feature belongs to");
         }), GeoJsonContentType);
     }
 
@@ -437,10 +465,46 @@ public static class OgcFeaturesEndpoints
         }
     }
 
-    /// <summary>The refusal for a request that asks for another format or sends a parameter the endpoint does not define; null when it does neither.</summary>
-    private static IResult? Refused(HttpContext context, string? f, IReadOnlyCollection<string> defined)
+    /// <summary>
+    /// The rows of <paramref name="layer"/> the caller may read: the host's scope for a scoped collection,
+    /// every row otherwise. With no layer, the host's scope.
+    /// </summary>
+    private static async Task<OgcScope> ScopeAsync(HttpContext context, OgcFeaturesOptions options, OgcCollection? layer = null)
     {
-        var unknown = OgcQuery.FirstUnknown(context.Request.Query.Keys, defined);
+        if (options.ResolveScope == null || layer is { ScopeColumn: null })
+        {
+            return OgcScope.Everything;
+        }
+
+        return await options.ResolveScope(context, context.RequestAborted);
+    }
+
+    /// <summary>
+    /// The request's carried parameters (<see cref="OgcFeaturesOptions.CarriedParameters"/>) as a query
+    /// string without its "?", or "" when it has none.
+    /// </summary>
+    private static string Carried(HttpContext context, OgcFeaturesOptions options) =>
+        string.Join("&", options.CarriedParameters
+            .Where(name => context.Request.Query.ContainsKey(name))
+            .SelectMany(name => context.Request.Query[name].Select(value => $"{Uri.EscapeDataString(name)}={Uri.EscapeDataString(value ?? "")}")));
+
+    /// <summary><paramref name="href"/> with the carried parameters added to its query.</summary>
+    private static string With(string href, string carried) =>
+        carried.Length == 0 ? href : $"{href}{(href.Contains('?') ? '&' : '?')}{carried}";
+
+    /// <summary>A response to a signed-in caller is that caller's alone: no shared cache may keep it.</summary>
+    private static void KeepPrivate(HttpContext context, OgcFeaturesOptions options)
+    {
+        if (options.RequireSignIn)
+        {
+            context.Response.Headers.CacheControl = "private, no-cache";
+        }
+    }
+
+    /// <summary>The refusal for a request that asks for another format or sends a parameter the endpoint does not define; null when it does neither.</summary>
+    private static IResult? Refused(HttpContext context, string? f, IReadOnlyCollection<string> defined, OgcFeaturesOptions options)
+    {
+        var unknown = OgcQuery.FirstUnknown(context.Request.Query.Keys, [.. defined, .. options.CarriedParameters]);
         if (unknown != null)
         {
             return Error(StatusCodes.Status400BadRequest, "InvalidParameter", $"\"{unknown}\" is not a parameter of this endpoint.");
@@ -510,7 +574,7 @@ public static class OgcFeaturesEndpoints
         writer.WriteEndObject();
     }
 
-    private static void WriteCollection(Utf8JsonWriter writer, string root, OgcCollection layer, Envelope? box, IEnumerable<OgcCrs> additionalCrs)
+    private static void WriteCollection(Utf8JsonWriter writer, string root, string carried, OgcCollection layer, Envelope? box, IEnumerable<OgcCrs> additionalCrs)
     {
         var id = layer.Id;
         writer.WriteStartObject();
@@ -544,8 +608,8 @@ public static class OgcFeaturesEndpoints
         writer.WriteEndArray();
         writer.WriteString("storageCrs", Crs84);
         writer.WriteStartArray("links");
-        WriteLink(writer, $"{root}/collections/{id}", "self", JsonContentType, "This collection");
-        WriteLink(writer, $"{root}/collections/{id}/items", "items", GeoJsonContentType, "The features of this collection");
+        WriteLink(writer, With($"{root}/collections/{id}", carried), "self", JsonContentType, "This collection");
+        WriteLink(writer, With($"{root}/collections/{id}/items", carried), "items", GeoJsonContentType, "The features of this collection");
         writer.WriteEndArray();
         writer.WriteEndObject();
     }

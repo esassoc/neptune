@@ -118,9 +118,12 @@ public sealed class MapLayerReader(IOptions<MapLayerOptions> options, ILogger<Ma
     /// generating units' view joins fifteen) may work them out for every row before it can sort: measured
     /// 2026-12-16, 91 s for the first hundred units. The ids alone take 0.7 s, and the rows of a range of
     /// ids 0.5 s, at any depth into the layer.
+    ///
+    /// <paramref name="restrict"/>, when given, makes the predicate that keeps the read to the rows the caller
+    /// may see; it is called once for each statement, since a parameter belongs to one command.
     /// </summary>
     public async Task<MapLayerPage> ReadPageAsync(IMapLayerSource layer, IReadOnlyList<string> attributes, Geometry? area, int? afterID, int limit,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Func<BoundFilter?>? restrict = null)
     {
         // Each statement gets parameters of its own: a parameter belongs to one command.
         List<BoundFilter> Filters()
@@ -136,6 +139,11 @@ public sealed class MapLayerReader(IOptions<MapLayerOptions> options, ILogger<Ma
             if (afterID.HasValue)
             {
                 filters.Add(new BoundFilter($"{MapLayer.Quote(layer.IDColumn)} > @afterID", [new SqlParameter("@afterID", afterID.Value)]));
+            }
+
+            if (restrict?.Invoke() is { } restriction)
+            {
+                filters.Add(restriction);
             }
 
             return filters;
@@ -207,25 +215,38 @@ public sealed class MapLayerReader(IOptions<MapLayerOptions> options, ILogger<Ma
         return new MapLayerPage(features, more ? lastID : null, skipped);
     }
 
-    /// <summary>One whole feature by id, with the columns asked for; null when the layer has no such feature.</summary>
-    public async Task<IFeature?> ReadOneAsync(IMapLayerSource layer, IReadOnlyList<string> attributes, int id, CancellationToken cancellationToken)
+    /// <summary>
+    /// One whole feature by id, with the columns asked for; null when the layer has no such feature, or when
+    /// <paramref name="restrict"/> keeps it from the caller.
+    /// </summary>
+    public async Task<IFeature?> ReadOneAsync(IMapLayerSource layer, IReadOnlyList<string> attributes, int id, CancellationToken cancellationToken,
+        Func<BoundFilter?>? restrict = null)
     {
         var byID = new BoundFilter($"{MapLayer.Quote(layer.IDColumn)} = @id", [new SqlParameter("@id", id)]);
-        var result = await ReadAsync(layer, attributes, [byID], cap: 1, forTile: false, cancellationToken);
+        List<BoundFilter> filters = restrict?.Invoke() is { } restriction ? [byID, restriction] : [byID];
+        var result = await ReadAsync(layer, attributes, filters, cap: 1, forTile: false, cancellationToken);
         return result.Features.FirstOrDefault();
     }
 
     /// <summary>
     /// The box around everything in a layer, in degrees; null for a layer with nothing in it. Read from
-    /// the stored shape columns where the layer has them, which measures nothing.
+    /// the stored shape columns where the layer has them, which measures nothing. <paramref name="restrict"/>,
+    /// when given, keeps it to the rows the caller may see.
     /// </summary>
-    public async Task<Envelope?> ReadExtentAsync(IMapLayerSource layer, CancellationToken cancellationToken)
+    public async Task<Envelope?> ReadExtentAsync(IMapLayerSource layer, CancellationToken cancellationToken, Func<BoundFilter?>? restrict = null)
     {
-        var where = string.IsNullOrWhiteSpace(layer.Where) ? "" : $" where ({layer.Where})";
+        var restriction = restrict?.Invoke();
+        var predicates = new[] { layer.Where, restriction?.Sql }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => $"({x})").ToList();
+        var where = predicates.Count == 0 ? "" : $" where {string.Join(" and ", predicates)}";
         var stored = layer.StoredShape;
         await using var connection = await MapLayerConnections.OpenAsync(options.Value, cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandTimeout = options.Value.CommandTimeoutSeconds;
+        foreach (var parameter in restriction?.Parameters ?? [])
+        {
+            command.Parameters.Add(parameter);
+        }
+
         if (stored != null)
         {
             command.CommandText =

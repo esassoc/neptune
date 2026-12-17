@@ -24,6 +24,7 @@ import { DataHubQuickLinksComponent } from "../../components/data-hub-quick-link
 export class WebServicesTabComponent {
     public NeptunePageTypeEnum = NeptunePageTypeEnum;
     public scalarUrl = environment.externalApiScalarUrl;
+    public ogcUrl = environment.externalApiOgcUrl;
 
     private authenticationService = inject(AuthenticationService);
     private userService = inject(UserService);

@@ -27,6 +27,31 @@
                 Generate Token
             </button>
         }
+
+        <h3>Map Layers in GIS Software</h3>
+        <p>
+            The map layers are published as OGC API &ndash; Features, which QGIS, ArcGIS Pro and other GIS software can read, with your access token. Delineations, WQMPs, OVTA
+            areas, trash generating units, land use blocks and the planning module's BMPs hold only the jurisdictions you are assigned to (Admins get every jurisdiction).
+            Parcels, regional subbasins, watersheds, jurisdictions and the other county-wide layers are whole.
+        </p>
+        <div class="token-row">
+            <code [copyToClipboard]="true">{{ ogcUrl }}</code>
+        </div>
+
+        <h4>QGIS</h4>
+        <ol class="connect-steps">
+            <li>Choose Layer &gt; Add Layer &gt; Add WFS / OGC API &ndash; Features Layer, then New.</li>
+            <li>Give the connection a name and paste the address above as its URL.</li>
+            <li>Under Authentication, add a configuration of the API Header type with one header: name <code>x-api-key</code>, value your access token.</li>
+            <li>Save, choose Connect, and add the layers you want. They come in longitude and latitude; EPSG:2230 is offered too.</li>
+        </ol>
+
+        <h4>ArcGIS Pro</h4>
+        <ol class="connect-steps">
+            <li>Choose Insert &gt; Connections &gt; Server &gt; New OGC API Server and paste the address above as its URL.</li>
+            <li>Under Custom request parameters, add a parameter named <code>token</code> whose value is your access token.</li>
+            <li>Choose OK, then add the layers from the connection in the Catalog pane. Versions of ArcGIS Pro before 3.6 may not send the parameter when a layer is added.</li>
+        </ol>
     </div>
     <data-hub-quick-links tab="web-services"></data-hub-quick-links>
 </div>
