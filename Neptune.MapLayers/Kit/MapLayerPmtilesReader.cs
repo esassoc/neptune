@@ -167,35 +167,118 @@ public sealed class MapLayerPmtilesReader(IMapLayerFileStore fileStore) : IDispo
         Fields(tile, layer.PayloadStart, layer.End).Where(f => f.Number == 1 && f.WireType == 2)
             .Select(f => Encoding.UTF8.GetString(tile, f.PayloadStart, f.End - f.PayloadStart)).FirstOrDefault();
 
-    /// <summary>The layer message with only the kept features, or null when none is kept.</summary>
+    /// <summary>
+    /// The layer message with only the kept features, or null when none is kept. The layer's keys and values
+    /// are shared by its features, so they are rebuilt from what the kept features use: a left-out feature's
+    /// values (its id, its jurisdiction) must not stay in the tile, even where no feature points at them.
+    /// </summary>
     private static byte[]? CutLayer(byte[] tile, Field layer, Func<IAttributesTable, bool> keepsFeature)
     {
         var fields = Fields(tile, layer.PayloadStart, layer.End).ToList();
-        var keys = fields.Where(f => f.Number == 3 && f.WireType == 2).Select(f => Encoding.UTF8.GetString(tile, f.PayloadStart, f.End - f.PayloadStart)).ToList();
-        var values = fields.Where(f => f.Number == 4 && f.WireType == 2).Select(f => Value(tile, f)).ToList();
+        var keyFields = fields.Where(f => f.Number == 3 && f.WireType == 2).ToList();
+        var valueFields = fields.Where(f => f.Number == 4 && f.WireType == 2).ToList();
+        var keys = keyFields.Select(f => Encoding.UTF8.GetString(tile, f.PayloadStart, f.End - f.PayloadStart)).ToList();
+        var values = valueFields.Select(f => Value(tile, f)).ToList();
 
-        using var output = new MemoryStream();
-        var keptAny = false;
-        foreach (var field in fields)
+        var features = fields.Where(f => f.Number == 2 && f.WireType == 2)
+            .Select(f => (Field: f, Tags: Tags(tile, f)))
+            .Select(f => (f.Field, f.Tags, Kept: keepsFeature(Attributes(f.Tags, keys, values))))
+            .ToDictionary(f => f.Field.Start);
+        if (!features.Values.Any(f => f.Kept))
         {
-            if (field.Number == 2 && field.WireType == 2)
-            {
-                if (!keepsFeature(Attributes(tile, field, keys, values)))
-                {
-                    continue;
-                }
-
-                keptAny = true;
-            }
-
-            output.Write(tile, field.Start, field.End - field.Start);
+            return null;
         }
 
-        return keptAny ? output.ToArray() : null;
+        if (features.Values.All(f => f.Kept))
+        {
+            return tile[layer.PayloadStart..layer.End];
+        }
+
+        // Old index to new, numbered in the order the kept features first use them.
+        var keyIndexes = new Dictionary<int, int>();
+        var valueIndexes = new Dictionary<int, int>();
+        using var output = new MemoryStream();
+        foreach (var field in fields)
+        {
+            if (features.TryGetValue(field.Start, out var feature) && field.Number == 2)
+            {
+                if (feature.Kept)
+                {
+                    WriteFeature(output, tile, field, feature.Tags, keys.Count, values.Count, keyIndexes, valueIndexes);
+                }
+            }
+            else if (field.WireType != 2 || field.Number is not (3 or 4))
+            {
+                output.Write(tile, field.Start, field.End - field.Start);
+            }
+        }
+
+        foreach (var index in keyIndexes.OrderBy(x => x.Value).Select(x => x.Key))
+        {
+            output.Write(tile, keyFields[index].Start, keyFields[index].End - keyFields[index].Start);
+        }
+
+        foreach (var index in valueIndexes.OrderBy(x => x.Value).Select(x => x.Key))
+        {
+            output.Write(tile, valueFields[index].Start, valueFields[index].End - valueFields[index].Start);
+        }
+
+        return output.ToArray();
     }
 
-    /// <summary>A feature's attributes, from its tags: pairs of indexes into the layer's keys and values.</summary>
-    private static AttributesTable Attributes(byte[] tile, Field feature, List<string> keys, List<object?> values)
+    /// <summary>A kept feature as it was, but for its tags, which point at the rebuilt keys and values.</summary>
+    private static void WriteFeature(Stream output, byte[] tile, Field feature, List<int> tags, int keyCount, int valueCount,
+        Dictionary<int, int> keyIndexes, Dictionary<int, int> valueIndexes)
+    {
+        static int NewIndex(Dictionary<int, int> indexes, int oldIndex)
+        {
+            if (!indexes.TryGetValue(oldIndex, out var newIndex))
+            {
+                newIndex = indexes.Count;
+                indexes[oldIndex] = newIndex;
+            }
+
+            return newIndex;
+        }
+
+        using var body = new MemoryStream();
+        var tagsWritten = false;
+        foreach (var field in Fields(tile, feature.PayloadStart, feature.End))
+        {
+            if (field.Number != 2)
+            {
+                body.Write(tile, field.Start, field.End - field.Start);
+                continue;
+            }
+
+            if (tagsWritten)
+            {
+                continue;
+            }
+
+            tagsWritten = true;
+            using var packed = new MemoryStream();
+            for (var i = 0; i + 1 < tags.Count; i += 2)
+            {
+                if (tags[i] < keyCount && tags[i + 1] < valueCount)
+                {
+                    WriteVarint(packed, (ulong)NewIndex(keyIndexes, tags[i]));
+                    WriteVarint(packed, (ulong)NewIndex(valueIndexes, tags[i + 1]));
+                }
+            }
+
+            WriteVarint(body, (2 << 3) | 2);
+            WriteVarint(body, (ulong)packed.Length);
+            packed.WriteTo(body);
+        }
+
+        WriteVarint(output, (2 << 3) | 2);
+        WriteVarint(output, (ulong)body.Length);
+        body.WriteTo(output);
+    }
+
+    /// <summary>A feature's tags: pairs of indexes into the layer's keys and values.</summary>
+    private static List<int> Tags(byte[] tile, Field feature)
     {
         var tags = new List<int>();
         foreach (var field in Fields(tile, feature.PayloadStart, feature.End).Where(f => f.Number == 2))
@@ -214,6 +297,12 @@ public sealed class MapLayerPmtilesReader(IMapLayerFileStore fileStore) : IDispo
             }
         }
 
+        return tags;
+    }
+
+    /// <summary>A feature's attributes, from its tags.</summary>
+    private static AttributesTable Attributes(List<int> tags, List<string> keys, List<object?> values)
+    {
         var attributes = new AttributesTable();
         for (var i = 0; i + 1 < tags.Count; i += 2)
         {

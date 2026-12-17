@@ -15,7 +15,6 @@ import {
 import { isSameMapBounds, MapBounds } from "src/app/shared/components/map/map-bounds";
 import { MapDrainageAreaTraceComponent } from "src/app/shared/components/map/map-drainage-area-trace/map-drainage-area-trace.component";
 import { mapGlyphsUrl } from "src/app/shared/components/map/map-glyphs";
-import { MapLayerManifestService } from "src/app/shared/components/map/map-layer-manifest.service";
 import { MapLocationSearchComponent } from "src/app/shared/components/map/map-location-search/map-location-search.component";
 import { MAP_STREET_LABELS, MAP_STREET_LABELS_PROVIDER } from "src/app/shared/components/map/map-street-labels";
 import { drawStyleImage, STYLE_IMAGE_PIXEL_RATIO } from "src/app/shared/components/map/map-style-images";
@@ -212,7 +211,6 @@ export class NeptuneMaplibreMapComponent implements AfterViewInit, OnDestroy {
      * layer a page adds.
      */
     public readonly streetLabels = inject(MAP_STREET_LABELS);
-    private readonly mapLayerManifest = inject(MapLayerManifestService);
     /**
      * True while a layer drawn from tiles (a served layer, the stormwater network) has been fetching them
      * for longer than a moment. The basemap is left out: it loads on every move of the map, in plain sight.
@@ -320,8 +318,6 @@ export class NeptuneMaplibreMapComponent implements AfterViewInit, OnDestroy {
                 dragRotate: false,
                 pitchWithRotate: false,
                 touchPitch: false,
-                // Layers limited by caller send the user's sign-in with their tiles.
-                transformRequest: (url) => this.mapLayerManifest.requestParameters(url),
                 // On a touch device one finger scrolls the page and two move the map; a mouse keeps plain wheel zoom.
                 cooperativeGestures: window.matchMedia("(pointer: coarse)").matches,
             });

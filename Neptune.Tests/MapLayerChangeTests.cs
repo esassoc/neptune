@@ -253,6 +253,14 @@ public class MapLayerChangeTests
         plan.StormwaterJurisdictionID += 1;
         CollectionAssert.Contains(MapLayerChangeInterceptor.LayersChangedBy(dbContext).ToList(), MapLayerVersionBumps.WaterQualityManagementPlans);
 
+        await using var promoted = Context(withInterceptor: false);
+        var statusChanged = await promoted.WaterQualityManagementPlans.FirstAsync();
+        statusChanged.WaterQualityManagementPlanStatusID = statusChanged.WaterQualityManagementPlanStatusID == (int)WaterQualityManagementPlanStatusEnum.Active
+            ? (int)WaterQualityManagementPlanStatusEnum.Inactive
+            : (int)WaterQualityManagementPlanStatusEnum.Active;
+        CollectionAssert.Contains(MapLayerChangeInterceptor.LayersChangedBy(promoted).ToList(), MapLayerVersionBumps.WaterQualityManagementPlans,
+            "The plan's status decides whether the public sees it.");
+
         await using var other = Context(withInterceptor: false);
         var tracked = await other.WaterQualityManagementPlanBoundaries.FirstAsync();
         other.Entry(tracked).State = EntityState.Modified;
@@ -293,6 +301,12 @@ public class MapLayerChangeTests
         treatmentBMP.StormwaterJurisdictionID += 1;
         CollectionAssert.Contains(MapLayerChangeInterceptor.LayersChangedBy(dbContext).ToList(), MapLayerVersionBumps.Delineations,
             "The delineation tiles carry the BMP's jurisdiction.");
+
+        await using var other = Context(withInterceptor: false);
+        var verified = await other.TreatmentBMPs.FirstAsync();
+        verified.InventoryIsVerified = !verified.InventoryIsVerified;
+        CollectionAssert.Contains(MapLayerChangeInterceptor.LayersChangedBy(other).ToList(), MapLayerVersionBumps.Delineations,
+            "Whether the BMP is verified decides whether the public sees its delineation.");
     }
 
     [TestMethod]

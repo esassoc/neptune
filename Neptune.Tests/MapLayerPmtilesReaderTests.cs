@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using NetTopologySuite.Features;
 using NetTopologySuite.Geometries;
@@ -204,6 +205,20 @@ public class MapLayerPmtilesReaderTests
     }
 
     [TestMethod]
+    public void AHostWithNoFileStore_StillPassesTheStartupCheck()
+    {
+        // The external API serves only the OGC endpoints and registers no file store. Development checks every
+        // registration when the app is built, so the reader must not need one until it is asked for.
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddMemoryCache();
+        services.AddMapLayers(o => o.ConnectionString = "Server=unused");
+
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        Assert.IsNotNull(provider.GetRequiredService<MapLayerReader>());
+    }
+
+    [TestMethod]
     public async Task NotAPmtilesFile_IsAnError()
     {
         using var reader = await ReaderOverAsync(Enumerable.Repeat((byte)7, 200).ToArray());
@@ -212,7 +227,7 @@ public class MapLayerPmtilesReaderTests
 
     // ---- cutting a tile ----
 
-    private static IFeature Block(int landUseBlockID, int jurisdictionID, Envelope tile, double inset)
+    private static IFeature Block(int landUseBlockID, int jurisdictionID, Envelope tile, double inset, string landUse = "Residential")
     {
         var factory = new GeometryFactory(new PrecisionModel(), 4326);
         var box = new Envelope(tile.MinX + tile.Width * inset, tile.MinX + tile.Width * (inset + 0.3), tile.MinY + tile.Height * 0.2, tile.MinY + tile.Height * 0.6);
@@ -220,6 +235,7 @@ public class MapLayerPmtilesReaderTests
         {
             { "LandUseBlockID", landUseBlockID },
             { "StormwaterJurisdictionID", jurisdictionID },
+            { "LandUse", landUse },
             { VectorTileEncoder.FeatureIDAttribute, landUseBlockID },
         });
     }
@@ -249,5 +265,32 @@ public class MapLayerPmtilesReaderTests
 
         Assert.AreEqual(0, MapLayerPmtilesReader.Cut(whole, "LandUseBlocks", _ => false).Length, "Nothing kept, an empty tile.");
         Assert.AreEqual(0, MapLayerPmtilesReader.Cut(whole, "SomethingElse", _ => true).Length, "Only the layer's own features.");
+        CollectionAssert.AreEqual(whole, MapLayerPmtilesReader.Cut(whole, "LandUseBlocks", _ => true), "Everything kept, the tile as it was.");
+    }
+
+    [TestMethod]
+    public void ACutTile_HoldsNothingOfALeftOutFeature()
+    {
+        // A layer's keys and values are shared by its features. Ones only a left-out feature used would still
+        // be in the tile's bytes, where a map shows nothing of them but anyone reading the tile can see them.
+        const int x = 2829, y = 6548;
+        var envelope = VectorTileEncoder.TileEnvelope(Z, x, y);
+        var whole = VectorTileEncoder.Encode(Z, x, y, "LandUseBlocks",
+        [
+            Block(11, 1, envelope, 0.1, "Kept land use"),
+            Block(22, 2, envelope, 0.5, "Left-out land use"),
+            Block(33, 1, envelope, 0.3, "Kept land use"),
+        ]);
+        Assert.IsTrue(Encoding.UTF8.GetString(whole).Contains("Left-out land use"));
+
+        var cut = MapLayerPmtilesReader.Cut(whole, "LandUseBlocks", a => Convert.ToInt32(a["StormwaterJurisdictionID"]) == 1);
+
+        Assert.IsFalse(Encoding.UTF8.GetString(cut).Contains("Left-out land use"));
+        var kept = Decode(cut, x, y);
+        CollectionAssert.AreEquivalent(new[] { 11, 33 }, kept.Select(f => Convert.ToInt32(f.Attributes["LandUseBlockID"])).ToList());
+        Assert.IsTrue(kept.All(f => (string)f.Attributes["LandUse"] == "Kept land use" && Convert.ToInt32(f.Attributes["StormwaterJurisdictionID"]) == 1));
+        var originals = Decode(whole, x, y).ToDictionary(f => Convert.ToInt32(f.Attributes["LandUseBlockID"]));
+        Assert.IsTrue(kept.All(f => originals[Convert.ToInt32(f.Attributes["LandUseBlockID"])].Geometry.EqualsExact(f.Geometry, 1e-9)));
+        Assert.AreEqual(kept.Count, Decode(MapLayerPmtilesReader.Cut(cut, "LandUseBlocks", _ => true), x, y).Count, "A cut tile reads as a tile.");
     }
 }
