@@ -78,11 +78,12 @@ public sealed class MapLayerReader(IOptions<MapLayerOptions> options, ILogger<Ma
         return side * side * Math.Cos(tile.Centre.Y * Math.PI / 180d);
     }
 
-    /// <summary>Whole features by id.</summary>
-    public Task<MapLayerReadResult> ReadByIDsAsync(MapLayer layer, IReadOnlyCollection<int> ids, CancellationToken cancellationToken)
+    /// <summary>Whole features by id, of those meeting <paramref name="filters"/> when any are given.</summary>
+    public Task<MapLayerReadResult> ReadByIDsAsync(MapLayer layer, IReadOnlyCollection<int> ids, CancellationToken cancellationToken,
+        IReadOnlyList<BoundFilter>? filters = null)
     {
         var byID = MapLayerFilterBinder.InList(layer.IDColumn, ids, "@ids");
-        return ReadAsync(layer, layer.FeatureAttributes, [byID], options.Value.MaxFeaturesPerResponse, forTile: false, cancellationToken);
+        return ReadAsync(layer, layer.FeatureAttributes, [byID, .. filters ?? []], options.Value.MaxFeaturesPerResponse, forTile: false, cancellationToken);
     }
 
     /// <summary>Whole features under a point.</summary>

@@ -49,7 +49,8 @@ public class MapLayerMeasurementTests
         // The tile cache is off: these measure building a tile, not fetching one already built.
         var options = Options.Create(new MapLayerOptions { ConnectionString = TestDatabase.ConnectionString, CommandTimeoutSeconds = 120, TileCacheMegabytes = 0 });
         return new MapLayersController(Registry, new MapLayerReader(options, NullLogger<MapLayerReader>.Instance),
-            new MapLayerVersions(options, TimeProvider.System), new FolderMapLayerFileStore(folder), new MapLayerTileCache(options), options)
+            new MapLayerVersions(options, TimeProvider.System), new FolderMapLayerFileStore(folder), new MapLayerTileCache(options),
+            new MapLayerPmtilesReader(new FolderMapLayerFileStore(folder)), options)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };

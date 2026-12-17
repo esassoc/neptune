@@ -1,8 +1,9 @@
 import { inject, Injectable } from "@angular/core";
+import { AuthService as Auth0Service } from "@auth0/auth0-angular";
 import { addProtocol } from "maplibre-gl";
-import type { VectorSourceSpecification } from "maplibre-gl";
-import { Protocol } from "pmtiles";
-import { catchError, map, Observable, shareReplay, throwError } from "rxjs";
+import type { RequestParameters, VectorSourceSpecification } from "maplibre-gl";
+import { FetchSource, PMTiles, Protocol } from "pmtiles";
+import { catchError, defer, map, Observable, of, shareReplay, switchMap, take, tap, throwError } from "rxjs";
 import { MapLayersService } from "src/app/shared/generated/api/map-layers.service";
 import { Configuration } from "src/app/shared/generated/configuration";
 import { MapLayerFeatureCollectionDto } from "src/app/shared/generated/model/map-layer-feature-collection-dto";
@@ -15,11 +16,12 @@ import { environment } from "src/environments/environment";
 /** MapLibre's addProtocol is global, so the PMTiles protocol is registered once for the whole app. */
 let pmtilesProtocol: Protocol | null = null;
 
-function registerPmtilesProtocol(): void {
+function registerPmtilesProtocol(): Protocol {
     if (!pmtilesProtocol) {
         pmtilesProtocol = new Protocol();
         addProtocol("pmtiles", pmtilesProtocol.tile);
     }
+    return pmtilesProtocol;
 }
 
 /**
@@ -37,9 +39,17 @@ function toFeatureCollection(response: MapLayerFeatureCollectionDto): GeoJSON.Fe
  */
 export const MANIFEST_MAX_AGE_MS = 30000;
 
+/** How often the sign-in sent with map requests is read again while the app is open, so it never goes stale. */
+export const MAP_SIGN_IN_REFRESH_MS = 4 * 60 * 1000;
+
 /**
  * The map layers the API serves (`GET map-layers`): which layers exist, how each is served, and their URLs.
  * One read is shared by every layer that asks within `MANIFEST_MAX_AGE_MS`.
+ *
+ * Some layers' rows depend on who is asking (`LimitedByCaller`: data that belongs to a jurisdiction goes to
+ * that jurisdiction's people). The map library fetches tiles and files itself, outside the app's sign-in
+ * handling, so this service holds the user's sign-in for those requests: `requestParameters` adds it to a
+ * limited layer's tile requests, and a limited layer's PMTiles file is read with it.
  */
 @Injectable({
     providedIn: "root",
@@ -49,11 +59,22 @@ export class MapLayerManifestService {
     /** The same base path the generated API client uses. */
     private readonly apiBaseUrl = inject(Configuration, { optional: true })?.basePath ?? environment.mainAppApiUrl;
 
+    private readonly auth0 = inject(Auth0Service, { optional: true });
+
     private manifest$: Observable<MapLayerManifestDto> | null = null;
     private manifestRequestedAt = 0;
 
+    /** The user's access token, sent with the map library's requests for limited layers; null when signed out. */
+    private accessToken: string | null = null;
+    private accessTokenReadAt = 0;
+    /** Sent with every byte-range request for a limited layer's PMTiles file. The reader copies it each time. */
+    private readonly pmtilesHeaders = new Headers();
+    /** The keys of the layers the last manifest said are limited by caller. */
+    private readonly limitedLayerKeys = new Set<string>();
+    private readonly protocol: Protocol;
+
     constructor() {
-        registerPmtilesProtocol();
+        this.protocol = registerPmtilesProtocol();
     }
 
     public getManifest(): Observable<MapLayerManifestDto> {
@@ -64,7 +85,17 @@ export class MapLayerManifestService {
         }
         if (!this.manifest$) {
             this.manifestRequestedAt = Date.now();
-            this.manifest$ = this.mapLayersService.getManifestMapLayers().pipe(
+            // The sign-in is read first, so the map's own requests carry the same user as the manifest's URLs.
+            this.manifest$ = this.readSignIn().pipe(
+                switchMap(() => this.mapLayersService.getManifestMapLayers()),
+                tap((manifest) => {
+                    this.limitedLayerKeys.clear();
+                    for (const layer of manifest.Layers ?? []) {
+                        if (layer.LimitedByCaller) {
+                            this.limitedLayerKeys.add(String(layer.Key));
+                        }
+                    }
+                }),
                 catchError((error) => {
                     // Don't keep a failed read: the next map to ask tries again.
                     this.manifest$ = null;
@@ -87,6 +118,53 @@ export class MapLayerManifestService {
             return;
         }
         this.manifest$ = null;
+    }
+
+    /**
+     * The request the map library makes for a URL (its `transformRequest`): a limited layer's tiles carry the
+     * user's sign-in; anything else goes as it is, so a request needs no preflight it didn't need before.
+     */
+    public requestParameters(url: string): RequestParameters {
+        if (this.accessToken && this.isLimitedLayerUrl(url)) {
+            if (Date.now() - this.accessTokenReadAt > MAP_SIGN_IN_REFRESH_MS) {
+                // Read again in the background; this request goes with the token in hand.
+                this.readSignIn().subscribe();
+            }
+            return { url, headers: { Authorization: `Bearer ${this.accessToken}` } };
+        }
+        return { url };
+    }
+
+    private isLimitedLayerUrl(url: string): boolean {
+        const prefix = this.absoluteUrl("map-layers/");
+        if (!url.startsWith(prefix)) {
+            return false;
+        }
+        const key = url.substring(prefix.length).split(/[/?]/)[0];
+        return this.limitedLayerKeys.has(decodeURIComponent(key));
+    }
+
+    /** Reads the user's access token for the map library's requests; none when signed out or when it can't be read. */
+    private readSignIn(): Observable<void> {
+        const auth0 = this.auth0;
+        if (!auth0) {
+            return of(undefined);
+        }
+        return defer(() => auth0.isAuthenticated$.pipe(take(1))).pipe(
+            switchMap((isAuthenticated) => (isAuthenticated ? auth0.getAccessTokenSilently().pipe(catchError(() => of(null))) : of(null))),
+            tap((token) => this.setAccessToken(token)),
+            map(() => undefined)
+        );
+    }
+
+    private setAccessToken(token: string | null): void {
+        this.accessToken = token;
+        this.accessTokenReadAt = Date.now();
+        if (token) {
+            this.pmtilesHeaders.set("Authorization", `Bearer ${token}`);
+        } else {
+            this.pmtilesHeaders.delete("Authorization");
+        }
     }
 
     /** The manifest entry for a layer, or null when the API doesn't list it. */
@@ -127,6 +205,13 @@ export class MapLayerManifestService {
     public buildSource(layer: MapLayerManifestItemDto): VectorSourceSpecification {
         const promoteId = layer.IDAttribute ? { promoteId: layer.IDAttribute } : {};
         if (this.isServedAsPmtiles(layer)) {
+            if (layer.LimitedByCaller) {
+                // The file is sent only to a user who may read all of it, so it is read with the user's sign-in.
+                const fileUrl = this.absoluteUrl(layer.PmtilesUrl);
+                if (!this.protocol.get(fileUrl)) {
+                    this.protocol.add(new PMTiles(new FetchSource(fileUrl, this.pmtilesHeaders)));
+                }
+            }
             return { type: "vector", url: this.pmtilesUrl(layer), ...promoteId };
         }
         return { type: "vector", tiles: [this.tilesUrl(layer)], minzoom: layer.MinZoom, maxzoom: layer.MaxZoom, ...promoteId };

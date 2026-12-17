@@ -90,6 +90,7 @@ public class MapLayerEndpointTests
             new MapLayerVersions(options, TimeProvider.System),
             new FolderMapLayerFileStore(_tileFolder),
             tileCache ?? new MapLayerTileCache(options),
+            new MapLayerPmtilesReader(new FolderMapLayerFileStore(_tileFolder)),
             options)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },

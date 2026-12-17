@@ -19,6 +19,7 @@ public static class MapLayerServiceCollectionExtensions
         services.AddSingleton<MapLayerVersions>();
         services.AddSingleton<MapLayerReader>();
         services.AddSingleton<MapLayerTileCache>();
+        services.AddSingleton<MapLayerPmtilesReader>();
         return services;
     }
 

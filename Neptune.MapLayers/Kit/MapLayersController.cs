@@ -12,6 +12,9 @@ namespace Neptune.MapLayers.Kit;
 /// <summary>
 /// Serves every registered map layer: vector tiles, whole features as GeoJSON, and built PMTiles files.
 /// The endpoints are generic. Adding a layer means a registry entry, not a new action.
+///
+/// A layer the host limits by caller (<see cref="MapLayerOptions.ResolveScope"/>) is read through the
+/// caller's <see cref="MapLayerScope"/> everywhere: tiles, features by id, at a point and in a box.
 /// </summary>
 [ApiController]
 [Route("map-layers")]
@@ -22,6 +25,7 @@ public class MapLayersController(
     MapLayerVersions versions,
     IMapLayerFileStore fileStore,
     MapLayerTileCache tileCache,
+    MapLayerPmtilesReader pmtilesReader,
     IOptions<MapLayerOptions> options) : ControllerBase
 {
     public const string VectorTileContentType = "application/vnd.mapbox-vector-tile";
@@ -29,6 +33,13 @@ public class MapLayersController(
     public const string TruncatedHeader = "X-Map-Layer-Truncated";
 
     private const string VersionParameter = "v";
+
+    /// <summary>
+    /// On the tile URLs of a layer limited by caller: the caller's <see cref="MapLayerScope.UrlToken"/>, so
+    /// each scope's tiles have URLs of their own in the browser's cache. The rows read are always the
+    /// caller's own, whatever this says.
+    /// </summary>
+    private const string ScopeParameter = "s";
     public const string CacheHeader = "X-Map-Layer-Cache";
     private const string CurrentVersionCacheControl = "public, max-age=86400, immutable";
     private const string OtherVersionCacheControl = "public, max-age=30";
@@ -43,9 +54,12 @@ public class MapLayersController(
         foreach (var layer in registry.Layers.Where(CallerMayRead).OrderBy(x => x.Key.ToString()))
         {
             var version = allVersions.GetValueOrDefault(layer.Key);
-            var servedAsPmtiles = layer.Serving == ServingMode.Pmtiles && version.HasCurrentPmtiles;
+            var scope = await ScopeAsync(layer, cancellationToken);
+            // A PMTiles file holds every row, so only a caller who may read every row is sent to it.
+            var servedAsPmtiles = layer.Serving == ServingMode.Pmtiles && version.HasCurrentPmtiles && scope is null or { IsEverything: true };
             var key = layer.Key.ToString();
-            var versionText = version.Version.ToString(CultureInfo.InvariantCulture);
+            var versionText = version.Version.ToString(CultureInfo.InvariantCulture)
+                              + (scope == null ? "" : $"&{ScopeParameter}={scope.UrlToken}");
             manifest.Layers.Add(new MapLayerManifestItemDto
             {
                 Key = layer.Key,
@@ -58,12 +72,13 @@ public class MapLayersController(
                 IDAttribute = layer.IDColumn,
                 TilesUrl = $"map-layers/{key}/tiles/{{z}}/{{x}}/{{y}}.pbf?{VersionParameter}={versionText}",
                 PmtilesUrl = servedAsPmtiles ? $"map-layers/{key}/pmtiles?{VersionParameter}={versionText}" : null,
+                LimitedByCaller = scope != null,
             });
         }
 
         // Always asked for afresh: it is how a map learns a layer's version moved, and it costs one
-        // briefly-cached read of a small table.
-        Response.Headers.CacheControl = "no-cache";
+        // briefly-cached read of a small table. Where layers are limited by caller, the URLs are the caller's.
+        Response.Headers.CacheControl = options.Value.ResolveScope == null ? "no-cache" : "private, no-cache";
         return Ok(manifest);
     }
 
@@ -91,7 +106,7 @@ public class MapLayersController(
             return BadRequest("Not a valid z/x/y tile.");
         }
 
-        if (!MapLayerFilterBinder.TryBind(Request.Query, layer, [VersionParameter], out var filters, out var error))
+        if (!MapLayerFilterBinder.TryBind(Request.Query, layer, [VersionParameter, ScopeParameter], out var filters, out var error))
         {
             return BadRequest(error);
         }
@@ -103,22 +118,39 @@ public class MapLayersController(
             return BadRequest($"{layer.Key} has tiles up to zoom {layer.MaxZoom.ToString(CultureInfo.InvariantCulture)}. Beyond that, magnify those.");
         }
 
+        var scope = await ScopeAsync(layer, cancellationToken);
+        var scopedFilters = WithScope(filters, scope);
         var current = await versions.GetAsync(layer.Key, cancellationToken);
-        Response.Headers.CacheControl = TileCacheControl(layer, current.Version);
-        if (z < layer.MinZoom)
+        Response.Headers.CacheControl = TileCacheControl(layer, current.Version, scope);
+        if (z < layer.MinZoom || scope is { IsNothing: true })
         {
             return NoContent();
         }
 
+        // A caller limited to some of the rows of a layer whose file holds them all: the file's tile, with
+        // only the caller's features. Building it from the database instead can take seconds a tile. The
+        // layer's own filter parameters can't be applied to a file's features, so a request with any is
+        // built from the database like any other.
+        var cutFromFile = layer.Serving == ServingMode.Pmtiles && current.HasCurrentPmtiles && filters.Count == 0
+                          && scope is { IsEverything: false, KeepsFeature: not null };
+
         // The data version is part of the key, so a tile is built once per version however many people ask,
-        // including people who ask for it at the same moment: they wait for the one build.
-        var cacheKey = $"{layer.Key}|{current.Version.ToString(CultureInfo.InvariantCulture)}|{z}/{x}/{y}|{MapLayerTileCache.FilterKey(FilterQuery())}";
+        // including people who ask for it at the same moment: they wait for the one build. So is the scope:
+        // callers who may read the same rows share tiles, and no one else does.
+        var cacheKey = $"{layer.Key}|{current.Version.ToString(CultureInfo.InvariantCulture)}|{z}/{x}/{y}|{MapLayerTileCache.FilterKey(FilterQuery())}"
+                       + (scope == null ? "" : $"|{scope.UrlToken}");
         var lifetime = layer.Refresh == RefreshPattern.Live ? TimeSpan.FromSeconds(options.Value.LiveTileCacheSeconds) : TimeSpan.FromDays(1);
         var (tile, fromMemory) = await tileCache.GetOrBuildAsync(cacheKey, lifetime, async () =>
         {
+            if (cutFromFile)
+            {
+                var fileTile = await pmtilesReader.ReadTileAsync(layer.Key, current.PmtilesVersion!.Value, z, x, y, CancellationToken.None);
+                return new CachedTile(fileTile == null ? [] : MapLayerPmtilesReader.Cut(fileTile, layer.SourceLayerName, scope!.KeepsFeature!), false);
+            }
+
             // Not this request's cancellation token: other requests may be waiting on the same build, and
             // the tile is worth keeping even if the first to ask has gone. The command timeout bounds it.
-            var result = await reader.ReadTileAsync(layer, z, x, y, filters, CancellationToken.None);
+            var result = await reader.ReadTileAsync(layer, z, x, y, scopedFilters, CancellationToken.None);
 
             // Tiles at the layer's highest zoom keep full detail, because the map magnifies them from there on.
             // A layer can say how hard its own zoomed-out tiles are simplified.
@@ -141,7 +173,8 @@ public class MapLayersController(
 
     // The request's filter parameters in a fixed order, so the same filters always make the same cache key.
     private string FilterQuery() => string.Join("&", Request.Query
-        .Where(x => !string.Equals(x.Key, VersionParameter, StringComparison.OrdinalIgnoreCase))
+        .Where(x => !string.Equals(x.Key, VersionParameter, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(x.Key, ScopeParameter, StringComparison.OrdinalIgnoreCase))
         .OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase)
         .Select(x => $"{x.Key.ToLowerInvariant()}={x.Value}"));
 
@@ -207,8 +240,9 @@ public class MapLayersController(
             return BadRequest(error);
         }
 
-        var result = await reader.ReadAtAsync(layer, longitude.Value, latitude.Value, filters, cancellationToken);
-        return ToFeatureCollection(result);
+        var scope = await ScopeAsync(layer, cancellationToken);
+        var result = await reader.ReadAtAsync(layer, longitude.Value, latitude.Value, WithScope(filters, scope), cancellationToken);
+        return ToFeatureCollection(result, scope);
     }
 
     /// <summary>Whole features meeting a box given as <c>west,south,east,north</c>, as GeoJSON.</summary>
@@ -232,8 +266,9 @@ public class MapLayersController(
             return BadRequest(error);
         }
 
-        var result = await reader.ReadInBoxAsync(layer, box, filters, cancellationToken);
-        return ToFeatureCollection(result);
+        var scope = await ScopeAsync(layer, cancellationToken);
+        var result = await reader.ReadInBoxAsync(layer, box, WithScope(filters, scope), cancellationToken);
+        return ToFeatureCollection(result, scope);
     }
 
     /// <summary>The PMTiles file built for a version of a layer. Supports byte-range requests.</summary>
@@ -254,6 +289,13 @@ public class MapLayersController(
             return NotFound();
         }
 
+        // The file holds every row of the layer.
+        var scope = await ScopeAsync(layer, cancellationToken);
+        if (scope is { IsEverything: false })
+        {
+            return NotFound();
+        }
+
         var version = await versions.GetAsync(layer.Key, cancellationToken);
         var requested = v ?? version.PmtilesVersion;
         if (!requested.HasValue || requested.Value < 1)
@@ -268,25 +310,26 @@ public class MapLayersController(
         }
 
         // The URL carries the version, so a given URL always names the same bytes.
-        Response.Headers.CacheControl = PmtilesCacheControl;
+        Response.Headers.CacheControl = scope == null ? PmtilesCacheControl : Private(PmtilesCacheControl);
         var entityTag = new EntityTagHeaderValue($"\"{layer.Key}-{requested.Value.ToString(CultureInfo.InvariantCulture)}\"");
         return File(file.Content, MapLayerFiles.ContentType, file.LastModified, entityTag, enableRangeProcessing: true);
     }
 
     private async Task<ActionResult<FeatureCollection>> FeaturesAsync(MapLayer layer, List<int> ids, CancellationToken cancellationToken)
     {
-        var result = await reader.ReadByIDsAsync(layer, ids, cancellationToken);
-        return ToFeatureCollection(result);
+        var scope = await ScopeAsync(layer, cancellationToken);
+        var result = await reader.ReadByIDsAsync(layer, ids, cancellationToken, WithScope([], scope));
+        return ToFeatureCollection(result, scope);
     }
 
-    private ActionResult<FeatureCollection> ToFeatureCollection(MapLayerReadResult result)
+    private ActionResult<FeatureCollection> ToFeatureCollection(MapLayerReadResult result, MapLayerScope? scope)
     {
         if (result.Truncated)
         {
             Response.Headers[TruncatedHeader] = "true";
         }
 
-        Response.Headers.CacheControl = "no-cache";
+        Response.Headers.CacheControl = scope == null ? "no-cache" : "private, no-cache";
         var collection = new FeatureCollection();
         foreach (var feature in result.Features)
         {
@@ -298,8 +341,26 @@ public class MapLayersController(
         return Content(MapLayerGeoJson.Serialize(collection), GeoJsonContentType);
     }
 
-    private string TileCacheControl(MapLayer layer, long currentVersion)
+    /// <summary>The rows of the layer the caller may read, or null when the layer isn't limited by caller.</summary>
+    private Task<MapLayerScope?> ScopeAsync(MapLayer layer, CancellationToken cancellationToken) =>
+        options.Value.ResolveScope is { } resolve ? resolve(HttpContext, layer, cancellationToken) : Task.FromResult<MapLayerScope?>(null);
+
+    private static IReadOnlyList<BoundFilter> WithScope(IReadOnlyList<BoundFilter> filters, MapLayerScope? scope) =>
+        scope?.Filter() is { } restriction ? [.. filters, restriction] : filters;
+
+    /// <summary>The same caching, by the caller's browser only.</summary>
+    private static string Private(string cacheControl) => cacheControl.Replace("public", "private", StringComparison.Ordinal);
+
+    private string TileCacheControl(MapLayer layer, long currentVersion, MapLayerScope? scope)
     {
+        if (scope != null)
+        {
+            // A URL naming another scope's token (a manifest read before the user signed in or out, say) is
+            // answered with the caller's own rows, which the browser must not keep under that URL.
+            var token = Request.Query.TryGetValue(ScopeParameter, out var given) ? given.ToString() : null;
+            return token == scope.UrlToken ? Private(TileCacheControl(layer, currentVersion, null)) : "no-store";
+        }
+
         // Long-lived only when the URL names the version the data is at now. A URL with no version, or an
         // old one, could otherwise pin stale tiles in a browser.
         var requested = Request.Query.TryGetValue(VersionParameter, out var value)

@@ -14,7 +14,10 @@ Select
 	end, 0.0) as TrashCaptureEffectiveness,
 	tcs.TrashCaptureStatusTypeDisplayName,
 	tcs.TrashCaptureStatusTypeID,
-	CONCAT('#',tcs.TrashCaptureStatusTypeColorCode) as TrashCaptureStatusTypeColorCode
+	CONCAT('#',tcs.TrashCaptureStatusTypeColorCode) as TrashCaptureStatusTypeColorCode,
+	-- NPT-1165: signed-out visitors see WQMPs by status, as each jurisdiction's public setting allows
+	-- (the map endpoints' scope).
+	w.WaterQualityManagementPlanStatusID
 From
 	dbo.WaterQualityManagementPlan w
     -- NPT-1165: a SQL-invalid boundary is treated as no boundary. A spatial test against one

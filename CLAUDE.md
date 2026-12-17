@@ -87,7 +87,7 @@ npm run e2e
 | **Neptune.Jobs** | Hangfire background jobs (HRU refresh, trash stats, network solves) |
 | **Neptune.GDALAPI** | Microservice for File Geodatabase ↔ GeoJSON conversions, running GDAL in-process via MaxRev.Gdal (formerly shelled out to ogr2ogr/ogrinfo on the osgeo image) |
 | **Neptune.OverlayAPI** | Microservice computing LGU/TGU/PLGU polygon overlays in-process on NetTopologySuite (formerly Neptune.QGISAPI/QGIS) |
-| **Neptune.MapLayers** | Map layers served by Neptune.API under `map-layers/*` (vector tiles, PMTiles, GeoJSON): a reusable kit (`Kit/`) plus Neptune's layer registry (`Layers/`). Reads the database with its own read-only connection (`MapLayerConnectionString`). Also holds the `/ogc` endpoints (`Ogc/`), which only Neptune.ExternalAPI serves |
+| **Neptune.MapLayers** | Map layers served by Neptune.API under `map-layers/*` (vector tiles, PMTiles, GeoJSON): a reusable kit (`Kit/`) plus Neptune's layer registry (`Layers/`). Reads the database with its own read-only connection (`MapLayerConnectionString`). The layers whose rows belong to a jurisdiction (delineations, WQMPs, OVTA areas, trash generating units, land use blocks) are limited by caller (`Neptune.API/Services/MapLayerCallerScopes.cs`): Admins see everything, jurisdiction users their assigned jurisdictions, and signed-out or Unassigned visitors what each jurisdiction's public BMP/WQMP setting allows (the trash layers follow the BMP setting). The SPA signs those layers' requests; their responses are private, and a limited caller's land use block tiles are cut from the whole PMTiles file. Also holds the `/ogc` endpoints (`Ogc/`), which only Neptune.ExternalAPI serves |
 | **Neptune.Tests** | MSTest unit tests with ApprovalTests |
 
 ### Data Flow

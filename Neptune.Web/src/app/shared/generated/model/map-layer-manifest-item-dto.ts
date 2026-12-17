@@ -24,6 +24,7 @@ export class MapLayerManifestItemDto {
     IDAttribute?: string | null;
     TilesUrl?: string | null;
     PmtilesUrl?: string | null;
+    LimitedByCaller?: boolean;
     constructor(obj?: any) {
         Object.assign(this, obj);
     }
@@ -43,6 +44,7 @@ export interface MapLayerManifestItemDtoForm {
     IDAttribute?: FormControl<string>;
     TilesUrl?: FormControl<string>;
     PmtilesUrl?: FormControl<string>;
+    LimitedByCaller?: FormControl<boolean>;
 }
 export namespace MapLayerManifestItemDto {
 }
@@ -140,6 +142,16 @@ export class MapLayerManifestItemDtoFormControls {
         }
     );
     public static PmtilesUrl = (value: FormControlState<string> | string = undefined, formControlOptions?: FormControlOptions | null) => new FormControl<string>(
+        value,
+        formControlOptions ?? 
+        {
+            nonNullable: false,
+            validators: 
+            [
+            ],
+        }
+    );
+    public static LimitedByCaller = (value: FormControlState<boolean> | boolean = undefined, formControlOptions?: FormControlOptions | null) => new FormControl<boolean>(
         value,
         formControlOptions ?? 
         {
