@@ -118,3 +118,5 @@ docker-compose/corp-root.crt
 
 # NPT-1165: locally built map PMTiles files (MapLayerLocalFileFolder)
 .local-map-tiles/
+# Terraform working directories (downloaded providers and modules)
+.terraform/
