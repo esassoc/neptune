@@ -101,13 +101,14 @@ public class SupportRequestRecaptchaTests
     [TestMethod]
     public async Task SubmitRefusesValuesTheLogTableCannotHold()
     {
+        // No reCAPTCHA configuration: a request that got past these checks would be a 500, not another 400.
         var tooLong = Submission();
         tooLong.Description = new string('x', 2001);
-        await AssertRefused(Configured, tooLong, StatusCodes.Status400BadRequest);
+        await AssertRefused(null, tooLong, StatusCodes.Status400BadRequest);
 
         var unknownType = Submission();
         unknownType.SupportRequestTypeID = 9999;
-        await AssertRefused(Configured, unknownType, StatusCodes.Status400BadRequest);
+        await AssertRefused(null, unknownType, StatusCodes.Status400BadRequest);
     }
 
     private static SupportRequestSubmissionDto Submission() => new()
