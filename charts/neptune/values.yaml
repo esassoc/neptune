@@ -27,8 +27,6 @@ global:
     applicationStorageAccountKey:  "longkeyreplacedhere"
     sendGridApiKey: "sendgridapikeyhere"
     hangfirePassword: "passwordhere"
-    recaptchaV3SiteKey: "recaptchaV3SiteKeyHere"
-    recaptchaV3SecretKey: "recaptchaV3SecretKeyHere"
     anthropicApiKey: "anthropicApiKeyHere"
   # NPT-1112: user-assigned managed identity the api/externalapi ServiceAccounts
   # federate to; ids come from neptune.tf outputs via helm --set.

@@ -108,6 +108,17 @@ variable "anthropicApiKey" {
   default   = ""
 }
 
+variable "recaptchaV3SiteKey" {
+  type    = string
+  default = ""
+}
+
+variable "recaptchaV3SecretKey" {
+  type      = string
+  sensitive = true
+  default   = ""
+}
+
 # H2O Entra group object IDs (identifiers, not secrets) for Key Vault read
 # access via `az login` + DefaultAzureCredential. Neptune shares the h2o team
 # with wave-runup, so these are the same groups the pipeline's db-aad-user
@@ -659,6 +670,27 @@ resource "azurerm_key_vault_secret" "appAnthropicApiKey" {
   count        = var.anthropicApiKey != "" ? 1 : 0
   name         = "AnthropicApiKey"
   value        = var.anthropicApiKey
+  key_vault_id = azurerm_key_vault.web.id
+  tags         = local.tags
+  depends_on   = [time_sleep.kv_rbac_propagation]
+}
+
+# reCAPTCHA v3 keys for the signed-out support form. "--" in a secret name becomes
+# ":" in configuration, so these fill GoogleRecaptchaV3Config. Without them the
+# API refuses signed-out support requests.
+resource "azurerm_key_vault_secret" "appRecaptchaV3SiteKey" {
+  count        = var.recaptchaV3SiteKey != "" ? 1 : 0
+  name         = "GoogleRecaptchaV3Config--SiteKey"
+  value        = var.recaptchaV3SiteKey
+  key_vault_id = azurerm_key_vault.web.id
+  tags         = local.tags
+  depends_on   = [time_sleep.kv_rbac_propagation]
+}
+
+resource "azurerm_key_vault_secret" "appRecaptchaV3SecretKey" {
+  count        = var.recaptchaV3SecretKey != "" ? 1 : 0
+  name         = "GoogleRecaptchaV3Config--SecretKey"
+  value        = var.recaptchaV3SecretKey
   key_vault_id = azurerm_key_vault.web.id
   tags         = local.tags
   depends_on   = [time_sleep.kv_rbac_propagation]
