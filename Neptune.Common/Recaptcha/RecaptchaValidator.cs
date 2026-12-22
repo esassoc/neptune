@@ -23,18 +23,34 @@ using System.Net.Http.Json;
 
 namespace Neptune.Common.Recaptcha
 {
-    public class RecaptchaValidator
+    public static class RecaptchaValidator
     {
-        /// <summary>
-        /// This is using the new Recaptcha v3 API
-        /// </summary>
-        public static async Task<bool> IsValidResponse(string verifyURL, string secretKey, string captchaResponseToken)
-        {
-            var reCaptchaVerifyUri = $"{verifyURL}?secret={secretKey}&response={captchaResponseToken}";
+        private static readonly HttpClient HttpClient = new() { Timeout = TimeSpan.FromSeconds(15) };
 
-            var httpClient = new HttpClient();
-            var googleRecaptchaV3Response = await httpClient.GetFromJsonAsync<GoogleRecaptchaV3Response>(reCaptchaVerifyUri);
-            return googleRecaptchaV3Response!.Success;
+        /// <summary>
+        /// Asks Google whether a reCAPTCHA v3 token is genuine and scores high enough. Throws when Google can't be
+        /// reached or its answer can't be read, so the caller can tell an outage from a rejected token.
+        /// </summary>
+        public static async Task<bool> IsValidResponseAsync(GoogleRecaptchaV3Config config, string token)
+        {
+            // Posted as a form, not a query string, so the secret can't end up in a logged URL.
+            using var content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                { "secret", config.SecretKey },
+                { "response", token },
+            });
+            using var httpResponse = await HttpClient.PostAsync(config.VerifyUrl, content);
+            httpResponse.EnsureSuccessStatusCode();
+            var response = await httpResponse.Content.ReadFromJsonAsync<GoogleRecaptchaV3Response>();
+            return Passes(response, config.ScoreThreshold);
+        }
+
+        /// <summary>
+        /// Success only means the token is genuine; v3 also gives genuine tokens to bots, with a low score.
+        /// </summary>
+        public static bool Passes(GoogleRecaptchaV3Response? response, double scoreThreshold)
+        {
+            return response is { Success: true } && response.Score >= scoreThreshold;
         }
     }
 }
