@@ -21,8 +21,15 @@ tr.selectable.selected {
     border-top: none;
 }
 
+// A table ignores overflow, so its column scrolls it, and the table never runs on under the map beside it.
+.bmp-table {
+    overflow: auto;
+}
+
+// The table and the map side by side only from 1440px: below that, with the workflow's sidebar, the table's
+// headings don't fit in half the page (at 1280px it needed 42px more), so the map goes under it.
 .modeled-performance-layout {
-    @include desktop-medium-max {
+    @include desktop-large-max {
         > .g-col-6 {
             grid-column: 1 / -1;
         }

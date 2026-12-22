@@ -1,6 +1,11 @@
 import { ApplicationRef, ComponentRef, createComponent, EnvironmentInjector, Type } from "@angular/core";
 import { LngLatLike, Map as MapLibreMap, Popup } from "maplibre-gl";
 
+/** MapLibre's popup tip (10px) and the padding of its content box (25px), with room to spare so it clears the map's edge. */
+const POPUP_TIP_AND_PADDING_PX = 56;
+/** A popup on a very short map still shows a few lines. */
+const MIN_POPUP_HEIGHT_PX = 120;
+
 /**
  * A map popup whose content is an Angular component: what a click on the map found, laid out by a template.
  * The component is created for the popup and destroyed when the popup closes, however it closes (its
@@ -26,6 +31,12 @@ export function openComponentPopup<T>(
     const element = componentRef.location.nativeElement as HTMLElement;
     element.style.display = "block";
     element.style.minWidth = `min(${minWidth}, 80vw)`;
+    // The map doesn't move to fit a popup, so a tall one scrolls instead of running off the map. MapLibre opens
+    // it below the point when there isn't room above, so it gets the larger of the two, less its tip and padding.
+    const mapHeight = map.getContainer().clientHeight;
+    const pointY = map.project(lngLat).y;
+    element.style.maxHeight = `${Math.max(Math.max(pointY, mapHeight - pointY) - POPUP_TIP_AND_PADDING_PX, MIN_POPUP_HEIGHT_PX)}px`;
+    element.style.overflowY = "auto";
 
     const popup = new Popup({ maxWidth: "none" }).setLngLat(lngLat).setDOMContent(element);
     popup.on("close", () => {
