@@ -55,12 +55,25 @@
                     <!-- the map renders even with no results, so a wrong location (e.g. a mistyped coordinate) is visible -->
                     <div class="results__map-column">
                         <div class="results__map">
-                            <neptune-map
-                                [boundingBox]="boundingBox()"
-                                mapHeight="320px"
-                                [showLegend]="false"
-                                [showDrainageAreaTrace]="false"
-                                (onMapLoad)="handleMapReady($event)"></neptune-map>
+                            <!-- A glanceable map: no location search, basemap picker or drainage trace in a 320px frame. -->
+                            <neptune-maplibre-map
+                                #panelMap
+                                height="320px"
+                                [bounds]="mapBounds()"
+                                [boundsPadding]="12"
+                                [showLocationSearch]="false"
+                                [showBasemapPicker]="false"
+                                [showDrainageAreaTrace]="false"></neptune-maplibre-map>
+                            <!-- These draw on the map above; neither renders anything here. The pins are added by the component. -->
+                            <map-geojson-layer [map]="panelMap.map()" [data]="radiusCircle()" [styleLayers]="radiusCircleStyleLayers" [sortOrder]="10"></map-geojson-layer>
+                            <map-geojson-layer
+                                [map]="panelMap.map()"
+                                [data]="assetShapes()"
+                                [styleLayers]="assetShapeStyleLayers"
+                                [interactive]="true"
+                                hoverKey="assetKey"
+                                [sortOrder]="20"
+                                (featureHover)="onShapeHover($event)"></map-geojson-layer>
                             <div class="map-legend" aria-hidden="true">
                                 @if (hasBMPRows()) {
                                     <span><img src="/assets/main/map-icons/marker-icon-orange.png" alt="" /> BMP</span>

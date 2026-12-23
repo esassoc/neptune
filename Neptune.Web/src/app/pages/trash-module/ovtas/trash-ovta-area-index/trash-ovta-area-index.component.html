@@ -16,33 +16,36 @@
 
 <div class="page-body" [loadingSpinner]="{ isLoading, loadingHeight: 100 }">
   @if (onlandVisualTrashAssessmentAreas$ | async; as onlandVisualTrashAssessmentAreas) {
-    @if (boundingBox$ | async; as boundingBox) {
-      <hybrid-map-grid
+    @if (mapBounds$ | async; as mapBounds) {
+      @let layersOn = mapLayersOn();
+      <map-grid
+        #grid
         [rowData]="onlandVisualTrashAssessmentAreas"
         [columnDefs]="ovtaAreaColumnDefs"
         downloadFileName="OVTAAreaList"
         entityIDField="OnlandVisualTrashAssessmentAreaID"
-        (onMapLoad)="handleMapReady($event)"
-        [selectedValue]="ovtaAreaID"
-        [selectionFromMap]="selectionFromMap"
-        (selectedValueChange)="onSelectedOVTAAreaChangedFromGrid($event)"
-        [boundingBox]="boundingBox">
-        @if (mapIsReady) {
-          <div mapLayers >
-            @if (mapIsReady) {
-              <selected-ovta-area-layer
-                [displayOnLoad]="true"
-                [map]="map"
-                [layerControl]="layerControl"
-                [sortOrder]="10"
-                [selectedOVTAAreaID]="ovtaAreaID"
-                (layerBoundsCalculated)="handleLayerBoundsCalculated($event)"
-              (ovtaAreaSelected)="onSelectedOVTAAreaChanged($event)"></selected-ovta-area-layer>
-            }
-          </div>
-        }
-        <div headerActions></div>
-      </hybrid-map-grid>
+        [bounds]="mapBounds">
+        <map-layer-panel mapTopRight [map]="grid.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+      </map-grid>
+
+      <!-- The layers draw on the grid's map; none renders anything here. A higher sortOrder is drawn on top. -->
+      <map-layer
+        #ovtaAreasLayer
+        [map]="grid.map()"
+        [layerKey]="MapLayerKey.OnlandVisualTrashAssessmentAreas"
+        styleVariant="ovtaScore"
+        [interactive]="true"
+        [visible]="layersOn.ovtaAreas"
+        [sortOrder]="10"
+        (featureClick)="grid.selectFromMap($event.id)"></map-layer>
+      <!-- An area picked in the grid is zoomed to; one picked on the map is already in view. -->
+      <map-layer-features
+        [map]="grid.map()"
+        [layerKey]="MapLayerKey.OnlandVisualTrashAssessmentAreas"
+        [ids]="grid.selectedIDs()"
+        [styleLayers]="selectedStyleLayers"
+        [fitBounds]="grid.selectedInGrid()"
+        [sortOrder]="20"></map-layer-features>
     }
   }
 </div>

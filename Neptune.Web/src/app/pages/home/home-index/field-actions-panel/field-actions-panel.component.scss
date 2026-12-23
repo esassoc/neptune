@@ -106,28 +106,33 @@
     border-radius: $border-radius-100;
     overflow: hidden;
 
-    // A glanceable panel map: keep neptune-map's tiles, zoom and fullscreen, but drop the
-    // location search, the always-expanded layer control and the footer that crowd a 320px frame.
-    neptune-map ::ng-deep {
-        .map-wrapper {
-            margin-bottom: 0;
-        }
-
-        .map-wrapper > .form-group,
-        .map-footer,
-        .leaflet-top.leaflet-right {
-            display: none;
-        }
-
-        // mapHeight is an inline style, so the stacked height has to win over it
+    // A glanceable panel map: it keeps the tiles, zoom and fullscreen. The search, basemap picker and
+    // drainage trace that would crowd a 320px frame are switched off in the template.
+    neptune-maplibre-map ::ng-deep {
+        // The height is an inline style, so the stacked height has to win over it
         @include desktop-small-max {
-            .map-container {
+            .map-frame {
                 height: 200px !important;
             }
         }
 
-        .nearby-asset-marker--selected {
+        // The scale bar sits where the legend below is laid over the map.
+        .maplibregl-ctrl-bottom-left {
+            display: none;
+        }
+
+        // The pins are built by the component, outside its template.
+        .nearby-asset-pin--hovered {
             filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35));
+        }
+
+        // The name of the area under the pointer: small, and never in the pointer's way.
+        .map-tooltip {
+            pointer-events: none;
+
+            .maplibregl-popup-content {
+                padding: $spacing-100 $spacing-200;
+            }
         }
     }
 }

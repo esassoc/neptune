@@ -79,6 +79,8 @@
 
         &.open {
             display: grid;
+            // The panel's width, not the chosen overlay's name: a long name is cut short in the select.
+            grid-template-columns: minmax(0, 1fr);
             gap: 2rem;
         }
     }

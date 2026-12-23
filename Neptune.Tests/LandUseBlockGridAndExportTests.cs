@@ -54,9 +54,11 @@ namespace Neptune.Tests
 
             var rows = await LandUseBlocks.ListForPersonAsync(db, person);
 
+            // NPT-1097: the grid rows no longer carry the jurisdiction ID, so compare the blocks themselves.
+            var expectedBlockIDs = db.LandUseBlocks.Where(x => assignedIDs.Contains(x.StormwaterJurisdictionID)).Select(x => x.LandUseBlockID).ToHashSet();
             Assert.IsTrue(rows.Count > 0);
-            Assert.IsTrue(rows.All(x => assignedIDs.Contains(x.StormwaterJurisdictionID)), "A JE/JM must only see blocks in their assigned jurisdictions.");
-            Assert.AreEqual(db.LandUseBlocks.Count(x => assignedIDs.Contains(x.StormwaterJurisdictionID)), rows.Count, "...and every block in them.");
+            Assert.IsTrue(rows.All(x => expectedBlockIDs.Contains(x.LandUseBlockID)), "A JE/JM must only see blocks in their assigned jurisdictions.");
+            Assert.AreEqual(expectedBlockIDs.Count, rows.Count, "...and every block in them.");
         }
 
         [TestMethod]
@@ -132,7 +134,7 @@ namespace Neptune.Tests
                 .Where(x => x.StormwaterJurisdictionID == jurisdictionID)
                 .ToDictionary(x => x.LandUseBlockID);
             var admin = new PersonDto { PersonID = -1, RoleID = (int)RoleEnum.Admin };
-            var actual = (await LandUseBlocks.ListForPersonAsync(db, admin)).Where(x => x.StormwaterJurisdictionID == jurisdictionID).ToList();
+            var actual = (await LandUseBlocks.ListForPersonAsync(db, admin)).Where(x => expected.ContainsKey(x.LandUseBlockID)).ToList();
 
             Assert.AreEqual(expected.Count, actual.Count);
             foreach (var dto in actual)
@@ -142,9 +144,9 @@ namespace Neptune.Tests
                 AssertClose(block.TrashGeneratingUnits.Sum(y => y.TrashGeneratingUnitGeometry.Area) * Constants.SquareMetersToAcres, dto.TrashGeneratingArea,
                     $"TrashGeneratingArea of block {dto.LandUseBlockID}");
                 Assert.AreEqual(block.StormwaterJurisdiction.GetOrganizationDisplayName(), dto.StormwaterJurisdictionName);
-                Assert.AreEqual(block.PriorityLandUseTypeID.HasValue ? PriorityLandUseType.AllLookupDictionary[block.PriorityLandUseTypeID.Value].PriorityLandUseTypeDisplayName : null,
-                    dto.PriorityLandUseTypeName);
-                Assert.AreEqual(PermitType.AllLookupDictionary[block.PermitTypeID].PermitTypeDisplayName, dto.PermitTypeName);
+                // NPT-1097: the grid names the land use and permit types from these IDs with the generated lookups.
+                Assert.AreEqual(block.PriorityLandUseTypeID, dto.PriorityLandUseTypeID);
+                Assert.AreEqual(block.PermitTypeID, dto.PermitTypeID);
             }
         }
 

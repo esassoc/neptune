@@ -171,6 +171,54 @@ public class GdalVectorOperationsTests
         Assert.ThrowsExactly<GdalOperationException>(() => GdalVectorOperations.ListFeatureClasses(notAGdb.FileInfo.FullName));
     }
 
+    [TestMethod]
+    public void ZipAs_NamesTheFolderInsideTheZip_AndRemovesIt()
+    {
+        using var workingDirectory = DisposableTempDirectory.MakeDisposableTempDirectoryEndingIn("-gdal");
+        var root = Directory.CreateDirectory(workingDirectory.DirectoryInfo.FullName).FullName;
+        var gdbFolder = Directory.CreateDirectory(Path.Combine(root, "export.gdb"));
+        File.WriteAllText(Path.Combine(gdbFolder.FullName, "a00000001.gdbtable"), "table");
+        var zipPath = Path.Combine(root, "out.zip");
+
+        FileGdbZip.ZipAs(new DirectoryInfo(gdbFolder.FullName), "ovta-export-Anaheim", zipPath);
+
+        using var zip = ZipFile.OpenRead(zipPath);
+        CollectionAssert.AreEqual(new[] { "ovta-export-Anaheim.gdb/a00000001.gdbtable" }, zip.Entries.Select(x => x.FullName.Replace('\\', '/')).ToList());
+        Assert.AreEqual(0, Directory.GetDirectories(root).Length, "Neither the built folder nor the renamed one should be left behind.");
+    }
+
+    [TestMethod]
+    public void ZipAs_ExportsAskingForTheSameNameAtTheSameTime_AllSucceed()
+    {
+        // Every export of one kind asks for the same geodatabase name, and two people can ask at once.
+        // Each request builds in a folder of its own, as the GDAL API's endpoint does, so the rename to
+        // that shared name never lands on another request's folder.
+        using var workingDirectory = DisposableTempDirectory.MakeDisposableTempDirectoryEndingIn("-gdal");
+        var root = Directory.CreateDirectory(workingDirectory.DirectoryInfo.FullName).FullName;
+        const string gdbName = "project-bmp-delineations-export";
+
+        var zipPaths = Enumerable.Range(0, 8).AsParallel().WithDegreeOfParallelism(8).Select(request =>
+        {
+            var workFolder = Directory.CreateDirectory(Path.Combine(root, $"request-{request}"));
+            var gdbFolder = workFolder.CreateSubdirectory("export.gdb");
+            File.WriteAllText(Path.Combine(gdbFolder.FullName, "a00000001.gdbtable"), $"request {request}");
+            var zipPath = Path.Combine(root, $"request-{request}.zip");
+
+            FileGdbZip.ZipAs(new DirectoryInfo(gdbFolder.FullName), gdbName, zipPath);
+            return (request, zipPath);
+        }).ToList();
+
+        Assert.AreEqual(8, zipPaths.Count);
+        foreach (var (request, zipPath) in zipPaths)
+        {
+            using var zip = ZipFile.OpenRead(zipPath);
+            var entry = zip.Entries.Single();
+            Assert.AreEqual($"{gdbName}.gdb/a00000001.gdbtable", entry.FullName.Replace('\\', '/'));
+            using var reader = new StreamReader(entry.Open());
+            Assert.AreEqual($"request {request}", reader.ReadToEnd(), "Each zip should hold its own request's geodatabase.");
+        }
+    }
+
     /// <summary>
     /// Native GDAL parses user-uploaded files; it lives in the GDAL API container so a native crash
     /// cannot take Neptune.API down. Only that host (and this test project) may reference a native

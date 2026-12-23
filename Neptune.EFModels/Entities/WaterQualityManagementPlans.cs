@@ -246,12 +246,15 @@ public static partial class WaterQualityManagementPlans
             .ExecuteDeleteAsync();
     }
 
-    public static async Task<bool> DeleteAsync(NeptuneDbContext dbContext, int waterQualityManagementPlanID)
+    /// <summary>
+    /// Deletes the WQMP. Returns the files it freed, for the caller to remove from storage, or
+    /// null when there's no such WQMP.
+    /// </summary>
+    public static async Task<WaterQualityManagementPlanDeletedFiles?> DeleteAsync(NeptuneDbContext dbContext, int waterQualityManagementPlanID)
     {
         var entity = await dbContext.WaterQualityManagementPlans.FirstOrDefaultAsync(x => x.WaterQualityManagementPlanID == waterQualityManagementPlanID);
-        if (entity == null) return false;
-        await entity.DeleteFull(dbContext);
-        return true;
+        if (entity == null) return null;
+        return await entity.DeleteFull(dbContext);
     }
 
     public static async Task<List<WaterQualityManagementPlanDto>> ListWithFinalWQMPDocumentAsync(NeptuneDbContext dbContext)

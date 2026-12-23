@@ -4,6 +4,7 @@ using System.Net.Mail;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Azure.Storage.Blobs;
+using Hangfire;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -14,6 +15,8 @@ using Neptune.Common.Services;
 using Neptune.EFModels.Entities;
 using Neptune.Jobs.EsriAsynchronousJob;
 using Neptune.Jobs.Hangfire;
+using Neptune.MapLayers.Kit;
+using Neptune.MapLayers.Layers;
 using NetTopologySuite.Features;
 using NetTopologySuite.Geometries;
 using NetTopologySuite.IO.Converters;
@@ -69,6 +72,8 @@ public class OCGISService(
         //We need to delete everything that has a foreign key relationship to RSBs prior to the update for the merge delete to not fail
         //This is NOT everything, but waiting until we run up against an actual instance of needing to delete the remaining entities before enforcing (ie.ProjectNereidResults)
         await dbContext.Database.ExecuteSqlRawAsync("EXEC dbo.pDeleteLoadGeneratingUnitsPriorToTotalRefresh");
+        // NPT-1165: the load generating unit map layer is now empty until the refresh this starts rebuilds it.
+        await MapLayerVersionBumps.BumpAsync(dbContext, MapLayerVersionBumps.LoadGeneratingUnits);
         await dbContext.Database.ExecuteSqlRawAsync("EXEC dbo.pDeleteNereidResults");
         await dbContext.Database.ExecuteSqlRawAsync("EXEC dbo.pUpdateRegionalSubbasinLiveFromStaging");
         
@@ -88,6 +93,8 @@ public class OCGISService(
         await dbContext.Database.ExecuteSqlRawAsync("EXEC dbo.pTreatmentBMPUpdateWatershed");
         await dbContext.Database.ExecuteSqlRawAsync("EXEC dbo.pUpdateRegionalSubbasinIntersectionCache");
         await dbContext.Database.ExecuteSqlRawAsync("EXEC dbo.pDelineationMarkThoseThatHaveDiscrepancies");
+        // NPT-1165: the regional subbasin map layer is built from this data.
+        await MarkBuiltMapLayerChanged(MapLayerKey.RegionalSubbasins);
     }
 
     public async Task RefreshPrecipitationZones()
@@ -173,6 +180,8 @@ public class OCGISService(
             octaPrioritization.OCTAPrioritizationGeometry4326 = octaPrioritization.OCTAPrioritizationGeometry.ProjectTo4326();
         }
         await dbContext.SaveChangesAsync();
+        // NPT-1165: the OCTA prioritization map layer is built from this data.
+        await MarkBuiltMapLayerChanged(MapLayerKey.OCTAPrioritizations);
     }
 
     // NPT-1140: the parcel sync repairs and projects every parcel in C# *before* staging, in bounded
@@ -260,6 +269,13 @@ public class OCGISService(
                 throw new InvalidOperationException("No parcels were left to load after skipping invalid ones.");
             }
 
+            // NPT-1165: the repair above is the geometry library's, and SQL Server doesn't agree with it
+            // about every shape. A shape SQL Server calls invalid fails any map read that reaches it, so
+            // the staged shapes are checked by SQL Server too, and the few that fail are repaired, before
+            // any of them go live.
+            stage = "repairing staged shapes SQL Server calls invalid";
+            counts.RepairedBySqlServer = await dbContext.Database.ExecuteSqlRawAsync("EXEC dbo.pParcelStagingMakeValid");
+
             stage = "swapping staged parcels into the live tables";
             await Parcels.SwapFromStagingAsync(dbContext, counts.Staged);
         }
@@ -274,14 +290,31 @@ public class OCGISService(
             throw;
         }
 
-        Logger.LogInformation("ParcelSyncCompleted: Fetched={Fetched}, Staged={Staged}, Repaired={Repaired}, Skipped={Skipped}, BlankParcelNumber={BlankParcelNumber}",
-            counts.Fetched, counts.Staged, counts.Repaired, counts.Skipped.Count, counts.BlankParcelNumber);
+        Logger.LogInformation("ParcelSyncCompleted: Fetched={Fetched}, Staged={Staged}, Repaired={Repaired}, Skipped={Skipped}, BlankParcelNumber={BlankParcelNumber}, RepairedBySqlServer={RepairedBySqlServer}",
+            counts.Fetched, counts.Staged, counts.Repaired, counts.Skipped.Count, counts.BlankParcelNumber, counts.RepairedBySqlServer);
+        await MarkParcelMapLayerChanged();
         if (counts.Skipped.Count > 0)
         {
             await SendParcelEmail(personID, "Parcel Sync Completed with Skipped Parcels",
                 "The County GIS parcel sync completed, but some parcels had geometries that couldn't be repaired into valid polygons and were not loaded.\n\n" +
                 $"{counts.Describe()}\n\n{counts.DescribeSkipped(50)}");
         }
+    }
+
+    // NPT-1165: the parcel map layer is a PMTiles file built from the parcels. Bumping the layer's version
+    // moves the map back to tiles read from the database until the new file is built.
+    // The sync also rewrites which parcels each Water Quality Management Plan covers, which is its own layer.
+    private async Task MarkParcelMapLayerChanged()
+    {
+        await MarkBuiltMapLayerChanged(MapLayerKey.Parcels);
+        await MapLayerVersionBumps.BumpAsync(dbContext, MapLayerVersionBumps.ParcelsWithWaterQualityManagementPlans);
+    }
+
+    // The same for any layer served from a built file: raise its version, then queue the build.
+    private async Task MarkBuiltMapLayerChanged(MapLayerKey key)
+    {
+        await MapLayerVersions.BumpAsync(dbContext.Database.GetDbConnection(), key);
+        BackgroundJob.Enqueue<MapLayerPmtilesBuildJob>(x => x.RunJob(key));
     }
 
     // NPT-1140: restores Geometry4326 for parcels that are already loaded (the 2026-09-23 sync loaded
@@ -298,6 +331,10 @@ public class OCGISService(
             var fixedWaterQualityManagementPlanIDs = await WaterQualityManagementPlanBoundaries.Backfill4326FromNativeAsync(dbContext);
             Logger.LogInformation("ParcelGeometry4326Backfill completed: {Filled} parcels filled in; WQMP boundaries re-projected: {WaterQualityManagementPlanIDs}",
                 filled, string.Join(", ", fixedWaterQualityManagementPlanIDs));
+            if (filled > 0)
+            {
+                await MarkParcelMapLayerChanged();
+            }
             var wqmpLine = fixedWaterQualityManagementPlanIDs.Count == 0
                 ? ""
                 : $"\n\nAlso restored the map boundary of {fixedWaterQualityManagementPlanIDs.Count} WQMP(s) whose boundary was saved while parcels were missing it (WQMP IDs: {string.Join(", ", fixedWaterQualityManagementPlanIDs)}).";
@@ -369,11 +406,14 @@ public class OCGISService(
         public int Fetched { get; set; }
         public int Staged { get; set; }
         public int Repaired { get; set; }
+
+        /// <summary>Staged shapes SQL Server still called invalid, and repaired, after the repair counted in <see cref="Repaired"/>.</summary>
+        public int RepairedBySqlServer { get; set; }
         public int BlankParcelNumber { get; set; }
         public List<SkippedParcel> Skipped { get; } = [];
 
         public string Describe() =>
-            $"Fetched from OCGIS: {Fetched:N0}\nStaged: {Staged:N0}\nRepaired: {Repaired:N0}\nSkipped (invalid geometry): {Skipped.Count:N0}\nSkipped (no parcel number): {BlankParcelNumber:N0}";
+            $"Fetched from OCGIS: {Fetched:N0}\nStaged: {Staged:N0}\nRepaired: {Repaired:N0}\nRepaired again by SQL Server: {RepairedBySqlServer:N0}\nSkipped (invalid geometry): {Skipped.Count:N0}\nSkipped (no parcel number): {BlankParcelNumber:N0}";
 
         public string DescribeSkipped(int maxListed)
         {

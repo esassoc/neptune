@@ -25,7 +25,8 @@ internal sealed class ApiKeySecuritySchemeTransformer(IAuthenticationSchemeProvi
             document.Components ??= new OpenApiComponents();
             document.Components.SecuritySchemes = requirements;
 
-            foreach (var operation in document.Paths.Values.SelectMany(path => path.Operations))
+            // Every documented endpoint takes the key, the OGC endpoints included.
+            foreach (var operation in document.Paths.SelectMany(path => path.Value.Operations))
             {
                 operation.Value.Security ??= new List<OpenApiSecurityRequirement>();
                 operation.Value.Security.Add(new OpenApiSecurityRequirement

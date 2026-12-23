@@ -212,6 +212,16 @@ namespace Neptune.EFModels.Entities
             }
         }
 
+        /// <summary>One parcel's number and address, or null when there is no such parcel.</summary>
+        public static Task<ParcelDisplayDto?> GetByIDAsDisplayDtoAsync(NeptuneDbContext dbContext, int parcelID)
+        {
+            return dbContext.Parcels
+                .AsNoTracking()
+                .Where(x => x.ParcelID == parcelID)
+                .Select(ParcelProjections.AsDisplayDto)
+                .SingleOrDefaultAsync();
+        }
+
         public static List<ParcelDisplayDto> Search(NeptuneDbContext dbContext, string term)
         {
             var searchString = term.Trim();

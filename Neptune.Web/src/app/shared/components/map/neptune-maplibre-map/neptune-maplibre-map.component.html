@@ -1,0 +1,89 @@
+@if (webglAvailable()) {
+    @if (showLocationSearch()) {
+        <map-location-search class="map-search" [map]="map()"></map-location-search>
+    }
+    <div #frame class="map-frame" [style.height]="height()">
+        <div #container class="map-canvas"></div>
+        <!-- A page's own controls (the layer panel, say) sit at the top right. -->
+        <div class="map-top-right"><ng-content select="[mapTopRight]"></ng-content></div>
+        <!-- Always in the page, so a screen reader announces the note when it comes up. -->
+        <div class="map-loading" role="status">
+            @if (isLoadingLayers()) {
+                <span class="map-loading__note"><span class="map-loading__spinner" aria-hidden="true"></span> Loading map layers&hellip;</span>
+            }
+        </div>
+        <ng-content></ng-content>
+
+        <!--
+            Controls that sit in the map's corners with MapLibre's own (zoom, scale, attribution), which stack
+            them. Each is handed to the map as a control once it exists; until then the holder hides them.
+        -->
+        <div class="map-control-holder">
+            <!-- Top left, under the zoom and fullscreen buttons: what a page puts there (a legend, say). -->
+            <div #topLeftControl class="maplibregl-ctrl map-corner-control"><ng-content select="[mapTopLeft]"></ng-content></div>
+            <!--
+                Bottom left, under the scale, as the imagery choice is on most web maps: a picture of the basemap
+                on the map, which opens a picture of each to choose from.
+            -->
+            <div #bottomLeftControl class="maplibregl-ctrl map-corner-control">
+                @if (showBasemapPicker()) {
+                    @let current = activeBasemapView();
+                    <div
+                        #basemapPicker
+                        class="basemap-picker"
+                        (focusout)="onBasemapPickerFocusOut($event, basemapPicker)"
+                        (keydown.escape)="closeBasemapChoices(currentBasemapButton)">
+                        <button
+                            #currentBasemapButton
+                            type="button"
+                            class="basemap-thumb basemap-thumb--current"
+                            [style.background-image]="current.thumbnail"
+                            [attr.aria-expanded]="isChoosingBasemap()"
+                            [attr.aria-label]="'Basemap: ' + current.label"
+                            title="Choose the basemap"
+                            (click)="toggleBasemapChoices()">
+                            <span class="basemap-thumb__label" aria-hidden="true">{{ current.label }}</span>
+                        </button>
+                        @if (isChoosingBasemap()) {
+                            <div class="basemap-choices">
+                                <div class="basemap-choices__row" role="group" aria-label="Basemap">
+                                    @for (basemap of basemaps(); track basemap.key) {
+                                        <button
+                                            type="button"
+                                            class="basemap-thumb"
+                                            [class.basemap-thumb--active]="basemap.key === activeBasemap()"
+                                            [style.background-image]="basemap.thumbnail"
+                                            [attr.aria-pressed]="basemap.key === activeBasemap()"
+                                            (click)="chooseBasemap(basemap.key, currentBasemapButton)">
+                                            <span class="basemap-thumb__label">{{ basemap.label }}</span>
+                                        </button>
+                                    }
+                                </div>
+                                <!-- A map with a layer panel lists Street Labels there instead. -->
+                                @if (streetLabels.layerPanelCount() === 0) {
+                                    <label class="basemap-choices__labels" title="Show road names over the basemap">
+                                        <input type="checkbox" [checked]="streetLabels.isOn()" (change)="streetLabels.toggle()" />
+                                        Street Labels
+                                    </label>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+            <!-- Bottom right, above the attribution: the same place on every map, as on the old site. -->
+            <div #bottomRightControl class="maplibregl-ctrl map-corner-control">
+                @if (showDrainageAreaTrace()) {
+                    <map-drainage-area-trace [map]="map()"></map-drainage-area-trace>
+                }
+            </div>
+        </div>
+    </div>
+} @else {
+    <div class="map-unavailable" [style.height]="height()" role="alert">
+        <p>
+            <strong>The map can't be shown in this browser.</strong>
+        </p>
+        <p>It needs WebGL 2, which is turned off or not supported here. Try a current version of Chrome, Edge, Firefox or Safari, and check that hardware acceleration is on.</p>
+    </div>
+}

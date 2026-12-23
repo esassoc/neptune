@@ -1,19 +1,22 @@
-import { Component } from "@angular/core";
+import { Component, computed, signal, viewChild } from "@angular/core";
 import { PageHeaderComponent } from "src/app/shared/components/page-header/page-header.component";
-import { HybridMapGridComponent } from "src/app/shared/components/hybrid-map-grid/hybrid-map-grid.component";
 import { AsyncPipe } from "@angular/common";
 import { ColDef } from "ag-grid-community";
-import { Observable, tap } from "rxjs";
+import { map, Observable, tap } from "rxjs";
+import { boundsOfBoundingBox, MapBounds } from "src/app/shared/components/map/map-bounds";
+import { MapGridComponent } from "src/app/shared/components/map/map-grid/map-grid.component";
+import { MapLayerComponent } from "src/app/shared/components/map/map-layer/map-layer.component";
+import { MapLayerFeaturesComponent } from "src/app/shared/components/map/map-layer-features/map-layer-features.component";
+import { MapLayerPanelChange, MapLayerPanelComponent, MapLayerPanelItem, panelItemForMapLayer } from "src/app/shared/components/map/map-layer-panel/map-layer-panel.component";
+import { highlightStyleLayers, REGIONAL_SUBBASIN_MIN_ZOOM } from "src/app/shared/components/map/map-layer-styles";
+import { MapZoomHintComponent } from "src/app/shared/components/map/map-zoom-hint/map-zoom-hint.component";
+import { ORANGE_COUNTY_BOUNDS } from "src/app/shared/components/map/neptune-maplibre-map/neptune-maplibre-map.component";
+import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
 import { RegionalSubbasinService } from "src/app/shared/generated/api/regional-subbasin.service";
 import { RegionalSubbasinDto } from "src/app/shared/generated/model/regional-subbasin-dto";
 import { StormwaterJurisdictionService } from "src/app/shared/generated/api/stormwater-jurisdiction.service";
 import { UtilityFunctionsService } from "src/app/services/utility-functions.service";
-import { Map } from "leaflet";
-import { NeptuneMapInitEvent } from "src/app/shared/components/leaflet/neptune-map/neptune-map.component";
-import { RegionalSubbasinsLayerComponent } from "src/app/shared/components/leaflet/layers/regional-subbasins-layer/regional-subbasins-layer.component";
-import { BoundingBoxDto } from "src/app/shared/generated/model/bounding-box-dto";
 import { AlertDisplayComponent } from "src/app/shared/components/alert-display/alert-display.component";
-import { OverlayMode } from "src/app/shared/components/leaflet/layers/generic-wms-wfs-layer/overlay-mode.enum";
 import { AuthenticationService } from "src/app/services/authentication.service";
 import { RoleEnum } from "src/app/shared/generated/enum/role-enum";
 import { ConfirmService } from "src/app/shared/services/confirm/confirm.service";
@@ -23,20 +26,32 @@ import { AlertContext } from "src/app/shared/models/enums/alert-context.enum";
 
 @Component({
     selector: "regional-subbasins",
-    imports: [PageHeaderComponent, HybridMapGridComponent, AsyncPipe, RegionalSubbasinsLayerComponent, AlertDisplayComponent],
+    imports: [PageHeaderComponent, MapGridComponent, MapLayerComponent, MapLayerFeaturesComponent, MapLayerPanelComponent, MapZoomHintComponent, AsyncPipe, AlertDisplayComponent],
     templateUrl: "./regional-subbasins.component.html",
     styleUrl: "./regional-subbasins.component.scss",
 })
 export class RegionalSubbasinsComponent {
-    public OverlayMode = OverlayMode;
+    public readonly MapLayerKey = MapLayerKey;
     public regionalSubbasins$: Observable<RegionalSubbasinDto[]>;
     public columnDefs: ColDef[];
-    public map: Map;
-    public layerControl: L.Control.Layers;
-    public mapIsReady: boolean = false;
-    public boundingBox$: Observable<BoundingBoxDto>;
-    public selectedRegionalSubbasinID: number;
+    /** Where the map opens: the jurisdictions the user can see. */
+    public mapBounds$: Observable<MapBounds>;
     public isLoading: boolean = true;
+
+    // The map is drawn with MapLibre from layers the API serves (NPT-1165).
+    public readonly selectedStyleLayers = highlightStyleLayers();
+    /** Subbasin outlines are drawn from this zoom in, as before; the county view says to zoom in. */
+    public readonly regionalSubbasinsMinZoom = REGIONAL_SUBBASIN_MIN_ZOOM;
+    public readonly mapLayersOn = signal({ regionalSubbasins: true });
+    private readonly regionalSubbasinsLayer = viewChild<MapLayerComponent>("regionalSubbasinsLayer");
+    public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => [
+        panelItemForMapLayer("regionalSubbasins", MapLayerKey.RegionalSubbasins, "regionalSubbasin", this.mapLayersOn().regionalSubbasins, this.regionalSubbasinsLayer()),
+    ]);
+
+    public setMapLayerOn(change: MapLayerPanelChange): void {
+        this.mapLayersOn.update((on) => ({ ...on, [change.key]: change.visible }));
+    }
+
     public isSitkaAdmin = false;
 
     constructor(
@@ -60,22 +75,10 @@ export class RegionalSubbasinsComponent {
             this.utilityFunctionsService.createBasicColumnDef("Downstream Catchment ID in OC Survey", "OCSurveyDownstreamCatchmentID"),
         ];
         this.regionalSubbasins$ = this.regionalSubbasinService.listRegionalSubbasin().pipe(tap(() => (this.isLoading = false)));
-        this.boundingBox$ = this.jurisdictionService.getBoundingBoxStormwaterJurisdiction();
+        this.mapBounds$ = this.jurisdictionService.getBoundingBoxStormwaterJurisdiction().pipe(map((boundingBox) => boundsOfBoundingBox(boundingBox) ?? ORANGE_COUNTY_BOUNDS));
         this.authenticationService.getCurrentUser().subscribe((user) => {
             this.isSitkaAdmin = user?.RoleID === RoleEnum.SitkaAdmin;
         });
-    }
-
-    public handleMapReady(event: NeptuneMapInitEvent, boundingBox?: BoundingBoxDto) {
-        this.map = event.map;
-        this.layerControl = event.layerControl;
-        this.mapIsReady = true;
-        if (boundingBox && this.map) {
-            this.map.fitBounds([
-                [boundingBox.Bottom, boundingBox.Left],
-                [boundingBox.Top, boundingBox.Right],
-            ]);
-        }
     }
 
     refreshFromOCSurvey(): void {
@@ -95,13 +98,5 @@ export class RegionalSubbasinsComponent {
                     });
                 }
             });
-    }
-
-    public onSelectedRegionalSubbasinIDChanged(selectedRegionalSubbasinID: number, fromMap: boolean = false) {
-        if (this.selectedRegionalSubbasinID == selectedRegionalSubbasinID) {
-            return;
-        }
-        this.selectedRegionalSubbasinID = selectedRegionalSubbasinID;
-        return this.selectedRegionalSubbasinID;
     }
 }

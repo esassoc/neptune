@@ -1,12 +1,12 @@
-import { Component } from "@angular/core";
+import { Component, computed, DestroyRef, inject, signal, viewChild } from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { PageHeaderComponent } from "../../../../shared/components/page-header/page-header.component";
 import { FormControl, FormGroup, FormsModule, ReactiveFormsModule } from "@angular/forms";
 import { FormFieldComponent, FormFieldType, FormInputOption } from "src/app/shared/components/forms/form-field/form-field.component";
 import { StormwaterJurisdictionService } from "src/app/shared/generated/api/stormwater-jurisdiction.service";
 import { BehaviorSubject, Observable, switchMap, tap } from "rxjs";
 import { AsyncPipe } from "@angular/common";
-import { NeptuneMapComponent, NeptuneMapInitEvent } from "../../../../shared/components/leaflet/neptune-map/neptune-map.component";
-import * as L from "leaflet";
+import type { FilterSpecification } from "maplibre-gl";
 import { OnlandVisualTrashAssessmentService } from "src/app/shared/generated/api/onland-visual-trash-assessment.service";
 import {
     OnlandVisualTrashAssessmentSimpleDtoForm,
@@ -17,14 +17,19 @@ import { Alert } from "src/app/shared/models/alert";
 import { AlertContext } from "src/app/shared/models/enums/alert-context.enum";
 import { OvtaWorkflowProgressService } from "src/app/shared/services/ovta-workflow-progress.service";
 import { ActivatedRoute, Router } from "@angular/router";
-import { WfsService } from "src/app/shared/services/wfs.service";
-import { LandUseBlockLayerComponent } from "../../../../shared/components/leaflet/layers/land-use-block-layer/land-use-block-layer.component";
-import { ParcelLayerComponent } from "../../../../shared/components/leaflet/layers/parcel-layer/parcel-layer.component";
 import { WorkflowBodyComponent } from "../../../../shared/components/workflow-body/workflow-body.component";
 import { AlertDisplayComponent } from "../../../../shared/components/alert-display/alert-display.component";
 import { OnlandVisualTrashAssessmentAreaSimpleDto, StormwaterJurisdictionDisplayDto } from "src/app/shared/generated/model/models";
 import { OnlandVisualTrashAssessmentAreaService } from "src/app/shared/generated/api/onland-visual-trash-assessment-area.service";
 import { NgSelectModule } from "@ng-select/ng-select";
+import { parcelsWithPlansPanelItem } from "src/app/pages/trash-module/ovta-workflow/ovta-workflow-map-layers";
+import { boundsOfBoundingBox, MapBounds } from "src/app/shared/components/map/map-bounds";
+import { MapLayerFeaturesComponent } from "src/app/shared/components/map/map-layer-features/map-layer-features.component";
+import { MapLayerPanelChange, MapLayerPanelComponent, MapLayerPanelItem, panelItemForMapLayer } from "src/app/shared/components/map/map-layer-panel/map-layer-panel.component";
+import { highlightStyleLayers, keepIDsFilter } from "src/app/shared/components/map/map-layer-styles";
+import { MapLayerComponent, MapLayerFeatureClick } from "src/app/shared/components/map/map-layer/map-layer.component";
+import { NeptuneMaplibreMapComponent, ORANGE_COUNTY_BOUNDS } from "src/app/shared/components/map/neptune-maplibre-map/neptune-maplibre-map.component";
+import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
 
 @Component({
     selector: "trash-initiate-ovta",
@@ -34,9 +39,10 @@ import { NgSelectModule } from "@ng-select/ng-select";
         FormsModule,
         FormFieldComponent,
         AsyncPipe,
-        NeptuneMapComponent,
-        LandUseBlockLayerComponent,
-        ParcelLayerComponent,
+        NeptuneMaplibreMapComponent,
+        MapLayerComponent,
+        MapLayerFeaturesComponent,
+        MapLayerPanelComponent,
         WorkflowBodyComponent,
         AlertDisplayComponent,
         NgSelectModule,
@@ -45,38 +51,62 @@ import { NgSelectModule } from "@ng-select/ng-select";
     styleUrl: "./trash-initiate-ovta.component.scss",
 })
 export class TrashInitiateOvtaComponent {
+    public readonly MapLayerKey = MapLayerKey;
     public FormFieldType = FormFieldType;
     public isLoading: boolean = false;
 
-    public map: L.Map;
-    public layerControl: L.Control.Layers;
-    public mapIsReady = false;
-    public isLoadingSubmit = false;
-    public layer: L.FeatureGroup = L.featureGroup();
+    private readonly destroyRef = inject(DestroyRef);
+    public readonly isLoadingSubmit = signal(false);
+
+    // The map is drawn with MapLibre from layers the API serves (NPT-1165).
+    private readonly mapHost = viewChild(NeptuneMaplibreMapComponent);
+    /** Where the map is: the selected jurisdiction, until an area is picked and the map goes to that. */
+    public readonly mapBounds = signal<MapBounds>(ORANGE_COUNTY_BOUNDS);
+    /** The selected jurisdiction; its assessment areas are the ones drawn and offered. */
+    private readonly jurisdictionID = signal<number | null>(null);
+    public readonly areasFilter = computed<FilterSpecification | null>(() => {
+        const jurisdictionID = this.jurisdictionID();
+        return keepIDsFilter("StormwaterJurisdictionID", jurisdictionID == null ? [] : [jurisdictionID]);
+    });
+    /** The area picked to reassess, outlined in yellow; the map goes to it when it is picked. */
+    private readonly selectedAreaID = signal<number | null>(null);
+    public readonly selectedAreaIDs = computed<number[]>(() => {
+        const id = this.selectedAreaID();
+        return id == null ? [] : [id];
+    });
+    public readonly selectedAreaStyleLayers = highlightStyleLayers();
+
+    /** The areas and the land use blocks are on when the map opens; parcels are there to switch on. */
+    public readonly mapLayersOn = signal({ areas: true, landUseBlocks: true, parcels: false });
+    private readonly areasLayer = viewChild<MapLayerComponent>("areasLayer");
+    private readonly landUseBlocksLayer = viewChild<MapLayerComponent>("landUseBlocksLayer");
+    private readonly parcelsLayer = viewChild<MapLayerComponent>("parcelsLayer");
+    private readonly parcelsWithPlansLayer = viewChild<MapLayerComponent>("parcelsWithPlansLayer");
+    public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => {
+        const on = this.mapLayersOn();
+        return [
+            panelItemForMapLayer("areas", MapLayerKey.OnlandVisualTrashAssessmentAreas, "ovtaAreaPlain", on.areas, this.areasLayer()),
+            panelItemForMapLayer("landUseBlocks", MapLayerKey.LandUseBlocks, "landUseBlock", on.landUseBlocks, this.landUseBlocksLayer()),
+            parcelsWithPlansPanelItem("parcels", on.parcels, this.parcelsLayer(), this.parcelsWithPlansLayer()),
+        ];
+    });
+
+    public setMapLayerOn(change: MapLayerPanelChange): void {
+        this.mapLayersOn.update((on) => ({ ...on, [change.key]: change.visible }));
+    }
 
     public selectedOVTAArea: FormControl = new FormControl("");
     public selectedOVTAAreaID: number;
     public selectedOVTAAreaName: string = "";
     // Set when arriving from the homepage Field Actions deep link; the area highlight owns the initial zoom
     private preselectedAreaID: number | null = null;
+    /** Counts up with each request for a jurisdiction's box, so a slower answer to an earlier one is dropped. */
+    private boundsGeneration = 0;
 
     public layerIsOnByDefaultOptions: FormInputOption[] = [
         { Value: false, Label: "Reassess existing area", disabled: false },
         { Value: true, Label: "Assess new area", disabled: false },
     ];
-
-    private defaultStyle = {
-        color: "blue",
-        fillOpacity: 0.2,
-        opacity: 0,
-    };
-
-    private highlightStyle = {
-        color: "#fcfc12",
-        weight: 2,
-        opacity: 0.65,
-        fillOpacity: 0.1,
-    };
 
     public stormwaterJurisdictions$: Observable<StormwaterJurisdictionDisplayDto[]>;
     private stormwaterJurisdictionSubject = new BehaviorSubject<StormwaterJurisdictionDisplayDto | null>(null);
@@ -96,11 +126,15 @@ export class TrashInitiateOvtaComponent {
         private alertService: AlertService,
         private ovtaWorkflowProgressService: OvtaWorkflowProgressService,
         private router: Router,
-        private route: ActivatedRoute,
-        private wfsService: WfsService
+        private route: ActivatedRoute
     ) {}
 
     ngOnInit() {
+        // The map follows the area field, however it was filled: the dropdown, a click on the map, the deep link.
+        this.formGroup.controls.OnlandVisualTrashAssessmentAreaID.valueChanges
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe((areaID) => this.selectedAreaID.set(areaID == null ? null : Number(areaID)));
+
         this.formGroup.controls.AssessingNewArea.patchValue(false);
         // NPT-1123: homepage Field Actions deep-links here with the nearby assessment area pre-selected
         const queryParams = this.route.snapshot.queryParamMap;
@@ -123,114 +157,87 @@ export class TrashInitiateOvtaComponent {
         this.onlandVisualTrashAssessmentAreas$ = this.stormwaterJurisdiction$.pipe(
             tap((x) => {
                 this.isLoading = true;
-                this.addOVTAAreasToLayer(x.StormwaterJurisdictionID);
+                this.jurisdictionID.set(x.StormwaterJurisdictionID);
             }),
             switchMap((x) => {
                 return this.onlandVisualTrashAssessmentAreaService.listByJurisdictionIDOnlandVisualTrashAssessmentArea(x.StormwaterJurisdictionID);
             }),
-            tap(() => {
+            tap((areas) => {
                 this.isLoading = false;
+                // The deep-linked area isn't one of this jurisdiction's, so there is nothing to highlight or go to.
+                if (this.preselectedAreaID && !areas.some((area) => area.OnlandVisualTrashAssessmentAreaID === this.preselectedAreaID)) {
+                    this.abandonPreselection(this.jurisdictionID());
+                }
             })
         );
     }
 
-    public handleMapReady(event: NeptuneMapInitEvent): void {
-        this.map = event.map;
-        this.layerControl = event.layerControl;
-        this.mapIsReady = true;
-        this.layer.addTo(this.map);
-    }
-
     public save(andContinue: boolean = false) {
-        this.isLoadingSubmit = true;
-        this.onlandVisualTrashAssessmentService.createOnlandVisualTrashAssessment(this.formGroup.value).subscribe((response) => {
-            this.isLoadingSubmit = false;
-            this.alertService.clearAlerts();
-            this.alertService.pushAlert(new Alert("Your OVTA was successfully created.", AlertContext.Success));
-            this.ovtaWorkflowProgressService.updateProgress(response.OnlandVisualTrashAssessmentID);
-            if (andContinue) {
-                this.router.navigate([`/trash/onland-visual-trash-assessments/edit/${response.OnlandVisualTrashAssessmentID}/record-observations`]);
-            }
+        this.isLoadingSubmit.set(true);
+        this.onlandVisualTrashAssessmentService.createOnlandVisualTrashAssessment(this.formGroup.value).subscribe({
+            next: (response) => {
+                this.isLoadingSubmit.set(false);
+                this.alertService.clearAlerts();
+                this.alertService.pushAlert(new Alert("Your OVTA was successfully created.", AlertContext.Success));
+                this.ovtaWorkflowProgressService.updateProgress(response.OnlandVisualTrashAssessmentID);
+                if (andContinue) {
+                    this.router.navigate([`/trash/onland-visual-trash-assessments/edit/${response.OnlandVisualTrashAssessmentID}/record-observations`]);
+                }
+            },
+            // The button comes back, so the user can try again once whatever went wrong is put right.
+            error: () => this.isLoadingSubmit.set(false),
         });
     }
 
-    private addOVTAAreasToLayer(jurisdictionID: number) {
-        let cql_filter = `StormwaterJurisdictionID = ${jurisdictionID}`;
-
-        this.wfsService
-            .getGeoserverWFSLayerWithCQLFilter("OCStormwater:OnlandVisualTrashAssessmentAreas", cql_filter, "OnlandVisualTrashAssessmentAreaID")
-            .subscribe((response) => {
-                if (response.length == 0) {
-                    this.abandonPreselection(jurisdictionID);
-                    return;
-                }
-                this.layer = new L.GeoJSON(response as any, {
-                    style: this.defaultStyle,
-                    onEachFeature: (feature, layer: L.Path & { feature?: GeoJSON.Feature }) => {
-                        layer.on("mouseover", (e) => {
-                            layer.setStyle({ fillOpacity: 0.5 });
-                        });
-                        layer.on("mouseout", (e) => {
-                            layer.setStyle({ fillOpacity: 0.1 });
-                        });
-
-                        layer.on("click", (e) => {
-                            this.formGroup.controls.OnlandVisualTrashAssessmentAreaID.patchValue(feature.properties.OnlandVisualTrashAssessmentAreaID);
-                            this.highlightSelectedOVTAArea();
-                        });
-                    },
-                });
-                this.layer.addTo(this.map);
-                if (this.formGroup.controls.OnlandVisualTrashAssessmentAreaID.value && !this.highlightSelectedOVTAArea()) {
-                    this.abandonPreselection(jurisdictionID);
-                }
-            });
+    /** A click on one of the jurisdiction's areas picks it, as choosing it in the dropdown does. */
+    public onAreaClick(click: MapLayerFeatureClick): void {
+        // While "View Drainage Areas" is on, a click starts a trace and nothing else.
+        if (this.mapHost()?.isTracingDrainageArea()) {
+            return;
+        }
+        const areaID = Number(click.id);
+        if (click.id != null && Number.isFinite(areaID)) {
+            this.formGroup.controls.OnlandVisualTrashAssessmentAreaID.patchValue(areaID);
+        }
     }
 
-    // The deep-linked area isn't in this jurisdiction's layer, so the highlight will never zoom the map.
     // Drop the preselection and restore the jurisdiction view that getStormwaterJurisdictionBounds suppressed.
-    private abandonPreselection(jurisdictionID: number) {
+    private abandonPreselection(jurisdictionID: number | null) {
         if (!this.preselectedAreaID) {
             return;
         }
         this.preselectedAreaID = null;
         this.formGroup.controls.OnlandVisualTrashAssessmentAreaID.reset();
-        this.getStormwaterJurisdictionBounds(jurisdictionID);
+        if (jurisdictionID != null) {
+            this.getStormwaterJurisdictionBounds(jurisdictionID);
+        }
     }
 
+    /** Take the map to a jurisdiction, unless a deep-linked area is waiting to be shown instead. */
     private getStormwaterJurisdictionBounds(jurisdictionID: number) {
-        this.wfsService
-            .getGeoserverWFSLayerWithCQLFilter("OCStormwater:Jurisdictions", `StormwaterJurisdictionID = ${jurisdictionID}`, "StormwaterJurisdictionID")
-            .subscribe((response) => {
-                if (this.preselectedAreaID) {
+        const generation = ++this.boundsGeneration;
+        this.stormwaterJurisdictionService
+            .getBoundingBoxByJurisdictionIDStormwaterJurisdiction(jurisdictionID)
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe((boundingBox) => {
+                if (this.preselectedAreaID || generation !== this.boundsGeneration) {
                     return;
                 }
-                this.map.fitBounds(L.geoJson(response as any).getBounds());
+                const bounds = boundsOfBoundingBox(boundingBox);
+                if (bounds) {
+                    this.mapBounds.set(bounds);
+                }
             });
     }
 
     public onJurisdictionSelected(event: StormwaterJurisdictionDisplayDto) {
+        if (!event) {
+            return;
+        }
         this.preselectedAreaID = null;
+        // An area picked in the jurisdiction before this one is not one of this jurisdiction's.
+        this.formGroup.controls.OnlandVisualTrashAssessmentAreaID.reset();
         this.stormwaterJurisdictionSubject.next(event);
         this.getStormwaterJurisdictionBounds(event.StormwaterJurisdictionID);
-    }
-
-    public onOVTAAreaDropdownChanged(event: any) {
-        this.highlightSelectedOVTAArea();
-    }
-
-    // Returns whether a layer matched the selected area, so callers can tell a real highlight from a no-op
-    private highlightSelectedOVTAArea(): boolean {
-        let matchedArea = false;
-        this.layer.eachLayer((layer: L.Polygon) => {
-            if (layer.feature.properties.OnlandVisualTrashAssessmentAreaID == this.formGroup.controls.OnlandVisualTrashAssessmentAreaID.value) {
-                matchedArea = true;
-                layer.setStyle(this.highlightStyle);
-                this.map.fitBounds(layer.getBounds());
-            } else {
-                layer.setStyle(this.defaultStyle);
-            }
-        });
-        return matchedArea;
     }
 }

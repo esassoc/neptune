@@ -1,62 +1,67 @@
-@if (onlandVisualTrashAssessmentObservations?.length > 0) {
+@if (observations()?.length > 0) {
+  @let layersOn = mapLayersOn();
   <div class="grid-12">
     <div class="g-col-4" [style.height]="mapHeight" style="overflow-y: auto" #ovtaObservations>
       <ul class="list-group">
-        @for (onlandVisualTrashAssessmentObservation of onlandVisualTrashAssessmentObservations; track onlandVisualTrashAssessmentObservation) {
+        @for (observation of observations(); track observation) {
           <li
-            [id]="'ovtaObservation' + onlandVisualTrashAssessmentObservation.OnlandVisualTrashAssessmentObservationID"
+            [id]="'ovtaObservation' + observation.OnlandVisualTrashAssessmentObservationID"
             class="list-group-item font-weight-bold"
-                [class.selected]="
-                    selectedOnlandVisualTrashAssessmentObservation?.OnlandVisualTrashAssessmentObservationID ==
-                    onlandVisualTrashAssessmentObservation.OnlandVisualTrashAssessmentObservationID
-                "
-            (click)="selectOnlandVisualTrashAssessmentObservation(onlandVisualTrashAssessmentObservation.OnlandVisualTrashAssessmentObservationID)">
-            @if (onlandVisualTrashAssessmentObservation.FileResourceGUID) {
-              @if (enablePhotoLightbox) {
+            [class.selected]="selectedObservationID() === observation.OnlandVisualTrashAssessmentObservationID"
+            (click)="selectObservation(observation.OnlandVisualTrashAssessmentObservationID)">
+            @if (observation.FileResourceGUID) {
+              @if (enablePhotoLightbox()) {
                 <!-- No stopPropagation: the click also reaches the <li>, which selects the observation on the map. -->
-                <button
-                  type="button"
-                  class="enlarge-photo-button"
-                  title="Click to enlarge"
-                  aria-label="Enlarge observation photo"
-                  (click)="openPhotoLightbox(onlandVisualTrashAssessmentObservation)">
-                  <img [src]="getFileResourceUrl(onlandVisualTrashAssessmentObservation.FileResourceGUID)" alt="Observation photo" style="width: 300px" />
+                <button type="button" class="enlarge-photo-button" title="Click to enlarge" aria-label="Enlarge observation photo" (click)="openPhotoLightbox(observation)">
+                  <img [src]="getFileResourceUrl(observation.FileResourceGUID)" alt="Observation photo" style="width: 300px" />
                 </button>
               } @else {
-                <img [src]="getFileResourceUrl(onlandVisualTrashAssessmentObservation.FileResourceGUID)" style="width: 300px" />
+                <img [src]="getFileResourceUrl(observation.FileResourceGUID)" style="width: 300px" />
               }
             } @else {
               <i>No photo provided</i>
             }
             <div class="mt-2">
-              {{ onlandVisualTrashAssessmentObservation.Note ?? "No note provided" }}
+              {{ observation.Note ?? "No note provided" }}
             </div>
           </li>
         }
       </ul>
     </div>
     <div class="g-col-8">
-      <neptune-map (onMapLoad)="handleMapReady($event)" [mapHeight]="mapHeight" [showLegend]="true" [boundingBox]="boundingBox">
-        @if (mapIsReady()) {
-          <land-use-block-layer [displayOnLoad]="true" [map]="map" [layerControl]="layerControl" [sortOrder]="10"></land-use-block-layer>
-        }
-        @if (mapIsReady()) {
-          <ovta-area-layer
-            [displayOnLoad]="true"
-            [map]="map"
-            [layerControl]="layerControl"
-            [sortOrder]="20"
-          [ovtaID]="onlandVisualTrashAssessmentID"></ovta-area-layer>
-        }
-        @if (mapIsReady()) {
-          <transect-line-layer
-            [displayOnLoad]="true"
-            [map]="map"
-            [layerControl]="layerControl"
-            [sortOrder]="25"
-          [ovtaID]="onlandVisualTrashAssessmentID"></transect-line-layer>
-        }
-      </neptune-map>
+      <neptune-maplibre-map #observationsMap [height]="mapHeight" [bounds]="mapBounds()" [boundsPadding]="mapBoundsPadding">
+        <map-layer-panel mapTopRight [map]="observationsMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+      </neptune-maplibre-map>
+
+      <!-- The layers draw on the map above; none renders anything here. A higher sortOrder is drawn on top. -->
+      <map-layer
+        #landUseBlocksLayer
+        [map]="observationsMap.map()"
+        [layerKey]="MapLayerKey.LandUseBlocks"
+        styleVariant="landUseBlock"
+        [visible]="layersOn.landUseBlocks"
+        [sortOrder]="10"></map-layer>
+      <map-ovta-area-layer
+        #areaLayer
+        [map]="observationsMap.map()"
+        [assessmentID]="onlandVisualTrashAssessmentID()"
+        [areaVisible]="layersOn.area"
+        [transectVisible]="layersOn.transect"
+        [sortOrder]="20"></map-ovta-area-layer>
+      <!-- Every observation keeps a pin of its own at every zoom: there are a handful, and each is what the page is about. -->
+      <map-point-cluster-layer
+        [map]="observationsMap.map()"
+        [data]="pins()"
+        [cluster]="false"
+        pinColor="violet"
+        selectedPinColor="selected"
+        pluralNoun="observations"
+        [pinLabel]="pinLabel"
+        [idProperty]="observationIDProperty"
+        [selectedID]="selectedObservationID()"
+        [visible]="layersOn.observations"
+        [sortOrder]="100"
+        (pinClick)="selectObservationFromMap($event)"></map-point-cluster-layer>
     </div>
   </div>
 } @else {

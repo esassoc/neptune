@@ -74,28 +74,41 @@
             <div class="location-section full-width">
                 <h4 class="module-title location-heading required">Location</h4>
                 @if (boundingBox$ | async; as boundingBox) {
+                    @let layersOn = mapLayersOn();
                     <lat-lon-picker
+                        #picker
                         [latControl]="formGroup.controls.Latitude"
                         [lonControl]="formGroup.controls.Longitude"
                         [boundingBox]="boundingBox"
                         mapHeight="330px"
-                        [instructionsTemplate]="latLonInstructions"
-                        (mapLoad)="handleMapLoad($event, boundingBox)">
-                        @if (mapIsReady) {
-                            @if (ref.data.boundingBox) {
-                                <wqmps-layer [mode]="OverlayMode.Single" [selectedID]="ref.data.wqmpID" [map]="map" [layerControl]="layerControl"></wqmps-layer>
-                            }
-                            @if (existingBMPsWithCoordinates.length) {
-                                <treatment-bmp-reference-layer
-                                    [treatmentBMPs]="existingBMPsWithCoordinates"
-                                    layerLabel="Existing BMPs on this WQMP"
-                                    [displayOnLoad]="true"
-                                    [map]="map"
-                                    [layerControl]="layerControl">
-                                </treatment-bmp-reference-layer>
-                            }
+                        [instructionsTemplate]="latLonInstructions">
+                        @if (mapLayerItems().length) {
+                            <map-layer-panel mapTopRight [map]="picker.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
                         }
                     </lat-lon-picker>
+
+                    <!-- The layers draw on the picker's map; none renders anything here. A higher sortOrder is drawn on top. -->
+                    @if (ref.data.boundingBox) {
+                        <map-layer-features
+                            #boundaryLayer
+                            [map]="picker.map()"
+                            [layerKey]="MapLayerKey.WaterQualityManagementPlans"
+                            [ids]="[ref.data.wqmpID]"
+                            [styleLayers]="boundaryStyleLayers"
+                            [visible]="layersOn.boundary"
+                            [sortOrder]="10"></map-layer-features>
+                    }
+                    @if (existingBMPs) {
+                        <map-point-cluster-layer
+                            [map]="picker.map()"
+                            [data]="existingBMPs"
+                            pinColor="orange"
+                            pluralNoun="BMPs"
+                            [pinLabel]="treatmentBMPPinLabel"
+                            [popupContent]="treatmentBMPPopupContent"
+                            [visible]="layersOn.existingBMPs"
+                            [sortOrder]="20"></map-point-cluster-layer>
+                    }
                 } @else {
                     <p>Loading map...</p>
                 }

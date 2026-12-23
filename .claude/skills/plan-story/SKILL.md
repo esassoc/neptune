@@ -23,7 +23,7 @@ Given a Jira issue key passed as an argument (e.g. `NPT-100`), fetch the story d
 4. **Enter plan mode.** Call `EnterPlanMode` and write a detailed, step-by-step implementation plan covering:
 
    ### Plan structure
-   - **Database layer** — new tables, columns, lookup tables, seed data, foreign keys, views (including `vGeoServer*` views if spatial)
+   - **Database layer** — new tables, columns, lookup tables, seed data, foreign keys, views (for a new map layer: its view, its `Neptune.MapLayers` registry entry, the `MapLayerReader` grant and what raises its version; see `/migrate-map`)
    - **EF Models layer** — new entities (will be scaffolded), extension methods, business logic classes in `Neptune.EFModels/Entities/`, validation
    - **DTO layer** — new DTOs in `Neptune.Models/DataTransferObjects/`
    - **API layer** — new controllers, routes, authorization attributes (`[AdminFeature]`, `[JurisdictionEditFeature]`, `[UserViewFeature]`, `[SitkaAdminFeature]`), any new permissions/rights

@@ -44,6 +44,18 @@ namespace Neptune.Common.Services.GDAL
             return await response.Content.ReadAsByteArrayAsync();
         }
 
+        /// <summary>
+        /// Builds a PMTiles blob from a GeoJSON blob that is already staged. Both are named in the request;
+        /// nothing but the pointers travels over this call.
+        /// </summary>
+        public async Task<GeoJsonToPmtilesResultDto> GeoJsonToPmtiles(GeoJsonToPmtilesRequestDto requestDto, CancellationToken cancellationToken = default)
+        {
+            _logger.LogInformation("Sending PMTiles build request to GDAL API for {CanonicalName}", requestDto.CanonicalName);
+            var response = await _httpClient.PostAsJsonAsync("/ogr2ogr/geojson-to-pmtiles", requestDto, cancellationToken);
+            await EnsureSuccessAsync(response, "ogr2ogr/geojson-to-pmtiles");
+            return (await response.Content.ReadFromJsonAsync<GeoJsonToPmtilesResultDto>(cancellationToken))!;
+        }
+
         public async Task<List<FeatureClassInfo>> OgrInfoGdbToFeatureClassInfo(string blobContainer, string canonicalName)
         {
             _logger.LogInformation("Sending request to GDAL API");

@@ -1,0 +1,51 @@
+<!-- Nothing shows here: the layers draw on the MapLibre map they are given. A higher sortOrder is drawn on top. -->
+@let offered = layers();
+@let layersOn = on();
+@if (offered.includes("regionalSubbasins")) {
+    <map-layer
+        #regionalSubbasinsLayer
+        [map]="map()"
+        [layerKey]="MapLayerKey.RegionalSubbasins"
+        styleVariant="regionalSubbasin"
+        [visible]="layersOn.regionalSubbasins"
+        [sortOrder]="sortOrder('regionalSubbasins')"></map-layer>
+}
+@if (offered.includes("stormwaterNetwork")) {
+    <map-raster-layer
+        [map]="map()"
+        [tiles]="stormwaterNetworkTiles"
+        [tileSize]="stormwaterNetworkTileSize"
+        [visible]="layersOn.stormwaterNetwork"
+        [sortOrder]="sortOrder('stormwaterNetwork')"></map-raster-layer>
+}
+@if (offered.includes("jurisdictions")) {
+    <map-layer
+        #jurisdictionsLayer
+        [map]="map()"
+        [layerKey]="MapLayerKey.Jurisdictions"
+        styleVariant="jurisdictionOrange"
+        [visible]="layersOn.jurisdictions"
+        [sortOrder]="sortOrder('jurisdictions')"></map-layer>
+}
+@if (offered.includes("wqmps")) {
+    <map-layer
+        #wqmpsLayer
+        [map]="map()"
+        [layerKey]="MapLayerKey.WaterQualityManagementPlans"
+        styleVariant="wqmp"
+        [visible]="layersOn.wqmps"
+        [sortOrder]="sortOrder('wqmps')"></map-layer>
+}
+@if (offered.includes("delineations")) {
+    <map-layer
+        #delineationsLayer
+        [map]="map()"
+        [layerKey]="MapLayerKey.Delineations"
+        [styleVariant]="delineationStyleVariant()"
+        [filter]="delineationsFilter()"
+        [visible]="layersOn.delineations"
+        [sortOrder]="sortOrder('delineations')"></map-layer>
+}
+@if (offered.includes("inventoriedBMPs")) {
+    <map-inventoried-bmps-layer [map]="map()" [visible]="layersOn.inventoriedBMPs" [sortOrder]="sortOrder('inventoriedBMPs')"></map-inventoried-bmps-layer>
+}

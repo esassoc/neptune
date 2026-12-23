@@ -7,7 +7,7 @@
 --
 -- Overlapping OVTA Areas are unioned per tier before intersecting, so overlapped land counts once, at the highest
 -- assessment count among the areas covering it. Areas are SRID 2771 (metres); the areas are square metres.
--- Invalid OVTA Area geometry is skipped, as in vGeoServerOnlandVisualTrashAssessmentArea (NPT-1099). Invalid Land
+-- Invalid OVTA Area geometry is skipped, as in vMapLayerOnlandVisualTrashAssessmentArea (NPT-1099). Invalid Land
 -- Use Block geometry is repaired with MakeValid instead, because the block still counts in Total Mapped Land Use and
 -- skipping it would report covered land as not yet assessed.
 -- No spatial index hint: forcing SPATIAL_OnlandVisualTrashAssessmentArea_OnlandVisualTrashAssessmentAreaGeometry made

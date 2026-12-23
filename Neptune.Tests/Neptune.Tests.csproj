@@ -14,6 +14,7 @@
     <PackageReference Include="MaxRev.Gdal.Core" Version="3.13.3.557" />
     <PackageReference Include="MaxRev.Gdal.WindowsRuntime.Minimal" Version="3.13.3.557" Condition="$([MSBuild]::IsOSPlatform('Windows'))" />
     <PackageReference Include="MaxRev.Gdal.LinuxRuntime.Minimal" Version="3.13.3.557" Condition="$([MSBuild]::IsOSPlatform('Linux'))" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="10.0.11" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="10.0.11" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.8.1" />
     <PackageReference Include="MSTest.TestAdapter" Version="4.3.3" />
@@ -30,6 +31,7 @@
     <ProjectReference Include="..\Neptune.Common\Neptune.Common.csproj" />
     <ProjectReference Include="..\Neptune.Eval\Neptune.Eval.csproj" />
     <ProjectReference Include="..\Neptune.EFModels\Neptune.EFModels.csproj" />
+    <ProjectReference Include="..\Neptune.MapLayers\Neptune.MapLayers.csproj" />
     <ProjectReference Include="..\Neptune.Models\Neptune.Models.csproj" />
     <ProjectReference Include="..\Neptune.OverlayAPI\Neptune.OverlayAPI.csproj" />
   </ItemGroup>

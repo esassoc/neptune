@@ -147,26 +147,5 @@ hr {
     margin-left: $spacing-200;
 }
 
-// NPT-981 r3 (KE id-27): force the crosshair everywhere during Edit BMP Location, including on
-// top of the selected delineation's interactive SVG overlay (which otherwise imposes its own
-// cursor). Toggled via .location-edit-cursor on the leaflet container in startEditLocation.
-::ng-deep .leaflet-container.location-edit-cursor,
-::ng-deep .leaflet-container.location-edit-cursor .leaflet-interactive {
-    cursor: crosshair !important;
-}
-
-::ng-deep .treatment-bmp-cluster {
-    background: rgba($primary, 0.6);
-    border-radius: 50%;
-    color: $white;
-    font-weight: bold;
-    text-align: center;
-
-    div {
-        background: rgba($primary, 0.9);
-        border-radius: 50%;
-        margin: 5px;
-        height: 30px;
-        line-height: 30px;
-    }
-}
+// The crosshair during Edit Location (NPT-981 r3, KE id-27) and the look of the BMP pins and their
+// clusters are the map kit's own: see scss/components/_maplibre.scss.

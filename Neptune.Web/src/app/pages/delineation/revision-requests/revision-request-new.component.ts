@@ -1,10 +1,8 @@
-import { Component, OnInit, signal } from "@angular/core";
+import { Component, computed, OnInit, signal, viewChild } from "@angular/core";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { AsyncPipe } from "@angular/common";
 import { FormControl, FormsModule, ReactiveFormsModule } from "@angular/forms";
 import { BehaviorSubject, forkJoin, map, Observable, shareReplay, tap } from "rxjs";
-import * as L from "leaflet";
-import "@geoman-io/leaflet-geoman-free";
 import * as turf from "@turf/turf";
 
 import { TreatmentBMPService } from "src/app/shared/generated/api/treatment-bmp.service";
@@ -15,13 +13,15 @@ import { TreatmentBMPDto } from "src/app/shared/generated/model/treatment-bmp-dt
 import { AlertService } from "src/app/shared/services/alert.service";
 import { Alert } from "src/app/shared/models/alert";
 import { AlertContext } from "src/app/shared/models/enums/alert-context.enum";
-import { LeafletHelperService } from "src/app/shared/services/leaflet-helper.service";
 
-import { NeptuneMapComponent, NeptuneMapInitEvent } from "src/app/shared/components/leaflet/neptune-map/neptune-map.component";
-import { RegionalSubbasinsLayerComponent } from "src/app/shared/components/leaflet/layers/regional-subbasins-layer/regional-subbasins-layer.component";
-import { JurisdictionsLayerComponent } from "src/app/shared/components/leaflet/layers/jurisdictions-layer/jurisdictions-layer.component";
-import { StormwaterNetworkLayerComponent } from "src/app/shared/components/leaflet/layers/stormwater-network-layer/stormwater-network-layer.component";
-import { OverlayMode } from "src/app/shared/components/leaflet/layers/generic-wms-wfs-layer/overlay-mode.enum";
+import { boundsOfGeoJSON, MapBounds } from "src/app/shared/components/map/map-bounds";
+import type { MapDrawGeometry } from "src/app/shared/components/map/map-draw.service";
+import { MapLayerPanelComponent } from "src/app/shared/components/map/map-layer-panel/map-layer-panel.component";
+import { outlineStyleLayers } from "src/app/shared/components/map/map-layer-styles";
+import { MapPolygonEditorComponent } from "src/app/shared/components/map/map-polygon-editor/map-polygon-editor.component";
+import { countPolygonCorners, featureOfGeometry, polygonGeometryOf } from "src/app/shared/components/map/map-polygon-geometry";
+import { MapReferenceLayerKey, MapReferenceLayersComponent } from "src/app/shared/components/map/map-reference-layers/map-reference-layers.component";
+import { NeptuneMaplibreMapComponent, ORANGE_COUNTY_BOUNDS } from "src/app/shared/components/map/neptune-maplibre-map/neptune-maplibre-map.component";
 
 import { PageHeaderComponent } from "src/app/shared/components/page-header/page-header.component";
 import { AlertDisplayComponent } from "src/app/shared/components/alert-display/alert-display.component";
@@ -36,37 +36,41 @@ import { FormFieldComponent, FormFieldType } from "src/app/shared/components/for
         FormsModule,
         ReactiveFormsModule,
         RouterLink,
-        NeptuneMapComponent,
-        RegionalSubbasinsLayerComponent,
-        JurisdictionsLayerComponent,
-        StormwaterNetworkLayerComponent,
+        NeptuneMaplibreMapComponent,
+        MapLayerPanelComponent,
+        MapPolygonEditorComponent,
+        MapReferenceLayersComponent,
         PageHeaderComponent,
         AlertDisplayComponent,
         FormFieldComponent,
     ],
 })
 export class RevisionRequestNewComponent implements OnInit {
-    public OverlayMode = OverlayMode;
     public FormFieldType = FormFieldType;
 
     public initData$: Observable<boolean>;
+
+    // The map is drawn with MapLibre from layers the API serves (NPT-1165).
     public mapHeight = "550px";
-    public map: L.Map;
-    public layerControl: L.Control.Layers;
-    public mapIsReady = false;
+    /** Where the map is: the county until the BMP's upstream catchment arrives, then the catchment. */
+    public readonly mapBounds = signal<MapBounds>(ORANGE_COUNTY_BOUNDS);
+    /** The background layers this map offers; the jurisdictions are on when it opens. */
+    public readonly referenceLayerKeys: readonly MapReferenceLayerKey[] = ["regionalSubbasins", "stormwaterNetwork", "jurisdictions"];
 
     public treatmentBMP = signal<TreatmentBMPDto | null>(null);
     public notesControl = new FormControl<string>("", { nonNullable: true });
 
     private treatmentBMPID: number;
-    private readonly editableLayer: L.FeatureGroup = new L.FeatureGroup();
+
+    /** The requested shape as it now stands on the map, in longitude/latitude. Null is no shape. */
+    public readonly geometry = signal<MapDrawGeometry | null>(null);
+    public readonly hasGeometry = computed(() => this.geometry() != null);
+    private readonly polygonEditor = viewChild(MapPolygonEditorComponent);
+    /** The shape between edits: yellow, as the request is drawn on its own page. */
+    public readonly polygonStyleLayers = outlineStyleLayers("#ffff00", 2, 0.4);
 
     private readonly savingSubject = new BehaviorSubject<boolean>(false);
     public readonly saving$ = this.savingSubject.asObservable();
-
-    public hasGeometry = false;
-
-    private readonly polygonStyle: L.PathOptions = { color: "yellow", fillOpacity: 0.4, opacity: 1 };
 
     // turf.simplify tolerance in degrees (~5m). Tunable: larger thins more aggressively but distorts;
     // smaller preserves shape but removes fewer vertices. Tune during browser verification if needed.
@@ -76,7 +80,6 @@ export class RevisionRequestNewComponent implements OnInit {
         private route: ActivatedRoute,
         private router: Router,
         private alertService: AlertService,
-        private leafletHelperService: LeafletHelperService,
         private treatmentBMPService: TreatmentBMPService,
         private regionalSubbasinService: RegionalSubbasinService,
         private regionalSubbasinRevisionRequestService: RegionalSubbasinRevisionRequestService
@@ -84,12 +87,6 @@ export class RevisionRequestNewComponent implements OnInit {
 
     public ngOnInit(): void {
         this.treatmentBMPID = Number(this.route.snapshot.paramMap.get("treatmentBMPID"));
-    }
-
-    public handleMapReady(event: NeptuneMapInitEvent): void {
-        this.map = event.map;
-        this.layerControl = event.layerControl;
-        this.mapIsReady = true;
 
         this.initData$ = forkJoin({
             bmp: this.treatmentBMPService.getByIDTreatmentBMP(this.treatmentBMPID),
@@ -97,115 +94,66 @@ export class RevisionRequestNewComponent implements OnInit {
         }).pipe(
             tap(({ bmp, feature }) => {
                 this.treatmentBMP.set(bmp);
-                this.renderEditableGeometry(feature as any);
+                this.showUpstreamCatchment(feature as unknown as GeoJSON.Feature | null);
             }),
             map(() => true),
             shareReplay(1)
         );
     }
 
-    private renderEditableGeometry(feature: GeoJSON.Feature | null): void {
-        this.editableLayer.addTo(this.map);
-        this.setControl();
-
-        if (!feature?.geometry) {
+    /** The BMP's upstream catchment is the shape the request starts from; the editor opens it with its corners out. */
+    private showUpstreamCatchment(feature: GeoJSON.Feature | null): void {
+        const geometry = polygonGeometryOf(feature);
+        if (!geometry) {
             this.alertService.pushAlert(new Alert("No upstream catchment is available for this BMP.", AlertContext.Warning, true));
-            this.refreshControls();
             return;
         }
-
-        this.addGeometryToEditableLayer(feature.geometry);
-        this.refreshControls();
-        this.startVertexEdit();
-        try {
-            this.map.flyToBounds(this.editableLayer.getBounds(), { padding: [50, 50] });
-        } catch {
-            // empty bounds
+        this.geometry.set(geometry);
+        const bounds = boundsOfGeoJSON(geometry);
+        if (bounds) {
+            this.mapBounds.set(bounds);
         }
-    }
-
-    // Wire Geoman draw/delete events so the user can delete the polygon (trash control) and re-draw a fresh
-    // one (polygon control). Mirrors the edit-boundary.component.ts pattern; keeps exactly one feature.
-    private setControl(): void {
-        this.map
-            .on("pm:create", (event: { layer: L.Path }) => {
-                this.editableLayer.clearLayers();
-                (event.layer as L.Path & { setStyle?: (s: L.PathOptions) => void }).setStyle?.(this.polygonStyle);
-                this.editableLayer.addLayer(event.layer);
-                this.refreshControls();
-                this.startVertexEdit();
-            })
-            .on("pm:globalremovalmodetoggled", (e: { enabled: boolean }) => {
-                if (e.enabled) {
-                    this.editableLayer.clearLayers();
-                    this.map.pm.toggleGlobalRemovalMode();
-                }
-                this.refreshControls();
-            });
-        this.refreshControls();
-    }
-
-    // Re-applies the toolbar so the available controls reflect whether a polygon currently exists:
-    // no polygon -> draw on; polygon present -> edit + delete on.
-    private refreshControls(): void {
-        this.map.pm.removeControls();
-        this.hasGeometry = this.editableLayer.getLayers().length > 0;
-        this.leafletHelperService.setupGeomanControls(this.map, !this.hasGeometry, this.hasGeometry, this.hasGeometry, "Revision Request");
-    }
-
-    private startVertexEdit(): void {
-        this.editableLayer.eachLayer((l) => (l as L.Path & { pm?: { enable: () => void } }).pm?.enable());
-    }
-
-    private addGeometryToEditableLayer(geometry: GeoJSON.Geometry): void {
-        L.geoJSON(geometry as any, { style: this.polygonStyle }).eachLayer((l) => this.editableLayer.addLayer(l));
     }
 
     // Reduces vertex count on the current polygon using turf.simplify, for delineations traced with an
-    // excessive number of vertices. Re-renders the thinned geometry for continued editing.
+    // excessive number of vertices. Puts the thinned geometry back on the map for continued editing.
     public thinVertices(): void {
-        if (this.editableLayer.getLayers().length === 0) {
+        const geometry = this.geometry();
+        if (!geometry) {
             this.alertService.pushAlert(new Alert("There is no geometry to thin.", AlertContext.Warning, true));
             return;
         }
-        const fc = this.editableLayer.toGeoJSON() as GeoJSON.FeatureCollection;
-        const feature: GeoJSON.Feature = { type: "Feature", geometry: fc.features[0].geometry, properties: {} };
-        const before = this.countVertices(feature.geometry);
+        const before = countPolygonCorners(geometry);
 
-        const simplified = turf.simplify(feature as any, { tolerance: this.simplifyTolerance, highQuality: true, mutate: false }) as GeoJSON.Feature;
-        const after = this.countVertices(simplified.geometry);
+        const simplified = turf.simplify(featureOfGeometry(geometry) as any, { tolerance: this.simplifyTolerance, highQuality: true, mutate: false }) as GeoJSON.Feature;
+        const thinned = polygonGeometryOf(simplified);
+        if (!thinned) {
+            this.alertService.pushAlert(new Alert("The polygon could not be thinned.", AlertContext.Warning, true));
+            return;
+        }
+        const after = countPolygonCorners(thinned);
 
-        this.editableLayer.clearLayers();
-        this.addGeometryToEditableLayer(simplified.geometry);
-        this.refreshControls();
-        this.startVertexEdit();
+        const polygonEditor = this.polygonEditor();
+        if (polygonEditor) {
+            polygonEditor.setShape(thinned, true);
+        } else {
+            this.geometry.set(thinned);
+        }
 
         this.alertService.pushAlert(new Alert(`Thinned the polygon from ${before} to ${after} vertices.`, AlertContext.Info, true));
     }
 
-    private countVertices(geometry: GeoJSON.Geometry): number {
-        if (geometry.type === "Polygon") {
-            return geometry.coordinates.reduce((sum, ring) => sum + ring.length, 0);
-        }
-        if (geometry.type === "MultiPolygon") {
-            return geometry.coordinates.reduce((sum, poly) => sum + poly.reduce((s, ring) => s + ring.length, 0), 0);
-        }
-        return 0;
-    }
-
     public submit(): void {
-        const fc = this.editableLayer.toGeoJSON() as GeoJSON.FeatureCollection;
-        if (!fc.features?.length) {
+        const geometry = this.geometry();
+        if (!geometry) {
             this.alertService.pushAlert(new Alert("No geometry to submit.", AlertContext.Warning, true));
             return;
         }
-        const feature: GeoJSON.Feature = { type: "Feature", geometry: fc.features[0].geometry, properties: {} };
+        const feature = featureOfGeometry(geometry);
 
         const kinks = turf.kinks(feature as any);
         if (kinks.features.length > 0) {
-            this.alertService.pushAlert(
-                new Alert("The drawn polygon has self-intersecting edges. Please fix the geometry before submitting.", AlertContext.Danger, true)
-            );
+            this.alertService.pushAlert(new Alert("The drawn polygon has self-intersecting edges. Please fix the geometry before submitting.", AlertContext.Danger, true));
             return;
         }
 

@@ -39,10 +39,6 @@ variable "databaseResourceGroup" {
   type = string
 }
 
-variable "sqlGeoserverUsername" {
-  type = string
-}
-
 variable "datadogApiKey" {
   type = string
   sensitive = true
@@ -62,10 +58,6 @@ variable "domainExternalApi" {
 }
 
 variable "domainWeb" {
-  type = string
-}
-
-variable "domainGeoserver" {
   type = string
 }
 
@@ -111,6 +103,17 @@ variable "sendGridApiKey" {
 }
 
 variable "anthropicApiKey" {
+  type      = string
+  sensitive = true
+  default   = ""
+}
+
+variable "recaptchaV3SiteKey" {
+  type    = string
+  default = ""
+}
+
+variable "recaptchaV3SecretKey" {
   type      = string
   sensitive = true
   default   = ""
@@ -220,7 +223,7 @@ output "application_storage_account_key" {
   value = azurerm_storage_account.web.primary_access_key
 }
 
-# the SAS token which is needed for the geoserver file transfer
+# the SAS token which is needed for the nereid file transfer
 data "azurerm_storage_account_sas" "web" {
   connection_string = azurerm_storage_account.web.primary_connection_string
   https_only        = true
@@ -259,12 +262,6 @@ data "azurerm_storage_account_sas" "web" {
 output "storage_account_sas_key" {
   sensitive = true
   value = data.azurerm_storage_account_sas.web.sas
-}
-
-resource "azurerm_storage_share" "web" {
-  name                 = "geoserver"
-  storage_account_name = azurerm_storage_account.web.name
-  quota                = 10 //10gb
 }
 
 #sql
@@ -307,54 +304,6 @@ resource "azurerm_mssql_database" "database" {
 output "database_id" {
   value = azurerm_mssql_database.database.id
 }
-
-### BEGIN Geoserver Sql user/login ###
-resource "random_password" "geoserverAdminPassword" {
-  length           = 16
-  special          = true
-  override_special = "!+-"
-  min_lower        = 3
-  min_upper        = 3
-  min_special      = 3
-  min_numeric      = 3
-  keepers = {
-    amd_id  = var.amd_id
-    rotated = "2026-11-28" # rotate the GeoServer passwords with the 3.0.2 upgrade
-  }
-}
-
-output "geoserver_admin_password" {
-  sensitive = true
-  value = random_password.geoserverAdminPassword.result
-  depends_on = [
-    random_password.geoserverAdminPassword
-  ]
-}
-
-
-resource "random_password" "sqlGeoserverPassword" {
-  length           = 16
-  special          = true
-  override_special = "!+-"
-  min_lower        = 3
-  min_upper        = 3
-  min_special      = 3
-  min_numeric      = 3
-  keepers = {
-    amd_id  = var.amd_id
-    rotated = "2026-11-28" # rotate the GeoServer passwords with the 3.0.2 upgrade
-  }
-}
-
-output "sql_geoserver_password" {
-  sensitive = true
-  value = random_password.sqlGeoserverPassword.result
-  depends_on = [
-    random_password.sqlGeoserverPassword
-  ]
-}
-
-### END Geoserver Sql user/login ###
 
 ### BEGIN Hangfire password ###
 resource "random_password" "hangfirePassword" {
@@ -406,50 +355,6 @@ resource "azurerm_key_vault" "web" {
   sku_name = "standard"
 }
 
-resource "azurerm_key_vault_secret" "sqlGeoserverUsername" {
-  name                         = "sqlGeoserverUsername"
-  value                        = var.sqlGeoserverUsername
-  key_vault_id                 = azurerm_key_vault.web.id
-
-  tags                         = local.tags
-  depends_on = [
-    time_sleep.kv_rbac_propagation
-  ]
-}
-
-resource "azurerm_key_vault_secret" "sqlGeoserverPassword" {
-  name                         = "sqlGeoserverPassword"
-  value                        = random_password.sqlGeoserverPassword.result
-  key_vault_id                 = azurerm_key_vault.web.id
-
-  tags                         = local.tags
-  depends_on = [
-    time_sleep.kv_rbac_propagation
-  ]
-}
-
-resource "azurerm_key_vault_secret" "sqlGeoserverConnectionString" {
-  name                         = "sqlGeoserverConnectionString"
-  value                        = "Data Source=tcp:${data.azurerm_mssql_server.spoke.fully_qualified_domain_name},1433;Initial Catalog=${var.databaseName};Persist Security Info=True;User ID=${var.sqlGeoserverUsername};Password=${random_password.sqlGeoserverPassword.result}"
-  key_vault_id                 = azurerm_key_vault.web.id
-
-  tags                         = local.tags
-  depends_on = [
-    time_sleep.kv_rbac_propagation
-  ]
-}
-
-resource "azurerm_key_vault_secret" "geoserverAdminPassword" {
-  name                         = "geoserverAdminPassword"
-  value                        = random_password.geoserverAdminPassword.result
-  key_vault_id                 = azurerm_key_vault.web.id
-
-  tags                         = local.tags
-  depends_on = [
-    time_sleep.kv_rbac_propagation
-  ]
-}
-
 resource "azurerm_key_vault_secret" "hangfirePassword" {
   # NPT-1112: this secret doubles as the runtime HangfirePassword config value —
   # KV secret names and .NET config keys are both case-insensitive, so do NOT
@@ -477,8 +382,7 @@ resource "azurerm_key_vault_secret" "hangfirePassword" {
 # Mirrors wave-runup WAVE-30.
 #
 # OverlayAPI is federated to the same identity (see workload_identity_subjects).
-# GeoServer stays on SQL auth and keeps reading its password-based secrets
-# (sqlGeoserver*/geoserver*) above. GDALAPI has no database access.
+# GDALAPI has no database access.
 
 # The pipeline SP writes/seeds secrets via RBAC once the vault flips.
 resource "azurerm_role_assignment" "pipeline_kv_secrets_officer" {
@@ -533,8 +437,7 @@ locals {
   # so the fullnames are neptune-api etc. — renaming a subchart's Chart.yaml
   # name would change its ServiceAccount name and break federation. These three
   # .NET pods read the DB/secrets from Azure. GDALAPI is excluded (no DB — blob
-  # only); GeoServer stays on SQL auth (Java/kartoza image, no DefaultAzureCredential);
-  # web is static.
+  # only); web is static.
   workload_identity_subjects = [
     "neptune-api",
     "neptune-externalapi",
@@ -559,6 +462,51 @@ resource "azurerm_role_assignment" "identity_kv_secrets_user" {
   scope                = azurerm_key_vault.web.id
   role_definition_name = "Key Vault Secrets User"
   principal_id         = azurerm_user_assigned_identity.neptune.principal_id
+}
+
+# --- NPT-1165: read-only identity for the map-layer endpoints -----------------
+# The map-layer endpoints in neptune-api are anonymous, so they read the database
+# as their own identity, which is a member of the MapLayerReader database role
+# and nothing else (SELECT on the map-layer views and dbo.MapLayerVersion; the
+# role is defined in Neptune.Database/Security/MapLayerReader.sql). The pipeline's
+# db-aad-user step creates its database user and grants the role.
+#
+# It is federated to the neptune-api ServiceAccount, and to neptune-externalapi
+# for the OGC API - Features endpoints there, which read the same layers and are
+# open to anyone too. A pod asks for it by client id, which the
+# MapLayerConnectionString secret below carries; the pod's default identity
+# (AZURE_CLIENT_ID) stays the application identity above. It has no Azure role
+# assignments: it is only ever used to sign in to SQL.
+resource "azurerm_user_assigned_identity" "maplayer" {
+  # The pipeline's db-aad-user step must reference this exact name/casing.
+  name                = "neptune-${var.environment}-maplayer-identity"
+  location            = azurerm_resource_group.web.location
+  resource_group_name = azurerm_resource_group.web.name
+  tags                = local.tags
+}
+
+resource "azurerm_federated_identity_credential" "maplayer" {
+  name                = "neptune-api"
+  resource_group_name = azurerm_resource_group.web.name
+  audience            = ["api://AzureADTokenExchange"]
+  issuer              = var.clusterOidcIssuerUrl
+  parent_id           = azurerm_user_assigned_identity.maplayer.id
+  subject             = "system:serviceaccount:${var.aksNamespace}:neptune-api"
+}
+
+# The OGC API - Features endpoints in neptune-externalapi read map layers as the
+# same read-only identity. That pod reads MapLayerConnectionString from the same
+# Key Vault, so nothing else changes for it.
+resource "azurerm_federated_identity_credential" "maplayer_externalapi" {
+  name                = "neptune-externalapi"
+  resource_group_name = azurerm_resource_group.web.name
+  audience            = ["api://AzureADTokenExchange"]
+  issuer              = var.clusterOidcIssuerUrl
+  parent_id           = azurerm_user_assigned_identity.maplayer.id
+  subject             = "system:serviceaccount:${var.aksNamespace}:neptune-externalapi"
+
+  # Azure refuses two credentials written to one identity at the same moment.
+  depends_on = [azurerm_federated_identity_credential.maplayer]
 }
 
 # --- H2O group access matrix -------------------------------------------------
@@ -686,6 +634,20 @@ resource "azurerm_key_vault_secret" "appDatabaseConnectionString" {
   depends_on   = [time_sleep.kv_rbac_propagation]
 }
 
+# NPT-1165: the connection the map-layer endpoints read with. Same server and
+# database as above; "User Id" is the client id of the read-only map-layer
+# identity, which makes the driver's DefaultAzureCredential ask for that identity
+# instead of the pod's default one. Outside Development the map-layer endpoints
+# fail when this is missing; they never fall back to the application's
+# connection.
+resource "azurerm_key_vault_secret" "appMapLayerConnectionString" {
+  name         = "MapLayerConnectionString"
+  value        = "Server=tcp:${data.azurerm_mssql_server.spoke.fully_qualified_domain_name},1433;Database=${var.databaseName};Authentication=Active Directory Default;User Id=${azurerm_user_assigned_identity.maplayer.client_id};Encrypt=True;"
+  key_vault_id = azurerm_key_vault.web.id
+  tags         = local.tags
+  depends_on   = [time_sleep.kv_rbac_propagation]
+}
+
 resource "azurerm_key_vault_secret" "appBlobConnectionString" {
   name         = "AzureBlobStorageConnectionString"
   value        = azurerm_storage_account.web.primary_connection_string
@@ -708,6 +670,27 @@ resource "azurerm_key_vault_secret" "appAnthropicApiKey" {
   count        = var.anthropicApiKey != "" ? 1 : 0
   name         = "AnthropicApiKey"
   value        = var.anthropicApiKey
+  key_vault_id = azurerm_key_vault.web.id
+  tags         = local.tags
+  depends_on   = [time_sleep.kv_rbac_propagation]
+}
+
+# reCAPTCHA v3 keys for the signed-out support form. "--" in a secret name becomes
+# ":" in configuration, so these fill GoogleRecaptchaV3Config. Without them the
+# API refuses signed-out support requests.
+resource "azurerm_key_vault_secret" "appRecaptchaV3SiteKey" {
+  count        = var.recaptchaV3SiteKey != "" ? 1 : 0
+  name         = "GoogleRecaptchaV3Config--SiteKey"
+  value        = var.recaptchaV3SiteKey
+  key_vault_id = azurerm_key_vault.web.id
+  tags         = local.tags
+  depends_on   = [time_sleep.kv_rbac_propagation]
+}
+
+resource "azurerm_key_vault_secret" "appRecaptchaV3SecretKey" {
+  count        = var.recaptchaV3SecretKey != "" ? 1 : 0
+  name         = "GoogleRecaptchaV3Config--SecretKey"
+  value        = var.recaptchaV3SecretKey
   key_vault_id = azurerm_key_vault.web.id
   tags         = local.tags
   depends_on   = [time_sleep.kv_rbac_propagation]
@@ -826,15 +809,18 @@ resource "datadog_synthetics_test" "web_test" {
   status = "live"
 }
 
-resource "datadog_synthetics_test" "geoserver_test" {
+# The maps are drawn from layers the API serves. This fetches one vector tile: the
+# Jurisdictions tile at zoom 8 that covers Orange County, which always holds the
+# county's jurisdictions (an empty tile would answer 204, not 200). The URL names no
+# data version, so it is always answered from the layer as it now stands. It goes
+# through routing, the map-layer database identity and the tile encoder.
+# Neptune.Tests MapLayerHttpTests.TheMonitoredTile_HasData covers the same address.
+resource "datadog_synthetics_test" "map_layer_tile_test" {
   type    = "api"
   subtype = "http"
   request_definition {
     method = "GET"
-    url    = "https://${var.domainGeoserver}/geoserver/OCStormwater/ows?service=WMS&request=GetCapabilities"
-  }
-  request_headers = {
-    Content-Type   = "application/json"
+    url    = "https://${var.domainApi}/map-layers/Jurisdictions/tiles/8/44/102.pbf"
   }
   assertion {
     type     = "statusCode"
@@ -854,8 +840,8 @@ resource "datadog_synthetics_test" "geoserver_test" {
       renotify_interval = 120
     }
   }
-  name    = "${var.environment} - https://${var.domainWeb} Geoserver test"
-  message = "Notify @rlee@esassoc.com @sgordon@esassoc.com  @team-${var.team}${var.environment == "qa" ? "-qa" : ""}"
+  name    = "${var.environment} - https://${var.domainApi} map layer tile test"
+  message = "Notify @rlee@esassoc.com @sgordon@esassoc.com @team-${var.team}${var.environment == "qa" ? "-qa" : ""}"
   tags    = ["env:${var.environment}", "managed:terraformed", "team:${var.team}"]
   status = "live"
 }

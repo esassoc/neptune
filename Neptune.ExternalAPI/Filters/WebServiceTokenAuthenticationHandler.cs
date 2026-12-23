@@ -19,8 +19,9 @@ public class WebServiceTokenAuthenticationHandler(
     // Query string parameter name is deliberately different from the header name so the
     // public URL surface ("?token=…") doesn't expose the internal header convention.
     // PowerBI consumers paste a self-contained URL the same way the legacy MVC
-    // PowerBIController accepted the token as a route segment.
-    private const string TokenQueryParamName = "token";
+    // PowerBIController accepted the token as a route segment. The OGC endpoints carry it
+    // into the links they write, for GIS programs that can't send a header.
+    public const string TokenQueryParamName = "token";
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {

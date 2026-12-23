@@ -33,36 +33,57 @@
 
     @switch (activeTab) {
         @case ("wqmps") {
-            @if (boundingBox$ | async; as boundingBox) {
+            @if (mapBounds$ | async; as mapBounds) {
                 @if (columnDefs$ | async; as columnDefs) {
-                    <hybrid-map-grid
+                    @let layersOn = mapLayersOn();
+                    <map-grid
+                        #grid
                         [rowData]="wqmps$ | async"
                         [columnDefs]="columnDefs"
                         downloadFileName="water-quality-management-plans"
                         entityIDField="WaterQualityManagementPlanID"
-                        (onMapLoad)="handleMapReady($event, boundingBox)"
-                        [selectedValue]="selectedWaterQualityManagementPlanID"
-                        [selectionFromMap]="true"
-                        (selectedValueChange)="onSelectedWaterQualityManagementPlanIDChanged($event)"
+                        [bounds]="mapBounds"
+                        (selectionChange)="onSelectionChange($event)"
                         [showGdbDownloadOption]="(currentPersonCanEdit$ | async) ?? false"
                         [isDownloadingGdb]="isDownloadingGdb()"
-                        (gdbDownloadRequested)="downloadGdb()"
-                        [boundingBox]="boundingBox">
-                        <wqmps-layer
-                            [map]="map"
-                            [layerControl]="layerControl"
-                            [mode]="OverlayMode.ReferenceWithInteractivity"
-                            [selectedID]="selectedWaterQualityManagementPlanID"
-                            [fitBoundsOnSelect]="zoomOnNextSelection"
-                            [filterToJurisdictionIDs]="wqmpJurisdictionIDs"
-                            (selected)="onSelectedWaterQualityManagementPlanIDChanged($event, true)">
-                        </wqmps-layer>
-                        @if (mapIsReady) {
-                            <parcel-layer [map]="map" [layerControl]="layerControl"></parcel-layer>
-                            <delineations-layer [map]="map" [layerControl]="layerControl" [displayOnLoad]="false"></delineations-layer>
-                            <jurisdictions-layer [map]="map" [layerControl]="layerControl" [mode]="OverlayMode.ReferenceOnly"></jurisdictions-layer>
-                        }
-                    </hybrid-map-grid>
+                        (gdbDownloadRequested)="downloadGdb()">
+                        <map-layer-panel mapTopRight [map]="grid.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+                    </map-grid>
+
+                    <!-- The layers draw on the grid's map; none renders anything here. A higher sortOrder is drawn on top. -->
+                    <map-layer #parcelsLayer [map]="grid.map()" [layerKey]="MapLayerKey.Parcels" styleVariant="parcel" [visible]="layersOn.parcels" [sortOrder]="10"></map-layer>
+                    <map-layer
+                        #jurisdictionsLayer
+                        [map]="grid.map()"
+                        [layerKey]="MapLayerKey.Jurisdictions"
+                        styleVariant="jurisdictionOrange"
+                        [visible]="layersOn.jurisdictions"
+                        [sortOrder]="20"></map-layer>
+                    <map-layer
+                        #wqmpsLayer
+                        [map]="grid.map()"
+                        [layerKey]="MapLayerKey.WaterQualityManagementPlans"
+                        styleVariant="wqmp"
+                        [filter]="wqmpsFilter()"
+                        [interactive]="true"
+                        [visible]="layersOn.wqmps"
+                        [sortOrder]="30"
+                        (featureClick)="grid.selectFromMap($event.id)"></map-layer>
+                    <map-layer
+                        #delineationsLayer
+                        [map]="grid.map()"
+                        [layerKey]="MapLayerKey.Delineations"
+                        styleVariant="delineationVerified"
+                        [visible]="layersOn.delineations"
+                        [sortOrder]="40"></map-layer>
+                    <!-- A plan picked in the grid is zoomed to; one picked on the map is already in view. -->
+                    <map-layer-features
+                        [map]="grid.map()"
+                        [layerKey]="MapLayerKey.WaterQualityManagementPlans"
+                        [ids]="grid.selectedIDs()"
+                        [styleLayers]="selectedStyleLayers"
+                        [fitBounds]="grid.selectedInGrid()"
+                        [sortOrder]="50"></map-layer-features>
                 }
             }
         }

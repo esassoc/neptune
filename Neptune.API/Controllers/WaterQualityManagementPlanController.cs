@@ -141,10 +141,18 @@ namespace Neptune.API.Controllers
         [EntityNotFound(typeof(WaterQualityManagementPlan), "waterQualityManagementPlanID")]
         public async Task<ActionResult<WaterQualityManagementPlanDto>> Get([FromRoute] int waterQualityManagementPlanID)
         {
+            if (!await CallerCanViewAsync(waterQualityManagementPlanID)) return NotFound();
             var entity = await WaterQualityManagementPlans.GetByIDAsDtoAsync(DbContext, waterQualityManagementPlanID);
             if (entity == null) return NotFound();
+            entity.CurrentPersonCanManage = CallingUser != null
+                && await CallingUser.CanManageJurisdiction(entity.StormwaterJurisdictionID, DbContext);
             return Ok(entity);
         }
+
+        // NPT-1170: the detail page and the panels it loads follow the WQMP list's visibility rule.
+        // A WQMP the caller can't see answers 404, the same as one that doesn't exist.
+        private Task<bool> CallerCanViewAsync(int waterQualityManagementPlanID) =>
+            vWaterQualityManagementPlanDetaileds.IsViewableByPersonAsync(DbContext, CallingUser, waterQualityManagementPlanID);
 
         [HttpPost]
         [JurisdictionEditFeature]
@@ -306,8 +314,10 @@ namespace Neptune.API.Controllers
             }
         }
 
+        // NPT-1170: deleting a WQMP is Manager-only, scoped to the caller's jurisdictions; Admin and
+        // SitkaAdmin may delete any WQMP.
         [HttpDelete("{waterQualityManagementPlanID}")]
-        [AdminFeature]
+        [WaterQualityManagementPlanManageFeature]
         [EntityNotFound(typeof(WaterQualityManagementPlan), "waterQualityManagementPlanID")]
         public async Task<IActionResult> Delete([FromRoute] int waterQualityManagementPlanID)
         {
@@ -318,13 +328,37 @@ namespace Neptune.API.Controllers
             {
                 await MarkNodesDownstreamOfBoundaryDirtyAsync(boundaryGeometry);
             }
-            var deleted = await WaterQualityManagementPlans.DeleteAsync(DbContext, waterQualityManagementPlanID);
-            if (!deleted) return NotFound();
+            var deletedFiles = await WaterQualityManagementPlans.DeleteAsync(DbContext, waterQualityManagementPlanID);
+            if (deletedFiles == null) return NotFound();
+            await DeleteStoredFilesAsync(deletedFiles);
             if (boundaryGeometry != null)
             {
                 await ModelingEngineUtilities.QueueLGURefreshForArea(boundaryGeometry, null, DbContext);
             }
             return NoContent();
+        }
+
+        // NPT-1170: after a WQMP delete has committed, remove the blobs and Anthropic uploads it freed.
+        // Best-effort: the rows are already gone, so a storage failure leaves an orphan rather than
+        // failing the delete. DeleteRemoteFileAsync logs its own failures; not the request token,
+        // as in UpdateDocument.
+        private async Task DeleteStoredFilesAsync(WaterQualityManagementPlanDeletedFiles deletedFiles)
+        {
+            foreach (var fileResourceGUID in deletedFiles.FileResourceGUIDs)
+            {
+                try
+                {
+                    await azureBlobStorageService.DeleteFileResourceBlob(fileResourceGUID);
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogWarning(ex, "Could not delete blob {FileResourceGUID} after deleting its WQMP; leaving it behind.", fileResourceGUID);
+                }
+            }
+            foreach (var anthropicFileID in deletedFiles.AnthropicFileIDs)
+            {
+                await anthropicFileService.DeleteRemoteFileAsync(anthropicFileID, CancellationToken.None);
+            }
         }
 
         [HttpGet("{waterQualityManagementPlanID}/documents")]
@@ -337,6 +371,7 @@ namespace Neptune.API.Controllers
             {
                 return Ok(new List<WaterQualityManagementPlanDocumentDto>());
             }
+            if (!await CallerCanViewAsync(waterQualityManagementPlanID)) return NotFound();
             var waterQualityManagementPlanDocumentDtos = await WaterQualityManagementPlanDocuments.ListByWaterQualityManagementPlanIDAsDtoAsync(DbContext, waterQualityManagementPlanID);
             return Ok(waterQualityManagementPlanDocumentDtos);
         }
@@ -475,6 +510,7 @@ namespace Neptune.API.Controllers
         [EntityNotFound(typeof(WaterQualityManagementPlan), "waterQualityManagementPlanID")]
         public async Task<ActionResult<List<QuickBMPDto>>> ListQuickBMPs([FromRoute] int waterQualityManagementPlanID)
         {
+            if (!await CallerCanViewAsync(waterQualityManagementPlanID)) return NotFound();
             var quickBMPs = await QuickBMPs.ListByWaterQualityManagementPlanIDAsDtoAsync(DbContext, waterQualityManagementPlanID);
             return Ok(quickBMPs);
         }
@@ -485,6 +521,7 @@ namespace Neptune.API.Controllers
         [EntityNotFound(typeof(WaterQualityManagementPlan), "waterQualityManagementPlanID")]
         public async Task<ActionResult<List<SourceControlBMPDto>>> ListSourceControlBMPs([FromRoute] int waterQualityManagementPlanID)
         {
+            if (!await CallerCanViewAsync(waterQualityManagementPlanID)) return NotFound();
             var sourceControlBMPs = await SourceControlBMPs.ListByWaterQualityManagementPlanIDAsDtoAsync(DbContext, waterQualityManagementPlanID);
             return Ok(sourceControlBMPs);
         }
@@ -495,6 +532,7 @@ namespace Neptune.API.Controllers
         [EntityNotFound(typeof(WaterQualityManagementPlan), "waterQualityManagementPlanID")]
         public async Task<ActionResult<List<WaterQualityManagementPlanVerifyGridDto>>> ListVerifications([FromRoute] int waterQualityManagementPlanID)
         {
+            if (!await CallerCanViewAsync(waterQualityManagementPlanID)) return NotFound();
             var verifications = await WaterQualityManagementPlanVerifies.ListByWaterQualityManagementPlanIDAsDtoAsync(DbContext, waterQualityManagementPlanID);
             return Ok(verifications);
         }
@@ -622,6 +660,7 @@ namespace Neptune.API.Controllers
         [EntityNotFound(typeof(WaterQualityManagementPlan), "waterQualityManagementPlanID")]
         public async Task<ActionResult<ProjectLoadReducingResultDto>> GetModeledPerformance([FromRoute] int waterQualityManagementPlanID)
         {
+            if (!await CallerCanViewAsync(waterQualityManagementPlanID)) return NotFound();
             var result = await WaterQualityManagementPlanModeledPerformance.GetModeledPerformanceAsync(DbContext, waterQualityManagementPlanID);
             if (result == null) return Ok(null);
             return Ok(result);
@@ -633,6 +672,7 @@ namespace Neptune.API.Controllers
         [EntityNotFound(typeof(WaterQualityManagementPlan), "waterQualityManagementPlanID")]
         public async Task<ActionResult<List<HRUCharacteristicDto>>> ListHRUCharacteristics([FromRoute] int waterQualityManagementPlanID)
         {
+            if (!await CallerCanViewAsync(waterQualityManagementPlanID)) return NotFound();
             var hruCharacteristics = await vHRUCharacteristics.ListByWaterQualityManagementPlanIDAsDtoAsync(DbContext, waterQualityManagementPlanID);
             return Ok(hruCharacteristics);
         }
@@ -940,7 +980,11 @@ namespace Neptune.API.Controllers
                 }
 
                 // User confirmed overwrite — delete the existing WQMP
-                await WaterQualityManagementPlans.DeleteAsync(DbContext, existing.WaterQualityManagementPlanID);
+                var deletedFiles = await WaterQualityManagementPlans.DeleteAsync(DbContext, existing.WaterQualityManagementPlanID);
+                if (deletedFiles != null)
+                {
+                    await DeleteStoredFilesAsync(deletedFiles);
+                }
             }
 
             // Create Draft WQMP

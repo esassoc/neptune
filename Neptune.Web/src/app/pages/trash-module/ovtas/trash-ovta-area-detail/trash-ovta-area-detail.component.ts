@@ -1,4 +1,4 @@
-import { ApplicationRef, Component, signal } from "@angular/core";
+import { Component, computed, signal, viewChild } from "@angular/core";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { Input } from "@angular/core";
 import { BehaviorSubject, Observable, switchMap, tap } from "rxjs";
@@ -11,9 +11,17 @@ import { FieldDefinitionComponent } from "../../../../shared/components/field-de
 import { NeptuneGridComponent } from "../../../../shared/components/neptune-grid/neptune-grid.component";
 import { ColDef, IsRowSelectable, SelectionChangedEvent } from "ag-grid-community";
 import { UtilityFunctionsService } from "src/app/services/utility-functions.service";
-import { NeptuneMapComponent, NeptuneMapInitEvent } from "../../../../shared/components/leaflet/neptune-map/neptune-map.component";
-import * as L from "leaflet";
-import { TransectLineLayerComponent } from "../../../../shared/components/leaflet/layers/transect-line-layer/transect-line-layer.component";
+import { boundsOfBoundingBox, MapBounds } from "src/app/shared/components/map/map-bounds";
+import { MapLayerPanelChange, MapLayerPanelComponent, MapLayerPanelItem } from "src/app/shared/components/map/map-layer-panel/map-layer-panel.component";
+import {
+    MapOvtaAreaLayerComponent,
+    OVTA_AREA_LAYER_TITLE,
+    OVTA_AREA_LEGEND,
+    OVTA_TRANSECT_LAYER_TITLE,
+    OVTA_TRANSECT_LEGEND,
+} from "src/app/shared/components/map/map-ovta-area-layer/map-ovta-area-layer.component";
+import { NeptuneMaplibreMapComponent, ORANGE_COUNTY_BOUNDS } from "src/app/shared/components/map/neptune-maplibre-map/neptune-maplibre-map.component";
+import { BoundingBoxDto } from "src/app/shared/generated/model/bounding-box-dto";
 import { UpdateOvtaAreaDetailsModalComponent, UpdateOvtaAreaModalContext } from "../update-ovta-area-details-modal/update-ovta-area-details-modal.component";
 import { MoveOvtaAssessmentsModalComponent, MoveOvtaAssessmentsModalContext } from "../move-ovta-assessments-modal/move-ovta-assessments-modal.component";
 import { OnlandVisualTrashAssessmentGridDto } from "src/app/shared/generated/model/onland-visual-trash-assessment-grid-dto";
@@ -25,7 +33,6 @@ import { OnlandVisualTrashAssessmentSimpleDto } from "src/app/shared/generated/m
 import { Alert } from "src/app/shared/models/alert";
 import { AlertContext } from "src/app/shared/models/enums/alert-context.enum";
 import { OnlandVisualTrashAssessmentStatusEnum } from "src/app/shared/generated/enum/onland-visual-trash-assessment-status-enum";
-import { OvtaAreaLayerComponent } from "../../../../shared/components/leaflet/layers/ovta-area-layer/ovta-area-layer.component";
 import { DialogService } from "@ngneat/dialog";
 import { escapeHtml } from "src/app/shared/helpers/html-escape";
 
@@ -37,11 +44,11 @@ import { escapeHtml } from "src/app/shared/helpers/html-escape";
         AsyncPipe,
         FieldDefinitionComponent,
         NeptuneGridComponent,
-        NeptuneMapComponent,
-        TransectLineLayerComponent,
+        NeptuneMaplibreMapComponent,
+        MapOvtaAreaLayerComponent,
+        MapLayerPanelComponent,
         RouterLink,
         LoadingDirective,
-        OvtaAreaLayerComponent,
     ],
     templateUrl: "./trash-ovta-area-detail.component.html",
     styleUrl: "./trash-ovta-area-detail.component.scss",
@@ -62,9 +69,25 @@ export class TrashOvtaAreaDetailComponent {
     public refreshOVTAGridTrigger: BehaviorSubject<void> = new BehaviorSubject(null);
     public refreshOVTAGridTrigger$: Observable<void> = this.refreshOVTAGridTrigger.asObservable();
 
-    public map: L.Map;
-    public mapIsReady: boolean = false;
-    public layerControl: L.Control.Layers;
+    // Location card. The map is drawn with MapLibre (NPT-1165).
+    public readonly mapLayersOn = signal({ area: true, transect: true });
+    private readonly areaLayer = viewChild<MapOvtaAreaLayerComponent>("areaLayer");
+    public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => {
+        const on = this.mapLayersOn();
+        return [
+            { key: "area", title: OVTA_AREA_LAYER_TITLE, visible: on.area, legend: OVTA_AREA_LEGEND, error: this.areaLayer()?.error() ?? null },
+            { key: "transect", title: OVTA_TRANSECT_LAYER_TITLE, visible: on.transect, legend: OVTA_TRANSECT_LEGEND },
+        ];
+    });
+
+    public setMapLayerOn(change: MapLayerPanelChange): void {
+        this.mapLayersOn.update((on) => ({ ...on, [change.key]: change.visible }));
+    }
+
+    /** Where the map opens: on the area, or on the county for an area with no shape yet. */
+    public mapBounds(boundingBox: BoundingBoxDto | null | undefined): MapBounds {
+        return boundsOfBoundingBox(boundingBox) ?? ORANGE_COUNTY_BOUNDS;
+    }
 
     public isLoading: boolean;
     public isLoadingGrid: boolean = true;
@@ -78,8 +101,7 @@ export class TrashOvtaAreaDetailComponent {
         private confirmService: ConfirmService,
         private router: Router,
         private datePipe: DatePipe,
-        private dialogService: DialogService,
-        private appRef: ApplicationRef
+        private dialogService: DialogService
     ) {}
 
     ngOnInit(): void {
@@ -150,16 +172,6 @@ export class TrashOvtaAreaDetailComponent {
     public onAssessmentSelectionChanged(event: SelectionChangedEvent): void {
         const selected = event.api.getSelectedRows() as OnlandVisualTrashAssessmentGridDto[];
         this.selectedRowIDs.set(selected.map((r) => r.OnlandVisualTrashAssessmentID));
-    }
-
-    public handleMapReady(event: NeptuneMapInitEvent): void {
-        this.map = event.map;
-        this.layerControl = event.layerControl;
-        this.mapIsReady = true;
-
-        // Zoneless: Leaflet's map-init callback runs outside Angular change detection,
-        // so the @if (mapIsReady) layer gates won't re-render without a manual tick.
-        Promise.resolve().then(() => this.appRef.tick());
     }
 
     public addNewOVTA(onlandVisualTrashAssessmentAreaID: number, onlandVisualTrashAssessmentAreaName: string, stormwaterJurisdictionID: number) {

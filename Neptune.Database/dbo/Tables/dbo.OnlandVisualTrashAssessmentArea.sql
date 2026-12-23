@@ -9,6 +9,17 @@ CREATE TABLE [dbo].[OnlandVisualTrashAssessmentArea](
 	[OnlandVisualTrashAssessmentProgressScoreID] [int] NULL CONSTRAINT [FK_OnlandVisualTrashAssessmentArea_OnlandVisualTrashAssessmentScore_OnlandVisualTrashAssessmentProgressScoreID_OnlandVisualTrash] FOREIGN KEY REFERENCES [dbo].[OnlandVisualTrashAssessmentScore] ([OnlandVisualTrashAssessmentScoreID]),
 	[OnlandVisualTrashAssessmentAreaGeometry4326] [geometry] NULL,
 	[TransectLine4326] [geometry] NULL,
+	-- NPT-1165: what a zoomed-out map tile needs to know about a shape, stored so the tile read compares
+	-- plain numbers instead of asking SQL Server to measure every shape each time: its area, its bounding
+	-- box and its first corner, all in degrees (EPSG:4326). They are null while the shape is one SQL Server
+	-- calls invalid (measuring such a shape throws), and are filled in when it is repaired.
+	[MapShapeArea] AS (CASE WHEN [OnlandVisualTrashAssessmentAreaGeometry4326].STIsValid() = 1 THEN [OnlandVisualTrashAssessmentAreaGeometry4326].STArea() END) PERSISTED,
+	[MapShapeMinX] AS (CASE WHEN [OnlandVisualTrashAssessmentAreaGeometry4326].STIsValid() = 1 THEN [OnlandVisualTrashAssessmentAreaGeometry4326].STEnvelope().STPointN(1).STX END) PERSISTED,
+	[MapShapeMinY] AS (CASE WHEN [OnlandVisualTrashAssessmentAreaGeometry4326].STIsValid() = 1 THEN [OnlandVisualTrashAssessmentAreaGeometry4326].STEnvelope().STPointN(1).STY END) PERSISTED,
+	[MapShapeMaxX] AS (CASE WHEN [OnlandVisualTrashAssessmentAreaGeometry4326].STIsValid() = 1 THEN [OnlandVisualTrashAssessmentAreaGeometry4326].STEnvelope().STPointN(3).STX END) PERSISTED,
+	[MapShapeMaxY] AS (CASE WHEN [OnlandVisualTrashAssessmentAreaGeometry4326].STIsValid() = 1 THEN [OnlandVisualTrashAssessmentAreaGeometry4326].STEnvelope().STPointN(3).STY END) PERSISTED,
+	[MapShapeCornerX] AS (CASE WHEN [OnlandVisualTrashAssessmentAreaGeometry4326].STIsValid() = 1 THEN [OnlandVisualTrashAssessmentAreaGeometry4326].STPointN(1).STX END) PERSISTED,
+	[MapShapeCornerY] AS (CASE WHEN [OnlandVisualTrashAssessmentAreaGeometry4326].STIsValid() = 1 THEN [OnlandVisualTrashAssessmentAreaGeometry4326].STPointN(1).STY END) PERSISTED,
 	CONSTRAINT [AK_OnlandVisualTrashAssessmentArea_OnlandVisualTrashAssessmentAreaName_StormwaterJurisdictionID] UNIQUE([OnlandVisualTrashAssessmentAreaName], [StormwaterJurisdictionID])
 )
 GO

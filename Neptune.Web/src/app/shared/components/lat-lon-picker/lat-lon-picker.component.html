@@ -14,18 +14,28 @@
         </div>
 
         <div class="buttons-row">
-            <button class="btn btn-primary-outline" type="button" (click)="useCurrentLocation()">
+            <button class="btn btn-primary-outline" type="button" (click)="useCurrentLocation()" [disabled]="isLocating()">
                 <icon name="crosshair"></icon>
                 Use Current Location
             </button>
             <button class="btn btn-primary-outline" type="button" (click)="clearLocation()">Clear</button>
         </div>
+
+        <!-- Always in the page, so a screen reader announces the message when it appears. -->
+        <div class="location-message-region" role="status">
+            @if (locationMessage(); as message) {
+                <p class="location-message">{{ message }}</p>
+            }
+        </div>
     </div>
 
     <div class="right-col">
-        <neptune-map [mapHeight]="mapHeight" [boundingBox]="boundingBox" cursorStyle="crosshair" (onMapLoad)="onMapLoad($event)">
-            <!-- extra map layers projected by the caller (e.g. reference overlays) -->
+        <neptune-maplibre-map [height]="mapHeight" [bounds]="initialBounds">
+            <!-- A caller's own map controls (a layer panel) and anything it lays over the map. Its layers sit beside this component. -->
+            <ng-container ngProjectAs="[mapTopRight]">
+                <ng-content select="[mapTopRight]"></ng-content>
+            </ng-container>
             <ng-content></ng-content>
-        </neptune-map>
+        </neptune-maplibre-map>
     </div>
 </div>

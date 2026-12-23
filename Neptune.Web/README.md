@@ -20,7 +20,7 @@ Run `ng test` to execute the unit tests via [Karma](https://karma-runner.github.
 
 ## Running end-to-end tests
 
-Run `ng e2e` to execute the end-to-end tests via [Protractor](http://www.protractortest.org/).
+Run `npm run e2e` to execute the browser tests in `e2e/` with [Playwright](https://playwright.dev/). They start the app themselves on `http://localhost:8219` and answer every call it makes to the API or to another server with a stub (`e2e/support/stubbed-network.ts`), so they need no API, no database and no sign-in. The first time, download the browser with `npx playwright install chromium`.
 
 ## Further help
 

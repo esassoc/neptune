@@ -15,9 +15,3 @@
         font-size: $type-size-200;
     }
 }
-
-// Cancel the 2rem bottom margin _maps.scss puts on every .map-wrapper —
-// the page-footer below the map provides the spacing.
-neptune-map ::ng-deep .map-wrapper {
-    margin-bottom: 0;
-}

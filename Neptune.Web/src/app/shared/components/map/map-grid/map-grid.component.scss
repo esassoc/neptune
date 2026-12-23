@@ -1,0 +1,79 @@
+@use "/src/scss/abstracts" as *;
+
+:host {
+    display: block;
+}
+
+.button-group {
+    padding: 0;
+    overflow: hidden;
+    margin-bottom: 0;
+    border: 1px solid $gray-200;
+    border-radius: 4px;
+
+    &__item {
+        border: none;
+        border-radius: 0;
+    }
+}
+
+.tab-nav {
+    .btn-sm {
+        padding: 10px 15px 7px;
+        border-right: 1px solid $gray-200;
+
+        &:last-of-type {
+            border-right: none;
+        }
+    }
+
+    icon {
+        margin-right: 0.15rem;
+
+        ::ng-deep svg {
+            height: 12px;
+            width: 12px;
+        }
+    }
+}
+
+.panels {
+    display: grid;
+    gap: 1rem;
+
+    // Grid and map side by side on a wide screen; one above the other on a narrow one.
+    @include desktop-small {
+        &--both {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+
+    @include tablet-max {
+        grid-template-columns: unset;
+    }
+}
+
+// Beside the grid the map is as tall as the grid; alone, or stacked under it, it has a height of its own.
+.panel--map {
+    display: flex;
+    flex-direction: column;
+    min-height: 500px;
+}
+
+// After the map panel's own display, and more specific, so a hidden map panel is hidden.
+.panel.hidden {
+    display: none;
+}
+
+.fills-panel {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+
+    // The map's frame is the host's own element, styled from here because the height is this layout's to give.
+    ::ng-deep .map-frame {
+        flex: 1 1 auto;
+        min-height: 0;
+    }
+}

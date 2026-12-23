@@ -31,9 +31,11 @@ namespace Neptune.API.Controllers
     {
         [HttpGet]
         [JurisdictionEditFeature]
-        public ActionResult<List<DelineationDto>> List()
+        public async Task<ActionResult<List<DelineationDto>>> List()
         {
-            var delineationsUpsertDtos = Delineations.ListByPersonIDAsDto(DbContext, CallingUser.PersonID);
+            // Awaited: returned as a task, the response was the task object ({ Result: [...] }) and not the
+            // list, so the planning map, the only reader, never got its delineations.
+            var delineationsUpsertDtos = await Delineations.ListByPersonIDAsDto(DbContext, CallingUser.PersonID);
             return Ok(delineationsUpsertDtos);
         }
 
@@ -108,8 +110,10 @@ namespace Neptune.API.Controllers
             {
                 // NPT-1115: repair the just-saved geometry if the freehand draw produced a SQL-invalid
                 // polygon (self-intersection). Uses SQL Server MakeValid — NTS validity differs from
-                // STIsValid, and both the GeoServer WMS layer and the NTS overlay key off STIsValid.
+                // STIsValid, and both the delineation map layer and the NTS overlay key off STIsValid.
                 await DbContext.Database.ExecuteSqlRawAsync("EXEC dbo.pDelineationMakeValid @DelineationID = {0}", existing.DelineationID);
+                // The procedure can change the shape after the save above already told the map.
+                await MapLayerVersionBumps.BumpAsync(DbContext, MapLayerVersionBumps.Delineations);
                 // Reload so the LGU refresh below unions the actually-stored (now valid) geometry
                 // rather than the pre-repair in-memory shape: the original could be NTS-invalid and
                 // throw in QueueLGURefreshForArea's Union, and would compute the wrong refresh area.

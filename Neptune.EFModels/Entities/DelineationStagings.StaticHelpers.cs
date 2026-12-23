@@ -219,9 +219,11 @@ public static class DelineationStagings
 
         await dbContext.SaveChangesAsync();
 
-        // NPT-1115: repair any SQL-invalid geometry brought in by the staging import so GeoServer
-        // (WMS) and the NTS overlay never see invalid polygons.
+        // NPT-1115: repair any SQL-invalid geometry brought in by the staging import so the map
+        // layer and the NTS overlay never see invalid polygons.
         await dbContext.Database.ExecuteSqlRawAsync("EXEC dbo.pDelineationMakeValid");
+        // The procedure can change shapes after the save above already told the map.
+        await MapLayerVersionBumps.BumpAsync(dbContext, MapLayerVersionBumps.Delineations);
 
         // Read the added shapes back after the repair, and while the staging rows the query matches on
         // still exist: the stored shape, not the uploaded one, is what the overlay will use.

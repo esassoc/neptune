@@ -59,6 +59,21 @@ namespace Neptune.API.Controllers
             return Ok(results);
         }
 
+        // NPT-1165: the parcel pickers get a clicked parcel's address here. The map layer the click
+        // lands on is readable without signing in, so it carries the parcel's id and number only.
+        [HttpGet("{parcelID:int}")]
+        [JurisdictionEditFeature]
+        public async Task<ActionResult<ParcelDisplayDto>> Get([FromRoute] int parcelID)
+        {
+            var parcel = await Parcels.GetByIDAsDisplayDtoAsync(DbContext, parcelID);
+            if (parcel == null)
+            {
+                return NotFound();
+            }
+
+            return Ok(parcel);
+        }
+
         // Used by the WQMP AI-extraction review flow to resolve the list of APN strings
         // accepted by the reviewer into Parcel IDs before calling PUT /{id}/parcels. Returns
         // every requested APN; ParcelID is null on a row that doesn't match any parcel so

@@ -1,0 +1,90 @@
+@use "/src/scss/abstracts" as *;
+
+// Elements the MapLibre map components create themselves, outside any component's template, so they can't
+// be styled from a component's own stylesheet.
+
+// A numbered cluster of pins (map-point-cluster-layer). Same look as the Leaflet .treatment-bmp-cluster.
+.map-cluster {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 20px;
+    background-color: rgba(184, 184, 184, 0.7);
+    background-clip: padding-box;
+    cursor: pointer;
+
+    &:focus-visible {
+        outline: 2px solid $primary;
+        outline-offset: 2px;
+    }
+}
+
+.map-cluster__count {
+    display: block;
+    width: 30px;
+    height: 30px;
+    border-radius: 15px;
+    background-color: rgba(115, 115, 115, 0.7);
+    color: #161616;
+    font: 12px "Helvetica Neue", Arial, Helvetica, sans-serif;
+    line-height: 30px;
+    text-align: center;
+}
+
+// One pin that opens a popup (map-point-cluster-layer). It is only the pin's picture, with a ring when it
+// has the keyboard focus.
+.map-pin {
+    line-height: 0;
+    cursor: pointer;
+
+    &:focus-visible {
+        outline: 2px solid $primary;
+        outline-offset: 2px;
+        border-radius: 4px;
+    }
+}
+
+// While a click on the map picks a point (the drainage-area trace, the point picker), the pointer is a crosshair. The map and
+// its layers set the pointer themselves, on the container's class and the canvas's own style, so this has
+// to outrank both.
+.maplibregl-canvas-container.map-picking-point,
+.maplibregl-canvas-container.map-picking-point .maplibregl-canvas,
+.maplibregl-canvas-container.map-placing-point,
+.maplibregl-canvas-container.map-placing-point .maplibregl-canvas {
+    cursor: crosshair !important;
+}
+
+// While a polygon is being drawn (map-draw.service) every click places a corner, and one on a pin snaps to
+// the pin's point. So pins and clusters let the pointer through to the map until the drawing is finished,
+// and again for as long as a corner of the finished shape is being dragged.
+.maplibregl-canvas-container.map-drawing-shape .maplibregl-marker {
+    pointer-events: none;
+}
+
+// MapLibre places its corner controls against the map itself, through a holder it leaves unpositioned. The
+// site's base styles make every div a positioned box, which pinned the holder, at no height, to the map's top
+// edge: the bottom corners (scale, attribution, basemap picker) then sat above the map instead of in it.
+.maplibregl-control-container {
+    position: static;
+}
+
+// Popups hold links to records: the same text size as the map's controls and legends.
+.maplibregl-popup-content {
+    font-size: $type-size-map;
+}
+
+// A popup for several pins at the same spot (map-point-cluster-layer): one entry each, with a rule between.
+.map-popup-list {
+    max-height: 240px;
+    overflow-y: auto;
+}
+
+.map-popup-list__entry + .map-popup-list__entry {
+    margin-top: $spacing-100;
+    padding-top: $spacing-100;
+    border-top: 1px solid rgba(0, 0, 0, 0.15);
+}

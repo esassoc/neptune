@@ -340,53 +340,49 @@ this.columnDefs = [
 
 ## Map Component
 
-Neptune uses `neptune-map` at `src/app/shared/components/leaflet/neptune-map/`.
+Maps are drawn with MapLibre GL by `neptune-maplibre-map` and the components beside it in `src/app/shared/components/map/`. The layers come from Neptune.API's `map-layers/*` endpoints. There is no Leaflet in the web app. The `/migrate-map` skill has the full guide, including how to serve a new layer.
 
 ### Available Layer Components
 
-Located in `src/app/shared/components/leaflet/layers/`:
+Located in `src/app/shared/components/map/`:
 
 | Component | Purpose |
 |-----------|---------|
-| `delineations-layer` | BMP delineation polygons |
-| `jurisdictions-layer` | Stormwater jurisdiction boundaries |
-| `land-use-block-layer` | Land use block polygons |
-| `inventoried-bmps-layer` | Inventoried BMP locations |
-| `ovta-area-layer` | Single OVTA area |
-| `ovta-areas-layer` | Multiple OVTA areas |
-| `parcel-layer` | Parcels |
-| `permit-type-layer` | Permit type boundaries |
-| `trash-generating-unit-layer` | Trash generating units |
-| `stormwater-network-layer` | Stormwater network |
-| `wqmps-layer` | Water quality management plans |
-| `regional-subbasins-layer` | Regional subbasins |
-| `load-generating-units-layer` | Load generating units |
-| `generic-wms-wfs-layer` | Generic WMS/WFS layers with `OverlayMode` enum |
+| `map-layer` | A layer the API serves, by `layerKey` and `styleVariant` |
+| `map-layer-features` | A few records of a served layer, fetched whole by id; can zoom to them |
+| `map-layer-selection` | Shapes of a served layer the user toggles on the map |
+| `map-geojson-layer` | The page's own GeoJSON |
+| `map-point-cluster-layer` | Points as keyboard-reachable pins, clustered when zoomed out |
+| `map-marker` | One pin |
+| `map-reference-layers` | The standard reference layers: regional subbasins, stormwater network, jurisdictions, WQMPs, delineations, inventoried BMPs |
+| `map-ovta-area-layer` | An OVTA area and its transect |
+| `map-raster-layer` | Tiles another server draws (the OCGIS stormwater network) |
+| `map-polygon-editor` | Draw, reshape or delete one polygon |
+| `map-layer-panel` | The layer list and legend |
+| `map-grid` | A grid with a map beside it |
+
+Styles and legends for served layers are in `map-layer-styles.ts`, keyed by `MapLayerKey`.
 
 ### Map Template Pattern
 
+Layers are siblings of the host, not children. Each takes the host's `map()` signal, and `sortOrder` sets the draw order.
+
 ```html
-@if (entity.HasDelineation) {
 <div class="card">
     <div class="card-header"><span class="card-title">Map</span></div>
     <div class="card-body">
-        <neptune-map
-            [mapHeight]="'400px'"
-            [boundingBox]="entity.BoundingBox"
-            (onMapLoad)="handleMapReady($event)">
+        <neptune-maplibre-map #entityMap height="400px" [bounds]="bounds">
+            <map-layer-panel mapTopRight [map]="entityMap.map()" [items]="mapLayerItems()" (visibleChange)="setMapLayerOn($event)"></map-layer-panel>
+        </neptune-maplibre-map>
 
-            @if (mapIsReady) {
-            <delineations-layer
-                [map]="map"
-                [layerControl]="layerControl"
-                [treatmentBMPID]="entity.TreatmentBMPID">
-            </delineations-layer>
-            }
-
-        </neptune-map>
+        <map-layer
+            [map]="entityMap.map()"
+            [layerKey]="MapLayerKey.Delineations"
+            styleVariant="delineationVerified"
+            [visible]="layersOn().delineations"
+            [sortOrder]="10"></map-layer>
     </div>
 </div>
-}
 ```
 
 ---
@@ -514,9 +510,8 @@ Use the `<icon>` component for consistent iconography:
 | Icon | Usage | Example |
 |------|-------|---------|
 | `Edit` | General edit actions (forms, detail pages, grids) | `<icon icon="Edit"></icon>` |
-| `GeomanEdit` | Map editing with Geoman library only | Used on map pages with polygon/geometry editing |
 
-**Rule:** Use `Edit` for all standard edit buttons. Reserve `GeomanEdit` exclusively for Geoman map editing pages.
+**Rule:** Use `Edit` for all standard edit buttons. Drawing and reshaping on a map uses `map-polygon-editor`, which brings its own buttons.
 
 ### Delete Icons
 

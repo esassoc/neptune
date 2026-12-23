@@ -162,3 +162,9 @@
     display: inline-flex;
     gap: 0.5rem;
 }
+
+// Page-header buttons (Start O&M Verification, Delete).
+.header-actions {
+    display: inline-flex;
+    gap: $spacing-200;
+}

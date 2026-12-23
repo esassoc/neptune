@@ -50,14 +50,10 @@ namespace Neptune.EFModels.Entities
             return supportRequest;
         }
 
-        public static async Task LogAndEmailAsync(
+        public static async Task<SupportRequestLog> LogAsync(
             NeptuneDbContext dbContext,
-            SitkaSmtpClientService sitkaSmtpClientService,
             SupportRequestSubmissionDto submission,
-            Person? caller,
-            string? ipAddress,
-            string? userAgent,
-            string fromEmailAddress)
+            Person? caller)
         {
             // Build the SupportRequestLog row, preferring the authenticated caller's identity when present.
             var supportRequestLog = Create(caller);
@@ -76,7 +72,19 @@ namespace Neptune.EFModels.Entities
 
             await dbContext.SupportRequestLogs.AddAsync(supportRequestLog);
             await dbContext.SaveChangesAsync();
+            return supportRequestLog;
+        }
 
+        public static async Task EmailAsync(
+            NeptuneDbContext dbContext,
+            SitkaSmtpClientService sitkaSmtpClientService,
+            SupportRequestLog supportRequestLog,
+            SupportRequestSubmissionDto submission,
+            Person? caller,
+            string? ipAddress,
+            string? userAgent,
+            string fromEmailAddress)
+        {
             var supportRequestType = SupportRequestType.AllLookupDictionary.TryGetValue(submission.SupportRequestTypeID, out var t)
                 ? t
                 : SupportRequestType.Other;

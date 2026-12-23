@@ -24,6 +24,7 @@ using Neptune.EFModels.Entities;
 using Neptune.Jobs;
 using Neptune.Jobs.Hangfire;
 using Neptune.Jobs.Services;
+using Neptune.MapLayers.Kit;
 using NetTopologySuite.Geometries;
 using NetTopologySuite.IO.Converters;
 using Anthropic;
@@ -69,6 +70,8 @@ namespace Neptune.API
                 {
                     options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
                 })
+                // NPT-1165: the map-layer endpoints live in their own library so they can be hosted elsewhere later.
+                .AddApplicationPart(typeof(MapLayersController).Assembly)
                 .AddJsonOptions(options =>
             {
                 var scale = Math.Pow(10, 6);
@@ -91,7 +94,9 @@ namespace Neptune.API
                 options.EnableForHttps = true;
                 options.Providers.Add<BrotliCompressionProvider>();
                 options.Providers.Add<GzipCompressionProvider>();
-                options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(new[] { "application/json" });
+                // Vector tiles are protobuf and compress to about half their size. PMTiles files are left
+                // alone: they are compressed inside and are read by byte range.
+                options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(new[] { "application/json", MapLayersController.VectorTileContentType });
             });
             services.Configure<BrotliCompressionProviderOptions>(options => options.Level = CompressionLevel.Optimal);
             services.Configure<GzipCompressionProviderOptions>(options => options.Level = CompressionLevel.Optimal);
@@ -133,12 +138,34 @@ namespace Neptune.API
                     x.CommandTimeout((int)TimeSpan.FromMinutes(10).TotalSeconds);
                     x.UseNetTopologySuite();
                 });
+                // NPT-1165: any tracked save that changes a map layer's rows raises that layer's version.
+                c.AddInterceptors(new MapLayerChangeInterceptor());
             });
 
             AddExternalHttpClientServices(services, configuration);
 
             services.AddScoped<AzureBlobStorageService>(sp =>
                 new AzureBlobStorageService(sp.GetRequiredService<IOptions<NeptuneConfiguration>>().Value.AzureBlobStorageConnectionString));
+            // NPT-1165: map layers read through their own connection (see NeptuneConfiguration.MapLayerConnectionString).
+            // Outside Development it is required, so the anonymous map endpoints never read as the application.
+            // It is resolved when the map layers are first used and not here: the build's swagger step starts
+            // this class with no configuration at all.
+            var isDevelopment = Environment.IsDevelopment();
+            var environmentName = Environment.EnvironmentName;
+            services.AddMapLayers(options =>
+            {
+                options.ConnectionString = MapLayerConnection.Resolve(configuration.MapLayerConnectionString,
+                    configuration.DatabaseConnectionString, isDevelopment, environmentName);
+                // And the connection it is given must not be able to write, whichever identity it resolves to.
+                options.RequireReadOnlyConnection = !isDevelopment;
+                // Layers whose rows belong to a jurisdiction go to that jurisdiction's people (and the public,
+                // as far as each jurisdiction's public settings say).
+                options.ResolveScope = MapLayerCallerScopes.ResolveAsync;
+            });
+            services.AddSingleton<MapLayerCallerScopes>();
+            services.AddSingleton<IMapLayerFileStore>(_ => string.IsNullOrWhiteSpace(configuration.MapLayerLocalFileFolder)
+                ? new BlobMapLayerFileStore(configuration.AzureBlobStorageConnectionString)
+                : new FolderMapLayerFileStore(configuration.MapLayerLocalFileFolder));
             services.AddScoped<ImpersonationService>();
             services.AddSingleton<IPromptTemplateService, PromptTemplateService>();
             services.AddScoped<WqmpPdfBlobReader>();
@@ -298,13 +325,46 @@ namespace Neptune.API
                 policy.AllowAnyMethod();
                 // Content-Disposition lets the SPA (a different origin on QA/prod) read the server's
                 // filename on file downloads; without it saveBlobResponse falls back to a generic name.
-                policy.WithExposedHeaders("WWW-Authenticate", "Content-Disposition");
+                // NPT-1165: the PMTiles reader fetches byte ranges and needs to see these on the response.
+                policy.WithExposedHeaders("WWW-Authenticate", "Content-Disposition", "Content-Range", "Accept-Ranges", "ETag",
+                    MapLayersController.TruncatedHeader);
+                // NPT-1165: the map sends the sign-in with the tiles of layers limited by caller, and so each tile
+                // URL is preflighted. A browser keeps the answer per URL for up to this long (Chrome: two hours).
+                policy.SetPreflightMaxAge(TimeSpan.FromHours(2));
             });
 
             app.UseAuthentication();
             app.UseAuthorization();
             app.UseMiddleware<EntityNotFoundMiddleware>();
             app.UseMiddleware<LogHelper>();
+
+            // NPT-1165: a version raised in this process is visible to the map at once, not after the
+            // short version cache runs out.
+            var mapLayerVersions = app.ApplicationServices.GetRequiredService<MapLayerVersions>();
+            var mapLayerRegistry = app.ApplicationServices.GetRequiredService<MapLayerRegistry>();
+            var mapLayerLogger = app.ApplicationServices.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Startup>>();
+            MapLayerVersionBumps.Bumped += key =>
+            {
+                mapLayerVersions.Invalidate();
+
+                // A layer served from a built file needs a new file for its new version. Queueing it here
+                // covers every way such a layer's data can change, with nothing for each to remember.
+                // Until the file is built the layer is read from the database. A failure to queue must
+                // not fail the save that raised the version, which has already been committed.
+                if (mapLayerRegistry.TryGet(key, out var layer) && layer.Serving == ServingMode.Pmtiles)
+                {
+                    try
+                    {
+                        var layerKey = layer.Key;
+                        BackgroundJob.Enqueue<MapLayerPmtilesBuildJob>(x => x.RunJob(layerKey, true));
+                    }
+                    catch (Exception exception)
+                    {
+                        Microsoft.Extensions.Logging.LoggerExtensions.LogError(mapLayerLogger, exception,
+                            "MapLayerPmtilesBuildFailed: could not queue a build of {MapLayerKey}", layer.Key);
+                    }
+                }
+            };
 
             GlobalJobFilters.Filters.Add(new AutomaticRetryAttribute { Attempts = 0 });
 

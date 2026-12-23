@@ -1,12 +1,15 @@
-import { Component, OnInit, Input, SimpleChanges, OnChanges } from "@angular/core";
+import { Component, computed, OnInit, Input, signal, SimpleChanges, OnChanges, viewChild } from "@angular/core";
 import { PageHeaderComponent } from "src/app/shared/components/page-header/page-header.component";
 import { FieldDefinitionComponent } from "src/app/shared/components/field-definition/field-definition.component";
 import { FieldDefinitionTypeEnum } from "src/app/shared/generated/enum/field-definition-type-enum";
 import { RouterModule } from "@angular/router";
 import { AlertDisplayComponent } from "src/app/shared/components/alert-display/alert-display.component";
-import { NeptuneMapComponent } from "src/app/shared/components/leaflet/neptune-map/neptune-map.component";
-import { RegionalSubbasinsLayerComponent } from "src/app/shared/components/leaflet/layers/regional-subbasins-layer/regional-subbasins-layer.component";
-import { LoadGeneratingUnitsLayerComponent } from "src/app/shared/components/leaflet/layers/load-generating-units-layer/load-generating-units-layer.component";
+import { MapLayerComponent } from "src/app/shared/components/map/map-layer/map-layer.component";
+import { MapLayerFeaturesComponent } from "src/app/shared/components/map/map-layer-features/map-layer-features.component";
+import { MapLayerPanelChange, MapLayerPanelComponent, MapLayerPanelItem, panelItemForMapLayer } from "src/app/shared/components/map/map-layer-panel/map-layer-panel.component";
+import { highlightLegendRow, highlightStyleLayers } from "src/app/shared/components/map/map-layer-styles";
+import { NeptuneMaplibreMapComponent } from "src/app/shared/components/map/neptune-maplibre-map/neptune-maplibre-map.component";
+import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
 import { AsyncPipe, DatePipe, DecimalPipe } from "@angular/common";
 import { LoadGeneratingUnitService } from "src/app/shared/generated/api/load-generating-unit.service";
 import { LoadGeneratingUnitDto } from "src/app/shared/generated/model/load-generating-unit-dto";
@@ -14,7 +17,6 @@ import { HRULogDto } from "src/app/shared/generated/model/hru-log-dto";
 import { HRUCharacteristicDto } from "src/app/shared/generated/model/hru-characteristic-dto";
 import { Observable } from "rxjs";
 import { UtilityFunctionsService } from "src/app/services/utility-functions.service";
-import { OverlayMode } from "src/app/shared/components/leaflet/layers/generic-wms-wfs-layer/overlay-mode.enum";
 import { HruCharacteristicsGridComponent } from "src/app/shared/components/hru-characteristics-grid/hru-characteristics-grid.component";
 
 @Component({
@@ -25,9 +27,10 @@ import { HruCharacteristicsGridComponent } from "src/app/shared/components/hru-c
     imports: [
         PageHeaderComponent,
         AlertDisplayComponent,
-        NeptuneMapComponent,
-        RegionalSubbasinsLayerComponent,
-        LoadGeneratingUnitsLayerComponent,
+        NeptuneMaplibreMapComponent,
+        MapLayerComponent,
+        MapLayerFeaturesComponent,
+        MapLayerPanelComponent,
         AsyncPipe,
         FieldDefinitionComponent,
         RouterModule,
@@ -37,15 +40,35 @@ import { HruCharacteristicsGridComponent } from "src/app/shared/components/hru-c
     ],
 })
 export class LoadGeneratingUnitDetailComponent implements OnInit, OnChanges {
-    public OverlayMode = OverlayMode;
+    public readonly MapLayerKey = MapLayerKey;
     FieldDefinitionTypeEnum = FieldDefinitionTypeEnum;
     @Input() loadGeneratingUnitID!: number;
     public loadGeneratingUnit$!: Observable<LoadGeneratingUnitDto>;
     public hruCharacteristics$!: Observable<HRUCharacteristicDto[]>;
-    public map: any;
-    public layerControl: any;
-    public mapIsReady = false;
-    public boundingBox: any;
+
+    // Map card. The map is drawn with MapLibre from layers the API serves (NPT-1165).
+    public readonly unitStyleLayers = highlightStyleLayers();
+    /** The unit itself is on when the page opens; the subbasins around it are there to switch on. */
+    public readonly mapLayersOn = signal({ unit: true, regionalSubbasins: false });
+    private readonly unitLayer = viewChild<MapLayerFeaturesComponent>("unitLayer");
+    private readonly regionalSubbasinsLayer = viewChild<MapLayerComponent>("regionalSubbasinsLayer");
+    public readonly mapLayerItems = computed<MapLayerPanelItem[]>(() => {
+        const on = this.mapLayersOn();
+        return [
+            {
+                key: "unit",
+                title: "Load Generating Unit",
+                visible: on.unit,
+                legend: [highlightLegendRow("Load Generating Unit")],
+                error: this.unitLayer()?.error() ? "The Load Generating Unit's shape could not be loaded." : null,
+            },
+            panelItemForMapLayer("regionalSubbasins", MapLayerKey.RegionalSubbasins, "regionalSubbasin", on.regionalSubbasins, this.regionalSubbasinsLayer()),
+        ];
+    });
+
+    public setMapLayerOn(change: MapLayerPanelChange): void {
+        this.mapLayersOn.update((on) => ({ ...on, [change.key]: change.visible }));
+    }
 
     constructor(private loadGeneratingUnitService: LoadGeneratingUnitService, private utilityFunctionsService: UtilityFunctionsService) {}
 
@@ -62,12 +85,6 @@ export class LoadGeneratingUnitDetailComponent implements OnInit, OnChanges {
     private loadData(): void {
         this.loadGeneratingUnit$ = this.loadGeneratingUnitService.getLoadGeneratingUnit(this.loadGeneratingUnitID);
         this.hruCharacteristics$ = this.loadGeneratingUnitService.listHRUCharacteristicsLoadGeneratingUnit(this.loadGeneratingUnitID);
-    }
-
-    handleMapReady(event: any): void {
-        this.map = event.map;
-        this.layerControl = event.layerControl;
-        this.mapIsReady = true;
     }
 
     downloadHRURequest(hruLog: HRULogDto | null | undefined): void {

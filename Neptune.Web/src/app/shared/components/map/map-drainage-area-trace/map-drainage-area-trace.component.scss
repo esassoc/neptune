@@ -1,0 +1,110 @@
+@use "/src/scss/abstracts" as *;
+
+// The map host puts this in the map's bottom right corner, above the attribution. The note opens above the
+// button, so the button stays where it was clicked.
+:host {
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: flex-end;
+    flex-shrink: 0;
+    gap: $spacing-100;
+    max-width: 16rem;
+    // The button is narrower than the note under it; the room beside it leaves the map to the pointer.
+    pointer-events: none;
+}
+
+.trace-toggle,
+.trace-note {
+    pointer-events: auto;
+}
+
+// Signed out there is nothing to show, and an empty box would still take a gap in the stack.
+:host(:empty) {
+    display: none;
+}
+
+.trace-toggle {
+    padding: $spacing-100 $spacing-200;
+    border: 2px solid rgba(0, 0, 0, 0.2);
+    border-radius: $border-radius-200;
+    background: $white;
+    color: $gray-900;
+    font-size: $type-size-map;
+    font-weight: 600;
+    line-height: 1.4;
+    cursor: pointer;
+
+    &:hover {
+        background: $gray-100;
+    }
+
+    &[aria-pressed="true"],
+    &[aria-pressed="true"]:hover {
+        background: $primary;
+        color: $white;
+    }
+}
+
+.trace-note {
+    padding: $spacing-200;
+    border: 2px solid rgba(0, 0, 0, 0.2);
+    border-radius: $border-radius-200;
+    background: $white;
+    color: $gray-900;
+    font-size: $type-size-map;
+}
+
+.trace-help,
+.trace-status {
+    margin: 0;
+}
+
+.trace-status:empty {
+    display: none;
+}
+
+.trace-legend {
+    list-style: none;
+    margin: $spacing-100 0;
+    padding: 0;
+
+    li {
+        display: flex;
+        align-items: center;
+        gap: $spacing-200;
+    }
+
+    li + li {
+        margin-top: $spacing-050;
+    }
+}
+
+// Each legend mark sits in a box of the same width, so the labels line up.
+.trace-pin,
+.trace-arrow,
+.trace-swatch {
+    flex-shrink: 0;
+    box-sizing: border-box;
+}
+
+.trace-pin {
+    width: 1.25rem;
+    height: 1rem;
+    object-fit: contain;
+}
+
+// A triangle pointing right, made of borders.
+.trace-arrow {
+    width: 0;
+    height: 0;
+    margin: 0 0.3125rem;
+    border-top: 0.3125rem solid transparent;
+    border-bottom: 0.3125rem solid transparent;
+    border-left: 0.625rem solid;
+}
+
+.trace-swatch {
+    width: 1.25rem;
+    height: 0.875rem;
+    border: 1px solid;
+}

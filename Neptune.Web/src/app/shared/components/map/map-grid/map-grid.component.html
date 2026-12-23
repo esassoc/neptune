@@ -1,0 +1,51 @@
+@if (gridRef(); as grid) {
+    <neptune-grid-header [grid]="grid" [rowDataCount]="rowData()?.length" [leftAlignClearFiltersButton]="true" [disableGlobalFilter]="selectedPanel() === 'Map'">
+        <div customGridActionsCenter>
+            <div class="button-group tab-nav" role="group" aria-label="Show the grid, the map, or both">
+                <button type="button" class="button-group__item btn-sm" [class.active]="selectedPanel() === 'Grid'" [attr.aria-pressed]="selectedPanel() === 'Grid'" (click)="showPanel('Grid')">
+                    <icon icon="BulletedList"></icon>
+                    Grid
+                </button>
+                <button type="button" class="button-group__item btn-sm" [class.active]="selectedPanel() === 'Hybrid'" [attr.aria-pressed]="selectedPanel() === 'Hybrid'" (click)="showPanel('Hybrid')">
+                    <icon icon="Layout"></icon>
+                    Hybrid
+                </button>
+                <button type="button" class="button-group__item btn-sm" [class.active]="selectedPanel() === 'Map'" [attr.aria-pressed]="selectedPanel() === 'Map'" (click)="showPanel('Map')">
+                    <icon icon="VerticalMap"></icon>
+                    Map
+                </button>
+            </div>
+        </div>
+        <div customGridActionsRight>
+            <ng-content select="[headerActions]"></ng-content>
+        </div>
+    </neptune-grid-header>
+}
+
+<div class="panels" [class.panels--both]="selectedPanel() === 'Hybrid'">
+    <div class="panel" [class.hidden]="selectedPanel() === 'Map'">
+        <neptune-grid
+            [height]="gridHeight()"
+            [rowData]="rowData()"
+            [columnDefs]="columnDefs()"
+            [overrideDefaultGridHeader]="true"
+            rowSelection="single"
+            (gridReady)="onGridReady($event)"
+            (gridRefReady)="onGridRefReady($event)"
+            (selectionChanged)="onGridSelectionChanged($event)"
+            [downloadFileName]="downloadFileName()"
+            [showGdbDownloadOption]="showGdbDownloadOption()"
+            [isDownloadingGdb]="isDownloadingGdb()"
+            (gdbDownloadRequested)="gdbDownloadRequested.emit()"></neptune-grid>
+    </div>
+
+    <!-- Hidden with the Grid view, not removed: the map keeps its layers and position for when it comes back. -->
+    <div class="panel panel--map" [class.hidden]="selectedPanel() === 'Grid'">
+        <neptune-maplibre-map class="fills-panel" height="auto" [bounds]="bounds()">
+            <ng-container ngProjectAs="[mapTopRight]">
+                <ng-content select="[mapTopRight]"></ng-content>
+            </ng-container>
+            <ng-content select="[mapOverlay]"></ng-content>
+        </neptune-maplibre-map>
+    </div>
+</div>

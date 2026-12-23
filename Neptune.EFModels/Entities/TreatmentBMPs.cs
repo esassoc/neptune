@@ -1158,6 +1158,9 @@ public static class TreatmentBMPs
     {
         await dbContext.Database.ExecuteSqlRawAsync("EXEC dbo.pTreatmentBMPUpdateTreatmentBMPType @treatmentBMPID={0}, @treatmentBMPTypeID={1}",
                                                     treatmentBMPID, typeUpdateDto.TreatmentBMPTypeID);
+        // The delineation map layer carries whether the BMP's type is modeled, and the procedure changes
+        // the type without the change tracker seeing it.
+        await MapLayerVersionBumps.BumpAsync(dbContext, MapLayerVersionBumps.Delineations);
 
         var updatedTreatmentBMPDto = await GetByIDAsDtoAsync(dbContext, treatmentBMPID);
         return updatedTreatmentBMPDto;

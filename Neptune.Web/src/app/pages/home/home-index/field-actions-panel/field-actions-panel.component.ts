@@ -1,31 +1,38 @@
-import { Component, DestroyRef, computed, effect, inject, signal } from "@angular/core";
-import { escapeHtml } from "src/app/shared/helpers/html-escape";
+import { Component, DestroyRef, computed, effect, inject, signal, untracked, viewChild } from "@angular/core";
 import { NgTemplateOutlet } from "@angular/common";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { Router } from "@angular/router";
 import { DialogService } from "@ngneat/dialog";
-import * as L from "leaflet";
+import { Marker, Popup } from "maplibre-gl";
 import { EMPTY, Observable, Subscription, catchError, forkJoin, map, of, switchMap, tap } from "rxjs";
+import {
+    ASSET_SHAPE_STYLE_LAYERS,
+    assetKey,
+    assetShapes,
+    boundsAround,
+    FetchedAssetShapes,
+    isShapeAsset,
+    RADIUS_CIRCLE_STYLE_LAYERS,
+    radiusCircle,
+    ShapeAssetType,
+} from "src/app/pages/home/home-index/field-actions-panel/field-actions-map";
 import {
     BeginFieldVisitModalComponent,
     BeginFieldVisitModalContext,
 } from "src/app/pages/treatment-bmps/treatment-bmp-detail/begin-field-visit-modal/begin-field-visit-modal.component";
-import { NeptuneMapComponent, NeptuneMapInitEvent } from "src/app/shared/components/leaflet/neptune-map/neptune-map.component";
+import { MapBounds } from "src/app/shared/components/map/map-bounds";
+import { MapGeojsonFeatureClick, MapGeojsonLayerComponent } from "src/app/shared/components/map/map-geojson-layer/map-geojson-layer.component";
+import { MapLayerManifestService } from "src/app/shared/components/map/map-layer-manifest.service";
+import { isMapUsable } from "src/app/shared/components/map/map-layer-order";
+import { createMapPinElement, MAP_PIN_HEIGHT, MAP_PIN_WIDTH, setMapPinColor } from "src/app/shared/components/map/map-marker/map-marker.component";
+import { NeptuneMaplibreMapComponent, ORANGE_COUNTY_BOUNDS } from "src/app/shared/components/map/neptune-maplibre-map/neptune-maplibre-map.component";
 import { FieldVisitService } from "src/app/shared/generated/api/field-visit.service";
 import { NearbyAssetService } from "src/app/shared/generated/api/nearby-asset.service";
-import { BoundingBoxDto } from "src/app/shared/generated/model/bounding-box-dto";
 import { FieldVisitDto } from "src/app/shared/generated/model/field-visit-dto";
+import { MapLayerKey } from "src/app/shared/generated/model/map-layer-key";
 import { NearbyAssetDto } from "src/app/shared/generated/model/nearby-asset-dto";
 import { NearbyAssetsResultDto } from "src/app/shared/generated/model/nearby-assets-result-dto";
-import { MarkerHelper } from "src/app/shared/helpers/marker-helper";
-import {
-    POLYGON_DEFAULT_FILL_OPACITY,
-    POLYGON_HIGHLIGHT_FILL_OPACITY,
-    WQMP_BOUNDARY_STYLE,
-    ovtaAreaStyleForScore,
-} from "src/app/shared/constants/map-styles";
 import { GeolocationCoordinates, GeolocationFailure, GeolocationService } from "src/app/shared/services/geolocation.service";
-import { WfsService } from "src/app/shared/services/wfs.service";
 
 type PanelState = "locked" | "locating" | "loading" | "ready" | "error";
 type PanelError = GeolocationFailure | "api";
@@ -36,34 +43,25 @@ type CheckedVisitStatus = FieldVisitDto | "none" | "failed";
 type BmpVisitStatus = CheckedVisitStatus | "checking";
 
 const MAX_ROWS = 10;
-const METERS_PER_DEGREE_LATITUDE = 111320;
+const DEFAULT_RADIUS_METERS = 100;
 
-// NPT-1123 rework: WQMPs and OVTA areas are areas, not points, so they draw as real polygons in the
-// colors GeoServer renders them elsewhere rather than as pins indistinguishable from a BMP. The shapes
-// come from the same WFS layers the rest of the app uses; /nearby-assets still supplies the point, which
-// is what BMPs use and what every polygon falls back to if GeoServer can't answer.
-const POLYGON_ASSET_LAYERS = {
-    WQMP: { featureType: "OCStormwater:WaterQualityManagementPlans", identifier: "WaterQualityManagementPlanID" },
-    OVTA: { featureType: "OCStormwater:OnlandVisualTrashAssessmentAreas", identifier: "OnlandVisualTrashAssessmentAreaID" },
-} as const;
-type PolygonAssetType = keyof typeof POLYGON_ASSET_LAYERS;
+// NPT-1123 rework: WQMPs and OVTA areas are areas, not points, so they draw as their real shapes in the
+// colours they have on the other maps, rather than as pins indistinguishable from a BMP. The shapes come
+// from the map layers the rest of the app draws (NPT-1165); /nearby-assets still supplies the point, which
+// is what BMPs use and what every area falls back to if its shape can't be fetched.
+const SHAPE_ASSET_LAYERS: Record<ShapeAssetType, MapLayerKey> = {
+    WQMP: MapLayerKey.WaterQualityManagementPlans,
+    OVTA: MapLayerKey.OnlandVisualTrashAssessmentAreas,
+};
 
-// vGeoServerOnlandVisualTrashAssessmentArea returns the five most recent assessments for an area, so the
-// OVTA layer hands back one row per assessment -- the same geometry each time, with that assessment's Score.
-// Take only the newest: anything else stacks identical polygons (compounding their fill opacity) and can
-// colour the area from a years-old score, since WFS makes no ordering guarantee.
-function newestFeature(features: any[]): any | null {
-    if (!features?.length) {
-        return null;
-    }
-    return features.reduce((newest, candidate) => (completedDateOf(candidate) > completedDateOf(newest) ? candidate : newest));
-}
+/** The panel's pins are smaller than the maps' usual ones, to suit a 320px frame; a hovered pin is full size. */
+const SMALL_PIN_WIDTH = 19;
+const SMALL_PIN_HEIGHT = 31;
+const HOVERED_PIN_CLASS = "nearby-asset-pin--hovered";
 
-// Areas that have never been assessed come back with a null CompletedDate, which must sort oldest
-function completedDateOf(feature: any): number {
-    const completedDate = feature?.properties?.CompletedDate;
-    const parsed = completedDate ? Date.parse(completedDate) : NaN;
-    return isNaN(parsed) ? -Infinity : parsed;
+interface AssetPin {
+    marker: Marker;
+    image: HTMLImageElement;
 }
 
 // NPT-1123: finds the BMPs, WQMPs and OVTA areas the user is standing next to and puts each one's next action on its row.
@@ -72,18 +70,18 @@ function completedDateOf(feature: any): number {
     selector: "field-actions-panel",
     templateUrl: "./field-actions-panel.component.html",
     styleUrls: ["./field-actions-panel.component.scss"],
-    imports: [NeptuneMapComponent, NgTemplateOutlet],
+    imports: [NeptuneMaplibreMapComponent, MapGeojsonLayerComponent, NgTemplateOutlet],
 })
 export class FieldActionsPanelComponent {
     private geolocationService = inject(GeolocationService);
     private nearbyAssetService = inject(NearbyAssetService);
     private fieldVisitService = inject(FieldVisitService);
     private dialogService = inject(DialogService);
-    private wfsService = inject(WfsService);
+    private mapLayerManifestService = inject(MapLayerManifestService);
     private router = inject(Router);
     private destroyRef = inject(DestroyRef);
 
-    // Signals throughout: under zoneless change detection, Leaflet and geolocation callbacks won't re-render plain fields.
+    // Signals throughout: under zoneless change detection, map and geolocation callbacks won't re-render plain fields.
     public state = signal<PanelState>("locked");
     public errorKind = signal<PanelError | null>(null);
     public result = signal<NearbyAssetsResultDto | null>(null);
@@ -93,31 +91,112 @@ export class FieldActionsPanelComponent {
 
     public totalCount = computed(() => this.result()?.Assets?.length ?? 0);
     public rows = computed(() => (this.result()?.Assets ?? []).slice(0, MAX_ROWS));
-    public radiusLabel = computed(() => `${this.result()?.RadiusMeters ?? 100} m`);
-    public boundingBox = computed(() => this.buildBoundingBox());
+    private radiusMeters = computed(() => this.result()?.RadiusMeters ?? DEFAULT_RADIUS_METERS);
+    public radiusLabel = computed(() => `${this.radiusMeters()} m`);
     // The legend only names the types actually on the map, so it stays honest in a 320px frame
     public hasBMPRows = computed(() => this.rows().some((x) => x.AssetType === "BMP"));
     public hasWQMPRows = computed(() => this.rows().some((x) => x.AssetType === "WQMP"));
     public hasOVTARows = computed(() => this.rows().some((x) => x.AssetType === "OVTA"));
 
-    private map: L.Map;
-    private markersByKey = new Map<string, L.Marker>();
-    private polygonsByKey = new Map<string, L.GeoJSON>();
+    // The map is drawn with MapLibre from layers the API serves (NPT-1165).
+    private readonly mapHost = viewChild(NeptuneMaplibreMapComponent);
+    private readonly map = computed(() => this.mapHost()?.map() ?? null);
+    /** Where the map opens: a little more than the search radius around the user. */
+    public readonly mapBounds = computed<MapBounds>(() => {
+        const location = this.userLocation();
+        return location ? boundsAround(location, this.radiusMeters()) : ORANGE_COUNTY_BOUNDS;
+    });
+    public readonly radiusCircle = computed(() => {
+        const location = this.userLocation();
+        return location ? radiusCircle(location, this.radiusMeters()) : null;
+    });
+    public readonly radiusCircleStyleLayers = RADIUS_CIRCLE_STYLE_LAYERS;
+    public readonly assetShapeStyleLayers = ASSET_SHAPE_STYLE_LAYERS;
+    /** The shapes fetched for the rows' WQMPs and OVTA areas. Null until the fetch has answered. */
+    private readonly fetchedShapes = signal<FetchedAssetShapes | null>(null);
+    /** What the map draws for the rows that are areas, with the hovered one marked. */
+    public readonly assetShapes = computed(() => assetShapes(this.rows(), this.fetchedShapes() ?? { WQMP: null, OVTA: null }, this.hoveredKey()).shapes);
+    /**
+     * The rows drawn as pins: the BMPs, and once the shapes have answered, any area whose shape did not
+     * come back. Not while the shapes are on their way, or every area would flash a pin first.
+     */
+    private readonly pinAssets = computed<NearbyAssetDto[]>(() => {
+        const rows = this.rows();
+        const fetched = this.fetchedShapes();
+        const points = rows.filter((x) => !isShapeAsset(x));
+        return fetched ? [...points, ...assetShapes(rows, fetched, null).withoutShape] : points;
+    });
+
+    private pinsByKey = new Map<string, AssetPin>();
+    private shapeTooltip: Popup | null = null;
     private unlockSubscription: Subscription;
     // Bumped on every unlock/reset so a visit check still in flight from an earlier result set is ignored
     private resultsGeneration = 0;
 
     constructor() {
-        effect(() => this.applyMarkerHighlight(this.hoveredKey()));
-        this.destroyRef.onDestroy(() => this.unlockSubscription?.unsubscribe());
-    }
+        // One request per area type for the handful of ids on screen, rather than one per row.
+        effect((onCleanup) => {
+            const areas = this.rows().filter(isShapeAsset);
+            untracked(() => this.fetchedShapes.set(null));
+            if (areas.length === 0) {
+                untracked(() => this.fetchedShapes.set({ WQMP: null, OVTA: null }));
+                return;
+            }
+            const shapesOf = (assetType: ShapeAssetType): Observable<GeoJSON.FeatureCollection | null> => {
+                const ids = areas.filter((x) => x.AssetType === assetType).map((x) => x.AssetID);
+                // A failed fetch must not leave these rows with nothing on the map: they fall back to pins.
+                return ids.length === 0 ? of(null) : this.mapLayerManifestService.getFeatures(SHAPE_ASSET_LAYERS[assetType], ids).pipe(catchError(() => of(null)));
+            };
+            const request = forkJoin({ WQMP: shapesOf("WQMP"), OVTA: shapesOf("OVTA") }).subscribe((shapes) => this.fetchedShapes.set(shapes));
+            // Reset, or a second unlock, drops an answer that belongs to the result set before.
+            onCleanup(() => request.unsubscribe());
+        });
 
-    public static assetKey(asset: NearbyAssetDto): string {
-        return `${asset.AssetType}-${asset.AssetID}`;
+        // The pins: the user, and each row that is drawn as a point.
+        effect((onCleanup) => {
+            const map = this.map();
+            const assets = this.pinAssets();
+            const location = this.userLocation();
+            if (!map || !isMapUsable(map)) {
+                return;
+            }
+            const markers: Marker[] = [];
+            const pins = new Map<string, AssetPin>();
+            if (location) {
+                const image = this.smallPin("blue", "Your location");
+                // The user's own pin is not a row: it takes no pointer, so what is under it can be hovered.
+                image.style.pointerEvents = "none";
+                markers.push(new Marker({ element: image, anchor: "bottom" }).setLngLat([location.longitude, location.latitude]).addTo(map));
+            }
+            for (const asset of assets) {
+                const key = assetKey(asset);
+                const image = this.smallPin("orange", asset.AssetName ?? "");
+                image.title = asset.AssetName ?? "";
+                image.addEventListener("mouseenter", () => this.hoveredKey.set(key));
+                image.addEventListener("mouseleave", () => this.hoveredKey.set(null));
+                const marker = new Marker({ element: image, anchor: "bottom" }).setLngLat([asset.Longitude, asset.Latitude]).addTo(map);
+                markers.push(marker);
+                pins.set(key, { marker, image });
+            }
+            this.pinsByKey = pins;
+            // A row hovered while its pin was being built should show at once.
+            untracked(() => this.applyPinHighlight(this.hoveredKey()));
+            onCleanup(() => {
+                this.pinsByKey = new Map();
+                markers.forEach((marker) => marker.remove());
+            });
+        });
+
+        effect(() => this.applyPinHighlight(this.hoveredKey()));
+
+        this.destroyRef.onDestroy(() => {
+            this.unlockSubscription?.unsubscribe();
+            this.shapeTooltip?.remove();
+        });
     }
 
     public keyFor(asset: NearbyAssetDto): string {
-        return FieldActionsPanelComponent.assetKey(asset);
+        return assetKey(asset);
     }
 
     public unlock(): void {
@@ -151,98 +230,34 @@ export class FieldActionsPanelComponent {
         this.state.set("locked");
     }
 
-    public handleMapReady(event: NeptuneMapInitEvent): void {
-        this.map = event.map;
-        const location = this.userLocation();
-        const userLatLng = L.latLng(location.latitude, location.longitude);
-
-        L.marker(userLatLng, { icon: MarkerHelper.userLocationMarker, interactive: false, keyboard: false, title: "Your location" }).addTo(this.map);
-        const radiusCircle = L.circle(userLatLng, {
-            radius: this.result().RadiusMeters,
-            color: "#0099ab",
-            weight: 1.5,
-            dashArray: "4 4",
-            fillColor: "#0099ab",
-            fillOpacity: 0.06,
-            interactive: false,
-        }).addTo(this.map);
-
-        const assets = this.rows();
-        // BMPs are genuinely points, so they keep their pin; the area types are drawn as polygons below.
-        assets.filter((x) => !this.isPolygonAsset(x)).forEach((asset) => this.addAssetMarker(asset));
-        (Object.keys(POLYGON_ASSET_LAYERS) as PolygonAssetType[]).forEach((assetType) => this.addAssetPolygons(assetType, assets));
-
-        this.map.fitBounds(radiusCircle.getBounds(), { padding: [12, 12] });
+    private smallPin(color: "orange" | "blue", label: string): HTMLImageElement {
+        const image = createMapPinElement(color, label);
+        image.width = SMALL_PIN_WIDTH;
+        image.height = SMALL_PIN_HEIGHT;
+        return image;
     }
 
-    private isPolygonAsset(asset: NearbyAssetDto): asset is NearbyAssetDto & { AssetType: PolygonAssetType } {
-        return asset.AssetType in POLYGON_ASSET_LAYERS;
-    }
-
-    // The point from /nearby-assets. Used for BMPs, and as the fallback whenever a polygon can't be drawn.
-    private addAssetMarker(asset: NearbyAssetDto): void {
-        const key = this.keyFor(asset);
-        if (this.markersByKey.has(key) || !this.map) {
+    /**
+     * The pointer moved onto one of the area shapes, or off them: the same two-way link the pins have
+     * (AC 37-39), and the area's name shown beside the pointer.
+     */
+    public onShapeHover(hover: MapGeojsonFeatureClick | null): void {
+        this.shapeTooltip?.remove();
+        this.shapeTooltip = null;
+        const map = this.map();
+        if (!hover || !map || !isMapUsable(map)) {
+            this.hoveredKey.set(null);
             return;
         }
-        const marker = L.marker([asset.Latitude, asset.Longitude], { icon: MarkerHelper.nearbyAssetMarker, title: asset.AssetName, keyboard: false })
-            .on("mouseover", () => this.hoveredKey.set(key))
-            .on("mouseout", () => this.hoveredKey.set(null))
-            .addTo(this.map);
-        this.markersByKey.set(key, marker);
-    }
-
-    // One WFS call per asset type for the handful of IDs on screen, rather than one call per row.
-    private addAssetPolygons(assetType: PolygonAssetType, assets: NearbyAssetDto[]): void {
-        const matching = assets.filter((x) => x.AssetType === assetType);
-        if (matching.length === 0) {
-            return;
+        this.hoveredKey.set(String(hover.properties["assetKey"] ?? "") || null);
+        const name = String(hover.properties["assetName"] ?? "");
+        if (name) {
+            // setText, not setHTML: the name is text a user typed.
+            this.shapeTooltip = new Popup({ closeButton: false, closeOnClick: false, focusAfterOpen: false, offset: 8, className: "map-tooltip" })
+                .setLngLat(hover.lngLat)
+                .setText(name)
+                .addTo(map);
         }
-        const generation = this.resultsGeneration;
-        const { featureType, identifier } = POLYGON_ASSET_LAYERS[assetType];
-        const cqlFilter = `${identifier} IN (${matching.map((x) => x.AssetID).join(",")})`;
-
-        this.wfsService
-            .getGeoserverWFSLayerWithCQLFilter(featureType, cqlFilter, identifier)
-            .pipe(
-                // A GeoServer hiccup must not leave these rows with nothing on the map
-                catchError(() => of([])),
-                takeUntilDestroyed(this.destroyRef)
-            )
-            .subscribe((features: any[]) => {
-                // Reset or a second unlock since the request went out — these shapes belong to a stale result set
-                if (generation !== this.resultsGeneration || !this.map) {
-                    return;
-                }
-                matching.forEach((asset) => {
-                    const assetFeatures = (features ?? []).filter((feature) => feature?.properties?.[identifier] === asset.AssetID);
-                    const feature = newestFeature(assetFeatures);
-                    if (!feature || !this.addAssetPolygon(asset, assetType, feature)) {
-                        this.addAssetMarker(asset);
-                    }
-                });
-                // These shapes arrive after the hover effect last ran, so a row hovered during the
-                // fetch would otherwise show no highlight until the pointer moved again.
-                this.applyMarkerHighlight(this.hoveredKey());
-            });
-    }
-
-    private addAssetPolygon(asset: NearbyAssetDto, assetType: PolygonAssetType, feature: any): boolean {
-        const key = this.keyFor(asset);
-        const style = assetType === "WQMP" ? WQMP_BOUNDARY_STYLE : ovtaAreaStyleForScore(feature?.properties?.Score);
-        const polygon = L.geoJSON(feature, { style });
-        if (!polygon.getLayers().length) {
-            return false;
-        }
-        // Same two-way hover linkage the pins have (AC 37-39)
-        polygon
-            .on("mouseover", () => this.hoveredKey.set(key))
-            .on("mouseout", () => this.hoveredKey.set(null))
-            .addTo(this.map);
-        // A string tooltip is set as HTML; the asset name is user-entered text.
-        polygon.bindTooltip(escapeHtml(asset.AssetName ?? ""), { sticky: true });
-        this.polygonsByKey.set(key, polygon);
-        return true;
     }
 
     public onRowEnter(asset: NearbyAssetDto): void {
@@ -372,40 +387,20 @@ export class FieldActionsPanelComponent {
         this.userLocation.set(null);
         this.hoveredKey.set(null);
         this.visitStatusByBmpID.set(new Map());
-        // the map itself is torn down by the template's @if; just drop our references
-        this.markersByKey.clear();
-        this.polygonsByKey.clear();
-        this.map = null;
+        // The map itself is torn down by the template's @if, and its pins and shapes go with it.
+        this.shapeTooltip?.remove();
+        this.shapeTooltip = null;
     }
 
-    private applyMarkerHighlight(hoveredKey: string | null): void {
-        this.markersByKey.forEach((marker, key) => {
+    /** The hovered row's pin is drawn full size in the selected colour, above its neighbours. */
+    private applyPinHighlight(hoveredKey: string | null): void {
+        this.pinsByKey.forEach((pin, key) => {
             const isHovered = key === hoveredKey;
-            marker.setIcon(isHovered ? MarkerHelper.nearbyAssetSelectedMarker : MarkerHelper.nearbyAssetMarker);
-            marker.setZIndexOffset(isHovered ? 10000 : 0);
-        });
-        // A polygon keeps its entity color and deepens its fill instead, the convention the other layers use
-        this.polygonsByKey.forEach((polygon, key) => {
-            polygon.setStyle({ fillOpacity: key === hoveredKey ? POLYGON_HIGHLIGHT_FILL_OPACITY : POLYGON_DEFAULT_FILL_OPACITY });
-            if (key === hoveredKey) {
-                polygon.bringToFront();
-            }
-        });
-    }
-
-    private buildBoundingBox(): BoundingBoxDto | null {
-        const location = this.userLocation();
-        if (!location) {
-            return null;
-        }
-        const radius = (this.result()?.RadiusMeters ?? 100) * 1.25;
-        const latDelta = radius / METERS_PER_DEGREE_LATITUDE;
-        const lonDelta = radius / (METERS_PER_DEGREE_LATITUDE * Math.cos((location.latitude * Math.PI) / 180));
-        return new BoundingBoxDto({
-            Bottom: location.latitude - latDelta,
-            Top: location.latitude + latDelta,
-            Left: location.longitude - lonDelta,
-            Right: location.longitude + lonDelta,
+            setMapPinColor(pin.image, isHovered ? "selected" : "orange");
+            pin.image.width = isHovered ? MAP_PIN_WIDTH : SMALL_PIN_WIDTH;
+            pin.image.height = isHovered ? MAP_PIN_HEIGHT : SMALL_PIN_HEIGHT;
+            pin.image.classList.toggle(HOVERED_PIN_CLASS, isHovered);
+            pin.marker.getElement().style.zIndex = isHovered ? "1" : "";
         });
     }
 }

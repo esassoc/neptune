@@ -1,0 +1,25 @@
+@use "/src/scss/abstracts" as *;
+
+// Along the bottom of the map, clear of the scale bar on the left and the attribution on the right.
+:host {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: $spacing-600;
+    z-index: 1;
+    display: flex;
+    justify-content: center;
+    // The strip itself takes no clicks, so the map under it can still be dragged.
+    pointer-events: none;
+}
+
+.zoom-hint {
+    display: inline-block;
+    padding: $spacing-100 $spacing-300;
+    border: 2px solid rgba(0, 0, 0, 0.2);
+    border-radius: $border-radius-200;
+    background: $white;
+    color: $gray-900;
+    font-size: $type-size-200;
+    font-weight: 600;
+}
