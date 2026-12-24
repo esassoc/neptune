@@ -81,12 +81,9 @@ spec:
           lifecycle:
             preStop:
               exec:
-                # AGC migration: the drain wait tracks whoever is routing to us.
-                # While the Ingress exists, App Gateway is still sending traffic here
-                # and is slow to drop a backend, so keep the original 120s. Once the
-                # Ingress is gone (deploy two) only Envoy routes to us, and it removes
+                # Only the in-cluster Envoy routes to us (HTTPRoute), and it removes
                 # an endpoint in about a second, so 5s is ample.
-                command: ["sleep","{{ if .Values.ingress.enabled }}120{{ else }}5{{ end }}"]
+                command: ["sleep","5"]
           envFrom:
           - configMapRef:
               name: {{ include "web.fullname" . }}-{{ .Values.global.env.name }}-configmap
@@ -96,7 +93,7 @@ spec:
           #   readOnly: true
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
-      terminationGracePeriodSeconds: {{ if .Values.ingress.enabled }}131{{ else }}45{{ end }}
+      terminationGracePeriodSeconds: 45
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
