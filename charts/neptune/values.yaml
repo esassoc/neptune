@@ -68,25 +68,14 @@ api:
   service:
     type: ClusterIP
     port: 80
-  ingress:
-    enabled: true
-    className: "azure-application-gateway"
-    annotations:
-      cert-manager.io/cluster-issuer: letsencrypt
-      acme.cert-manager.io/http01-edit-in-place: "true"
-      appgw.ingress.kubernetes.io/ssl-redirect: "true"
-      appgw.ingress.kubernetes.io/request-timeout: "300"
-      cert-manager.io/issue-temporary-certificate: "true"
-      appgw.ingress.kubernetes.io/connection-draining: "true"
-      appgw.ingress.kubernetes.io/connection-draining-timeout: "30"
-  # AGC migration: route served by the in-cluster Envoy (apps-gateway) instead of
-  # AGIC. Runs alongside the Ingress until deploy two flips ingress.enabled off.
+  # Route served by the in-cluster Envoy (apps-gateway) behind Application Gateway
+  # for Containers.
   httproute:
     enabled: true
     gateway:
       name: apps-gateway
       namespace: default
-    requestTimeout: 300s   # matches the Ingress's appgw request-timeout of 300
+    requestTimeout: 300s
   autoscaling:
     enabled: false
     minReplicas: 1
@@ -121,25 +110,14 @@ externalapi:
   service:
     type: ClusterIP
     port: 80
-  ingress:
-    enabled: true
-    className: "azure-application-gateway"
-    annotations:
-      cert-manager.io/cluster-issuer: letsencrypt
-      acme.cert-manager.io/http01-edit-in-place: "true"
-      appgw.ingress.kubernetes.io/ssl-redirect: "true"
-      appgw.ingress.kubernetes.io/request-timeout: "300"
-      cert-manager.io/issue-temporary-certificate: "true"
-      appgw.ingress.kubernetes.io/connection-draining: "true"
-      appgw.ingress.kubernetes.io/connection-draining-timeout: "30"
-  # AGC migration: route served by the in-cluster Envoy (apps-gateway) instead of
-  # AGIC. Runs alongside the Ingress until deploy two flips ingress.enabled off.
+  # Route served by the in-cluster Envoy (apps-gateway) behind Application Gateway
+  # for Containers.
   httproute:
     enabled: true
     gateway:
       name: apps-gateway
       namespace: default
-    requestTimeout: 300s   # matches the Ingress's appgw request-timeout of 300
+    requestTimeout: 300s
   autoscaling:
     enabled: false
     minReplicas: 1
@@ -184,26 +162,14 @@ web:
   service:
     type: ClusterIP
     port: 80
-  ingress:
-    enabled: true
-    className: "azure-application-gateway"
-    annotations:
-      cert-manager.io/cluster-issuer: letsencrypt
-      acme.cert-manager.io/http01-edit-in-place: "true"
-      appgw.ingress.kubernetes.io/ssl-redirect: "true"
-      appgw.ingress.kubernetes.io/request-timeout: "300"
-      cert-manager.io/issue-temporary-certificate: "true"
-      appgw.ingress.kubernetes.io/connection-draining: "true"
-      appgw.ingress.kubernetes.io/connection-draining-timeout: "30"
-  # AGC migration: route served by the in-cluster Envoy (apps-gateway) instead of
-  # AGIC. Runs alongside the Ingress until deploy two flips ingress.enabled off.
-  # On prod this route also carries www (see httproute.yaml), mirroring the Ingress.
+  # Route served by the in-cluster Envoy (apps-gateway) behind Application Gateway
+  # for Containers. On prod it also carries www (see httproute.yaml).
   httproute:
     enabled: true
     gateway:
       name: apps-gateway
       namespace: default
-    requestTimeout: 300s   # matches the Ingress's appgw request-timeout of 300
+    requestTimeout: 300s
   autoscaling:
     enabled: false
     minReplicas: 1

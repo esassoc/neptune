@@ -16,7 +16,7 @@ spec:
   {{- if eq .Values.global.env.name "prod" }}
   # NPT-1098: prod canonical host is the apex (domains.web = ocstormwatertools.org).
   # www is served here as well; the SPA canonical-redirects it to the apex on
-  # bootstrap. Mirrors the second host in ingress.yaml.
+  # bootstrap.
   - "www.ocstormwatertools.org"
   {{- end }}
   rules:
