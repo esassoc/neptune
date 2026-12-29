@@ -147,6 +147,11 @@ public static class TrashScreenFieldVisitImporter
                             FieldVisitTypeID = fieldVisitType.FieldVisitTypeID,
                             InventoryUpdated = false,
                             IsFieldVisitVerified = true,
+                            // NPT-1146: an uploaded visit can carry any of the parts, like visits from before the choice existed.
+                            FieldVisitStyleID = FieldVisitStyle.BMPTypeSpecific.FieldVisitStyleID,
+                            IncludesAssessment = true,
+                            IncludesMaintenance = true,
+                            IncludesPostMaintenanceAssessment = true,
                         };
                         await dbContext.FieldVisits.AddAsync(fieldVisit);
                     }

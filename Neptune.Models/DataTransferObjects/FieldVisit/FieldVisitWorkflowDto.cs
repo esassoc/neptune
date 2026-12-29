@@ -14,6 +14,13 @@ public class FieldVisitWorkflowDto
     public bool IsFieldVisitVerified { get; set; }
     public bool InventoryUpdated { get; set; }
 
+    // NPT-1146: chosen when the visit is started; fixed afterwards.
+    public int FieldVisitStyleID { get; set; }
+    public string? FieldVisitStyleDisplayName { get; set; }
+    public bool IncludesAssessment { get; set; }
+    public bool IncludesMaintenance { get; set; }
+    public bool IncludesPostMaintenanceAssessment { get; set; }
+
     public int TreatmentBMPID { get; set; }
     public string? TreatmentBMPName { get; set; }
     public int TreatmentBMPTypeID { get; set; }

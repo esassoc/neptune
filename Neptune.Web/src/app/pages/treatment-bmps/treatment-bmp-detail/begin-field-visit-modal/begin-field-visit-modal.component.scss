@@ -43,3 +43,28 @@
         gap: $spacing-200;
     }
 }
+
+// NPT-1146: the "This visit includes" checkboxes, stacked under one group label.
+.visit-parts {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+
+    legend {
+        // Line the legend up with the other field labels; the global legend style pulls it left.
+        margin: 0 0 $spacing-200;
+    }
+
+    .checkbox-row {
+        display: flex;
+        align-items: center;
+        gap: $spacing-200;
+        font-weight: normal;
+        margin-bottom: $spacing-100;
+    }
+
+    .system-text {
+        margin: $spacing-200 0 0;
+    }
+}

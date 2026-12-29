@@ -49,6 +49,13 @@ public class FieldVisitController(NeptuneDbContext dbContext, ILogger<FieldVisit
     [EntityNotFound(typeof(TreatmentBMP), "treatmentBMPID")]
     public async Task<ActionResult<FieldVisitDto>> Create([FromRoute] int treatmentBMPID, [FromBody] FieldVisitCreateDto createDto)
     {
+        var errors = await FieldVisits.ValidateCreateAsync(DbContext, treatmentBMPID, createDto);
+        errors.ForEach(e => ModelState.AddModelError(e.Type, e.Message));
+        if (!ModelState.IsValid)
+        {
+            return BadRequest(ModelState);
+        }
+
         var dto = await FieldVisits.CreateAsync(DbContext, treatmentBMPID, createDto, CallingUser.PersonID);
         return Ok(dto);
     }

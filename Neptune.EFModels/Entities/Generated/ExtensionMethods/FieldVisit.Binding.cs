@@ -9,6 +9,7 @@ namespace Neptune.EFModels.Entities
         public int PrimaryKey => FieldVisitID;
         public FieldVisitStatus FieldVisitStatus => FieldVisitStatus.AllLookupDictionary[FieldVisitStatusID];
         public FieldVisitType FieldVisitType => FieldVisitType.AllLookupDictionary[FieldVisitTypeID];
+        public FieldVisitStyle FieldVisitStyle => FieldVisitStyle.AllLookupDictionary[FieldVisitStyleID];
 
         public static class FieldLengths
         {

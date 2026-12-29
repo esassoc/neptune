@@ -21,6 +21,11 @@ namespace Neptune.Models.DataTransferObjects
         public string? FieldVisitStatusDisplayName { get; set; }
         public bool IsFieldVisitVerified { get; set; }
         public bool InventoryUpdated { get; set; }
+        public int FieldVisitStyleID { get; set; }
+        public string? FieldVisitStyleDisplayName { get; set; }
+        public bool IncludesAssessment { get; set; }
+        public bool IncludesMaintenance { get; set; }
+        public bool IncludesPostMaintenanceAssessment { get; set; }
         public int NumberOfRequiredAttributes { get; set; }
         public int NumberRequiredAttributesEntered { get; set; }
         public bool RequiredAttributesEntered => NumberRequiredAttributesEntered >= NumberOfRequiredAttributes;

@@ -251,7 +251,7 @@ export class FieldRecordsComponent implements OnInit {
             this.utility.createBasicColumnDef("WQMP", "WaterQualityManagementPlanName"),
             this.utility.createBasicColumnDef("Performed By", "PerformedByPersonName"),
             this.utility.createBasicColumnDef("Maintenance Type", "MaintenanceRecordTypeDisplayName", { UseCustomDropdownFilter: true }),
-            this.utility.createBasicColumnDef("Description", "MaintenanceRecordDescription"),
+            this.utility.createBasicColumnDef("Additional Notes", "MaintenanceRecordDescription"),
             this.utility.createBasicColumnDef("Structural Repair", "StructuralRepairConducted"),
             this.utility.createBasicColumnDef("Mechanical Repair", "MechanicalRepairConducted"),
             this.utility.createBasicColumnDef("Filtration Surface Restored", "FiltrationSurfaceRestored"),

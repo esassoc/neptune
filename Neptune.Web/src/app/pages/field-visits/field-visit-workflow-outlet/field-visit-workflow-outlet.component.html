@@ -24,41 +24,52 @@
                     </div>
                 </h5>
             </div>
+            <!-- NPT-1146: a visit shows only the steps it was started with (see includedSteps). -->
             <workflow-nav>
-                <workflow-nav-item [navRouterLink]="['inventory']" [complete]="workflow.InventoryUpdated" [required]="true" [hasSubNav]="true">
-                    Inventory
-                    <ng-container subnav>
-                        <workflow-nav-sub-item [navRouterLink]="['inventory', 'location']">Location</workflow-nav-sub-item>
-                        <workflow-nav-sub-item [navRouterLink]="['inventory', 'photos']">Photos</workflow-nav-sub-item>
-                        <workflow-nav-sub-item [navRouterLink]="['inventory', 'attributes']" [complete]="workflow.RequiredAttributesEntered">Attributes</workflow-nav-sub-item>
-                    </ng-container>
-                </workflow-nav-item>
-                <workflow-nav-item [navRouterLink]="['assessment']" [complete]="workflow.InitialAssessmentComplete" [required]="false" [hasSubNav]="!!workflow.InitialAssessmentID">
-                    Initial Assessment
-                    <ng-container subnav>
-                        <workflow-nav-sub-item [navRouterLink]="['assessment', 'observations']" [complete]="workflow.InitialAssessmentComplete">Observations</workflow-nav-sub-item>
-                        <workflow-nav-sub-item [navRouterLink]="['assessment', 'photos']">Photos</workflow-nav-sub-item>
-                    </ng-container>
-                </workflow-nav-item>
-                <workflow-nav-item [navRouterLink]="['maintenance']" [complete]="!!workflow.MaintenanceRecordID" [required]="false">
-                    Maintenance
-                </workflow-nav-item>
-                <workflow-nav-item
-                    [navRouterLink]="['post-maintenance-assessment']"
-                    [complete]="workflow.PostMaintenanceAssessmentComplete"
-                    [required]="false"
-                    [hasSubNav]="!!workflow.PostMaintenanceAssessmentID">
-                    Post-Maintenance Assessment
-                    <ng-container subnav>
-                        <workflow-nav-sub-item [navRouterLink]="['post-maintenance-assessment', 'observations']" [complete]="workflow.PostMaintenanceAssessmentComplete">
-                            Observations
-                        </workflow-nav-sub-item>
-                        <workflow-nav-sub-item [navRouterLink]="['post-maintenance-assessment', 'photos']">Photos</workflow-nav-sub-item>
-                    </ng-container>
-                </workflow-nav-item>
-                <workflow-nav-item [navRouterLink]="['summary']" [complete]="workflow.IsFieldVisitVerified" [required]="false">
-                    Visit Summary
-                </workflow-nav-item>
+                @if (isStepIncluded(workflow, "inventory")) {
+                    <workflow-nav-item [navRouterLink]="['inventory']" [complete]="workflow.InventoryUpdated" [required]="true" [hasSubNav]="true">
+                        Inventory
+                        <ng-container subnav>
+                            <workflow-nav-sub-item [navRouterLink]="['inventory', 'location']">Location</workflow-nav-sub-item>
+                            <workflow-nav-sub-item [navRouterLink]="['inventory', 'photos']">Photos</workflow-nav-sub-item>
+                            <workflow-nav-sub-item [navRouterLink]="['inventory', 'attributes']" [complete]="workflow.RequiredAttributesEntered">Attributes</workflow-nav-sub-item>
+                        </ng-container>
+                    </workflow-nav-item>
+                }
+                @if (isStepIncluded(workflow, "assessment")) {
+                    <workflow-nav-item
+                        [navRouterLink]="['assessment']"
+                        [complete]="workflow.InitialAssessmentComplete"
+                        [required]="false"
+                        [hasSubNav]="!!workflow.InitialAssessmentID">
+                        Initial Assessment
+                        <ng-container subnav>
+                            <workflow-nav-sub-item [navRouterLink]="['assessment', 'observations']" [complete]="workflow.InitialAssessmentComplete"
+                                >Observations</workflow-nav-sub-item
+                            >
+                            <workflow-nav-sub-item [navRouterLink]="['assessment', 'photos']">Photos</workflow-nav-sub-item>
+                        </ng-container>
+                    </workflow-nav-item>
+                }
+                @if (isStepIncluded(workflow, "maintenance")) {
+                    <workflow-nav-item [navRouterLink]="['maintenance']" [complete]="!!workflow.MaintenanceRecordID" [required]="false"> Maintenance </workflow-nav-item>
+                }
+                @if (isStepIncluded(workflow, "post-maintenance-assessment")) {
+                    <workflow-nav-item
+                        [navRouterLink]="['post-maintenance-assessment']"
+                        [complete]="workflow.PostMaintenanceAssessmentComplete"
+                        [required]="false"
+                        [hasSubNav]="!!workflow.PostMaintenanceAssessmentID">
+                        Post-Maintenance Assessment
+                        <ng-container subnav>
+                            <workflow-nav-sub-item [navRouterLink]="['post-maintenance-assessment', 'observations']" [complete]="workflow.PostMaintenanceAssessmentComplete">
+                                Observations
+                            </workflow-nav-sub-item>
+                            <workflow-nav-sub-item [navRouterLink]="['post-maintenance-assessment', 'photos']">Photos</workflow-nav-sub-item>
+                        </ng-container>
+                    </workflow-nav-item>
+                }
+                <workflow-nav-item [navRouterLink]="['summary']" [complete]="workflow.IsFieldVisitVerified" [required]="false"> Visit Summary </workflow-nav-item>
             </workflow-nav>
         </aside>
         <main class="main">

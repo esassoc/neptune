@@ -49,6 +49,12 @@ public class MaintenanceRecordController(NeptuneDbContext dbContext, ILogger<Mai
     [EntityNotFound(typeof(FieldVisit), "fieldVisitID")]
     public async Task<ActionResult<MaintenanceRecordDetailDto>> CreateForFieldVisit([FromRoute] int fieldVisitID)
     {
+        // NPT-1146: a visit only gets the parts it was started with.
+        if (!await FieldVisits.IncludesTypeSpecificPartAsync(DbContext, fieldVisitID, FieldVisitSectionEnum.Maintenance))
+        {
+            return BadRequest("This field visit doesn't include maintenance.");
+        }
+
         var dto = await MaintenanceRecords.CreateForFieldVisitAsync(DbContext, fieldVisitID, CallingUser.PersonID);
         return Ok(dto);
     }

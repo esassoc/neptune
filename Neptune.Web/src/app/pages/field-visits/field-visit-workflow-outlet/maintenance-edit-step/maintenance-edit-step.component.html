@@ -2,15 +2,13 @@
     <page-header [pageTitle]="isReadOnly() ? 'View Maintenance Record' : 'Edit Maintenance Record'" [templateRight]="headerActions"></page-header>
     <ng-template #headerActions>
         @if (maintenanceRecord() && !isReadOnly() && canManage) {
-            <button type="button" class="btn btn-danger btn-sm" (click)="deleteRecord(workflow)">
-                Delete Record
-            </button>
+            <button type="button" class="btn btn-danger btn-sm" (click)="deleteRecord(workflow)">Delete Record</button>
         }
     </ng-template>
     @if (isReadOnly()) {
         <p class="alert alert-info">This visit is no longer editable; the maintenance record is shown in read-only view.</p>
     } @else {
-        <p>Capture the maintenance type, a description of what was done, and observations for the applicable maintenance attributes.</p>
+        <p>Capture the maintenance type, any additional notes, and observations for the applicable maintenance attributes.</p>
     }
 
     @if (isLoading()) {
@@ -31,7 +29,7 @@
                     <form-field
                         class="g-col-12"
                         [formControl]="formGroup.controls.MaintenanceRecordDescription"
-                        fieldLabel="Description"
+                        fieldLabel="Additional Notes"
                         [type]="FormFieldType.Textarea"
                         placeholder="Describe what was done"></form-field>
                 </div>
@@ -85,7 +83,10 @@
                                     @case ("multi-select") {
                                         <div class="g-col-12 g-col-md-6 multi-select-field">
                                             <label class="field-label">
-                                                {{ field.name }}@if (field.isRequired) { <sup class="required">*</sup> }
+                                                {{ field.name }}
+                                                @if (field.isRequired) {
+                                                    <sup class="required">*</sup>
+                                                }
                                             </label>
                                             @for (opt of field.options; track opt.Value) {
                                                 <label class="checkbox-row">

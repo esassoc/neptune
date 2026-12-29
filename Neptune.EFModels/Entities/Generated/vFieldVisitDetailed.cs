@@ -56,6 +56,18 @@ public partial class vFieldVisitDetailed
 
     public bool InventoryUpdated { get; set; }
 
+    public int FieldVisitStyleID { get; set; }
+
+    [StringLength(100)]
+    [Unicode(false)]
+    public string? FieldVisitStyleDisplayName { get; set; }
+
+    public bool IncludesAssessment { get; set; }
+
+    public bool IncludesMaintenance { get; set; }
+
+    public bool IncludesPostMaintenanceAssessment { get; set; }
+
     public int NumberOfRequiredAttributes { get; set; }
 
     public int NumberRequiredAttributesEntered { get; set; }

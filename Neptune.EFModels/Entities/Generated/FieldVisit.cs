@@ -27,6 +27,14 @@ public partial class FieldVisit
 
     public bool IsFieldVisitVerified { get; set; }
 
+    public int FieldVisitStyleID { get; set; }
+
+    public bool IncludesAssessment { get; set; }
+
+    public bool IncludesMaintenance { get; set; }
+
+    public bool IncludesPostMaintenanceAssessment { get; set; }
+
     [InverseProperty("FieldVisit")]
     public virtual MaintenanceRecord? MaintenanceRecord { get; set; }
 

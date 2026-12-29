@@ -19,7 +19,10 @@ import { FieldVisitWorkflowService } from "../../services/field-visit-workflow.s
 export class FieldVisitInventoryStepComponent implements OnInit {
     public workflow$: Observable<FieldVisitWorkflowDto | null>;
 
-    constructor(private workflowService: FieldVisitWorkflowService, private router: Router) {}
+    constructor(
+        private workflowService: FieldVisitWorkflowService,
+        private router: Router
+    ) {}
 
     ngOnInit(): void {
         this.workflow$ = this.workflowService.workflow$;
@@ -30,8 +33,13 @@ export class FieldVisitInventoryStepComponent implements OnInit {
         this.router.navigate(["/field-visits", workflow.FieldVisitID, "inventory", "location"]);
     }
 
-    skipToAssessment(workflow: FieldVisitWorkflowDto): void {
-        this.router.navigate(["/field-visits", workflow.FieldVisitID, "assessment"]);
+    // NPT-1146: skips to the visit's first part, which isn't Assessment when that part wasn't chosen.
+    skipTarget(workflow: FieldVisitWorkflowDto) {
+        return this.workflowService.skipTarget(workflow, "inventory");
+    }
+
+    skip(workflow: FieldVisitWorkflowDto): void {
+        this.workflowService.goToStep(workflow.FieldVisitID, this.workflowService.nextStep(workflow, "inventory"));
     }
 
     wrapUpVisit(workflow: FieldVisitWorkflowDto): void {

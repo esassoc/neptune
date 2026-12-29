@@ -79,6 +79,62 @@ public static class FieldVisits
             .ToList();
     }
 
+    // NPT-1146: the style and parts are chosen once, when the visit is started. Continuing an
+    // in-progress visit keeps what that visit was started with, so there is nothing to validate.
+    // That only holds when there is a visit to continue: CreateAsync starts a new one otherwise,
+    // so a "continue" request for a BMP with no in-progress visit is validated like any other.
+    public static async Task<List<ErrorMessage>> ValidateCreateAsync(NeptuneDbContext dbContext, int treatmentBMPID, FieldVisitCreateDto createDto)
+    {
+        var errors = new List<ErrorMessage>();
+        if (createDto.ContinueExistingInProgress == true)
+        {
+            var hasInProgressVisit = await dbContext.FieldVisits.AsNoTracking()
+                .AnyAsync(x => x.TreatmentBMPID == treatmentBMPID && x.FieldVisitStatusID == FieldVisitStatus.InProgress.FieldVisitStatusID);
+            if (hasInProgressVisit)
+            {
+                return errors;
+            }
+        }
+
+        if (!Enum.IsDefined(typeof(FieldVisitStyleEnum), createDto.FieldVisitStyleID))
+        {
+            errors.Add(new ErrorMessage("FieldVisitStyleID", "Visit style is required."));
+            return errors;
+        }
+
+        var includesAnyPart = createDto.IncludesAssessment || createDto.IncludesMaintenance || createDto.IncludesPostMaintenanceAssessment;
+        if (createDto.FieldVisitStyleID == FieldVisitStyle.Simple.FieldVisitStyleID && !includesAnyPart)
+        {
+            errors.Add(new ErrorMessage("Parts", "Select at least one part for a Simple visit."));
+        }
+
+        return errors;
+    }
+
+    // NPT-1146: whether a BMP type-specific visit includes the given part, so the endpoints that
+    // create an assessment or maintenance record can refuse a part the visit was started without.
+    // A Simple visit has none of the type-specific steps. Projection-only; false when the visit
+    // doesn't exist.
+    public static async Task<bool> IncludesTypeSpecificPartAsync(NeptuneDbContext dbContext, int fieldVisitID, FieldVisitSectionEnum part)
+    {
+        var fieldVisit = await dbContext.FieldVisits.AsNoTracking()
+            .Where(x => x.FieldVisitID == fieldVisitID)
+            .Select(x => new { x.FieldVisitStyleID, x.IncludesAssessment, x.IncludesMaintenance, x.IncludesPostMaintenanceAssessment })
+            .SingleOrDefaultAsync();
+        if (fieldVisit == null || fieldVisit.FieldVisitStyleID != FieldVisitStyle.BMPTypeSpecific.FieldVisitStyleID)
+        {
+            return false;
+        }
+
+        return part switch
+        {
+            FieldVisitSectionEnum.Assessment => fieldVisit.IncludesAssessment,
+            FieldVisitSectionEnum.Maintenance => fieldVisit.IncludesMaintenance,
+            FieldVisitSectionEnum.PostMaintenanceAssessment => fieldVisit.IncludesPostMaintenanceAssessment,
+            _ => true,
+        };
+    }
+
     public static async Task<FieldVisitDto> CreateAsync(NeptuneDbContext dbContext, int treatmentBMPID, FieldVisitCreateDto createDto, int performerPersonID)
     {
         // NPT-984: check for the in-progress visit with AsNoTracking — we only need the ID and
@@ -121,6 +177,10 @@ public static class FieldVisits
             FieldVisitTypeID = createDto.FieldVisitTypeID,
             InventoryUpdated = false,
             IsFieldVisitVerified = false,
+            FieldVisitStyleID = createDto.FieldVisitStyleID,
+            IncludesAssessment = createDto.IncludesAssessment,
+            IncludesMaintenance = createDto.IncludesMaintenance,
+            IncludesPostMaintenanceAssessment = createDto.IncludesPostMaintenanceAssessment,
         };
         await dbContext.FieldVisits.AddAsync(fieldVisit);
         await dbContext.SaveChangesAsync();

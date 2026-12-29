@@ -9,6 +9,7 @@ import { PageHeaderComponent } from "src/app/shared/components/page-header/page-
 import { IconComponent } from "src/app/shared/components/icon/icon.component";
 
 import { FieldVisitWorkflowService } from "../../services/field-visit-workflow.service";
+import { FieldVisitStep } from "../../services/field-visit-steps";
 import { AlertService } from "src/app/shared/services/alert.service";
 import { Alert } from "src/app/shared/models/alert";
 import { AlertContext } from "src/app/shared/models/enums/alert-context.enum";
@@ -70,13 +71,21 @@ export class FieldVisitAssessmentStepComponent implements OnInit {
         this.router.navigate(["/field-visits", workflow.FieldVisitID, branch, "observations"]);
     }
 
+    private get step(): FieldVisitStep {
+        return this.isPostMaintenance ? "post-maintenance-assessment" : "assessment";
+    }
+
     /**
-     * Skip to Maintenance — only surfaced for Initial Assessment. The Post-Maintenance
-     * landing page hides the Skip button (matching legacy MVC), so this method is never
-     * called when `isPostMaintenance` is true.
+     * NPT-1146: the part this step's Skip button goes to, which follows the parts the visit was
+     * started with (Maintenance, when the visit has every part). Null when this is the visit's last
+     * part, as it always is on the Post-Maintenance landing page (matching legacy MVC).
      */
+    skipTarget(workflow: FieldVisitWorkflowDto) {
+        return this.workflowService.skipTarget(workflow, this.step);
+    }
+
     skip(workflow: FieldVisitWorkflowDto): void {
-        this.router.navigate(["/field-visits", workflow.FieldVisitID, "maintenance"]);
+        this.workflowService.goToStep(workflow.FieldVisitID, this.workflowService.nextStep(workflow, this.step));
     }
 
     wrapUpVisit(workflow: FieldVisitWorkflowDto): void {
