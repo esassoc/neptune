@@ -1,7 +1,7 @@
 import { Component, DestroyRef, inject, OnInit, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { AsyncPipe } from "@angular/common";
-import { HttpErrorResponse } from "@angular/common/http";
+import { HttpContext, HttpErrorResponse } from "@angular/common/http";
 import { AbstractControl, FormControl, FormGroup, ReactiveFormsModule, ValidationErrors, Validators } from "@angular/forms";
 import { DialogRef } from "@ngneat/dialog";
 import { NgSelectModule } from "@ng-select/ng-select";
@@ -13,6 +13,7 @@ import { FormFieldComponent, FormFieldType } from "src/app/shared/components/for
 import { AlertDisplayComponent } from "src/app/shared/components/alert-display/alert-display.component";
 import { NoteComponent } from "src/app/shared/components/note/note.component";
 import { AlertService } from "src/app/shared/services/alert.service";
+import { HANDLES_ERRORS_INLINE } from "src/app/shared/interceptors/httpErrorInterceptor";
 
 import { FieldVisitService } from "src/app/shared/generated/api/field-visit.service";
 import { TreatmentBMPService } from "src/app/shared/generated/api/treatment-bmp.service";
@@ -205,7 +206,8 @@ export class BeginFieldVisitModalComponent implements OnInit {
         });
 
         const treatmentBMPID = this.ref.data?.treatmentBMPID ?? this.treatmentBMPControl.value;
-        this.fieldVisitService.createFieldVisit(treatmentBMPID, dto).subscribe({
+        // The error handler below shows the API's message in the modal, so the interceptor mustn't also alert it.
+        this.fieldVisitService.createFieldVisit(treatmentBMPID, dto, "body", false, { context: new HttpContext().set(HANDLES_ERRORS_INLINE, true) }).subscribe({
             next: (result) => {
                 this.isSaving = false;
                 this.alertService.pushAlert(new Alert("Field Visit started.", AlertContext.Success));
@@ -284,11 +286,15 @@ export class BeginFieldVisitModalComponent implements OnInit {
         this.submitAttempted.set(false);
     }
 
-    // The API answers a rejected style or parts choice with ModelState errors keyed by field.
+    // The API answers a rejected style or parts choice with ModelState errors keyed by field. BadRequest(ModelState)
+    // sends them as a bare { field: [messages] } dictionary; automatic model validation wraps the same thing in "errors".
     private validationMessages(err: HttpErrorResponse): string | null {
-        const errors = err?.error?.errors;
-        if (!errors || typeof errors !== "object") return null;
-        const messages = Object.values(errors as Record<string, string[]>).flat();
+        if (err?.status !== 400 || !err.error || typeof err.error !== "object") return null;
+        const errors = typeof err.error.errors === "object" && err.error.errors ? err.error.errors : err.error;
+        const messages = Object.values(errors as Record<string, unknown>)
+            .filter((value): value is string[] => Array.isArray(value))
+            .flat()
+            .filter((message) => typeof message === "string");
         return messages.length > 0 ? messages.join(" ") : null;
     }
 

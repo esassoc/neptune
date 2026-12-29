@@ -4,6 +4,7 @@ import { AsyncPipe, DatePipe, DecimalPipe } from "@angular/common";
 import { Observable } from "rxjs";
 
 import { FieldVisitWorkflowDto } from "src/app/shared/generated/model/field-visit-workflow-dto";
+import { FieldVisitStyleEnum } from "src/app/shared/generated/enum/field-visit-style-enum";
 import { FieldVisitService } from "src/app/shared/generated/api/field-visit.service";
 import { TreatmentBMPAssessmentService } from "src/app/shared/generated/api/treatment-bmp-assessment.service";
 import { MaintenanceRecordService } from "src/app/shared/generated/api/maintenance-record.service";
@@ -65,6 +66,10 @@ export class FieldVisitVisitSummaryStepComponent implements OnInit {
             workflow.IncludesPostMaintenanceAssessment ? "Post-Maintenance Assessment" : null,
         ].filter((x) => x != null);
         return parts.length > 0 ? parts.join(", ") : "Inventory only";
+    }
+
+    public canWrapUpHere(workflow: FieldVisitWorkflowDto): boolean {
+        return workflow.FieldVisitStyleID === FieldVisitStyleEnum.Simple && this.isEditable(workflow);
     }
 
     wrapUpVisit(workflow: FieldVisitWorkflowDto): void {

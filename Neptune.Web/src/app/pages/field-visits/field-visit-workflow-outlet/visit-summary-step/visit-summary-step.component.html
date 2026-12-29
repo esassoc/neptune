@@ -85,10 +85,10 @@
         </div>
     }
 
-    @if (isEditable(workflow) || canManage) {
+    @if (canWrapUpHere(workflow) || canManage) {
         <div class="step-footer">
-            <!-- NPT-1146: Visit Summary is the only step of a Simple visit, so it needs its own way to wrap up. -->
-            @if (isEditable(workflow)) {
+            <!-- NPT-1146: a Simple visit has none of the steps that offer Wrap Up, so it gets one here. Other visits are unchanged. -->
+            @if (canWrapUpHere(workflow)) {
                 <button type="button" class="btn btn-primary-outline" (click)="wrapUpVisit(workflow)">Wrap Up Visit <i class="fa fa-flag-checkered ml-2"></i></button>
             }
             @if (canManage) {

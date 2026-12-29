@@ -12,23 +12,35 @@ export const FieldVisitStepLabels: Record<FieldVisitStep, string> = {
     "summary": "Visit Summary",
 };
 
-type FieldVisitStyleAndParts = Pick<FieldVisitWorkflowDto, "FieldVisitStyleID" | "IncludesAssessment" | "IncludesMaintenance" | "IncludesPostMaintenanceAssessment">;
+type FieldVisitStyleAndParts = Pick<
+    FieldVisitWorkflowDto,
+    | "FieldVisitStyleID"
+    | "IncludesAssessment"
+    | "IncludesMaintenance"
+    | "IncludesPostMaintenanceAssessment"
+    | "InitialAssessmentID"
+    | "MaintenanceRecordID"
+    | "PostMaintenanceAssessmentID"
+>;
 
 /**
  * The steps a visit shows, in order. A visit's style and parts are chosen when it is started and
- * never change, so this is fixed for the life of the visit.
+ * never change.
  *
  * A BMP type-specific visit always has Inventory and Visit Summary, plus the parts it was started
  * with. The Simple steps are built in follow-on stories; until then a Simple visit has only Visit Summary.
+ *
+ * A step whose record already exists is shown whatever was chosen. The Trash Screen upload can add an
+ * assessment or maintenance record to a same-day visit that was started without that part, and the
+ * record must stay reachable (to edit, and for a Manager to delete).
  */
 export function includedSteps(visit: FieldVisitStyleAndParts): FieldVisitStep[] {
-    if (visit.FieldVisitStyleID === FieldVisitStyleEnum.Simple) {
-        return ["summary"];
-    }
-    const steps: FieldVisitStep[] = ["inventory"];
-    if (visit.IncludesAssessment) steps.push("assessment");
-    if (visit.IncludesMaintenance) steps.push("maintenance");
-    if (visit.IncludesPostMaintenanceAssessment) steps.push("post-maintenance-assessment");
+    const isTypeSpecific = visit.FieldVisitStyleID !== FieldVisitStyleEnum.Simple;
+    const steps: FieldVisitStep[] = [];
+    if (isTypeSpecific) steps.push("inventory");
+    if ((isTypeSpecific && visit.IncludesAssessment) || visit.InitialAssessmentID != null) steps.push("assessment");
+    if ((isTypeSpecific && visit.IncludesMaintenance) || visit.MaintenanceRecordID != null) steps.push("maintenance");
+    if ((isTypeSpecific && visit.IncludesPostMaintenanceAssessment) || visit.PostMaintenanceAssessmentID != null) steps.push("post-maintenance-assessment");
     steps.push("summary");
     return steps;
 }

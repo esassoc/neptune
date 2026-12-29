@@ -14,7 +14,7 @@
             <p class="alert alert-info">This visit is no longer editable; observations are shown in read-only view.</p>
         }
 
-        @if (isPostMaintenance && workflow.IncludesAssessment && assessmentDetail.ObservationTypes.length > 0 && !isReadOnly()) {
+        @if (isPostMaintenance && (workflow.IncludesAssessment || workflow.InitialAssessmentID) && assessmentDetail.ObservationTypes.length > 0 && !isReadOnly()) {
             <div class="copy-from-initial">
                 <button type="button" class="btn btn-primary-outline" (click)="copyFromInitial(workflow)">Copy data from Initial Assessment</button>
             </div>

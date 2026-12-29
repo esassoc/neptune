@@ -38,6 +38,24 @@ describe("includedSteps", () => {
     it("shows only Visit Summary for a Simple visit, whatever its parts", () => {
         expect(includedSteps(visit(FieldVisitStyleEnum.Simple, { assessment: true, maintenance: true, postMaintenance: true }))).toEqual(["summary"]);
     });
+
+    it("shows a step the visit was started without once its record exists", () => {
+        expect(includedSteps({ ...typeSpecific({ maintenance: true }), InitialAssessmentID: 7 })).toEqual(["inventory", "assessment", "maintenance", "summary"]);
+        expect(includedSteps({ ...typeSpecific(), MaintenanceRecordID: 7, PostMaintenanceAssessmentID: 8 })).toEqual([
+            "inventory",
+            "maintenance",
+            "post-maintenance-assessment",
+            "summary",
+        ]);
+    });
+
+    it("shows a Simple visit's existing records, still without Inventory", () => {
+        expect(includedSteps({ ...visit(FieldVisitStyleEnum.Simple, { maintenance: true }), InitialAssessmentID: 7 })).toEqual(["assessment", "summary"]);
+    });
+
+    it("treats a missing record id as no record", () => {
+        expect(includedSteps({ ...typeSpecific(), InitialAssessmentID: null, MaintenanceRecordID: undefined })).toEqual(["inventory", "summary"]);
+    });
 });
 
 describe("isStepIncluded", () => {
