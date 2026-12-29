@@ -16,14 +16,10 @@
     }
 
     <div class="step-footer">
-        <button type="button" class="btn btn-primary-outline" (click)="wrapUpVisit(workflow)">
-            Wrap Up Visit <i class="fa fa-flag-checkered ml-2"></i>
-        </button>
-        <button type="button" class="btn btn-primary" (click)="skipToAssessment(workflow)">
-            Skip to Assessment <i class="fa fa-forward ml-2"></i>
-        </button>
-        <button type="button" class="btn btn-primary" (click)="reviewInventory(workflow)">
-            Review Inventory <i class="fa fa-caret-right ml-2"></i>
-        </button>
+        <button type="button" class="btn btn-primary-outline" (click)="wrapUpVisit(workflow)">Wrap Up Visit <i class="fa fa-flag-checkered ml-2"></i></button>
+        @if (skipTarget(workflow); as target) {
+            <button type="button" class="btn btn-primary" (click)="skip(workflow)">Skip to {{ target.label }} <i class="fa fa-forward ml-2"></i></button>
+        }
+        <button type="button" class="btn btn-primary" (click)="reviewInventory(workflow)">Review Inventory <i class="fa fa-caret-right ml-2"></i></button>
     </div>
 }

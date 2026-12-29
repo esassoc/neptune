@@ -8,20 +8,14 @@
     </p>
 
     <div class="step-footer">
-        <button type="button" class="btn btn-primary-outline" (click)="wrapUpVisit(workflow)">
-            Wrap Up Visit <i class="fa fa-flag-checkered ml-2"></i>
-        </button>
-        <button type="button" class="btn btn-primary" (click)="skipToPostMaintenanceAssessment(workflow)">
-            Skip to Post-Maintenance Assessment <i class="fa fa-forward ml-2"></i>
-        </button>
+        <button type="button" class="btn btn-primary-outline" (click)="wrapUpVisit(workflow)">Wrap Up Visit <i class="fa fa-flag-checkered ml-2"></i></button>
+        @if (skipTarget(workflow); as target) {
+            <button type="button" class="btn btn-primary" (click)="skip(workflow)">Skip to {{ target.label }} <i class="fa fa-forward ml-2"></i></button>
+        }
         @if (!workflow.MaintenanceRecordID) {
-            <button type="button" class="btn btn-primary" (click)="beginMaintenance(workflow)">
-                Create Maintenance Record <i class="fa fa-caret-right ml-2"></i>
-            </button>
+            <button type="button" class="btn btn-primary" (click)="beginMaintenance(workflow)">Create Maintenance Record <i class="fa fa-caret-right ml-2"></i></button>
         } @else {
-            <button type="button" class="btn btn-primary" (click)="editMaintenance(workflow)">
-                Edit Maintenance Record <i class="fa fa-caret-right ml-2"></i>
-            </button>
+            <button type="button" class="btn btn-primary" (click)="editMaintenance(workflow)">Edit Maintenance Record <i class="fa fa-caret-right ml-2"></i></button>
         }
     </div>
 }

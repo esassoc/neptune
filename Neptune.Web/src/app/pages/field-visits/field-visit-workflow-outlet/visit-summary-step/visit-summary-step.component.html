@@ -19,73 +19,85 @@
                 <dd class="g-col-3">{{ workflow.PerformedByPersonName }}</dd>
                 <dt class="g-col-3">Inventory Updated</dt>
                 <dd class="g-col-3">{{ workflow.InventoryUpdated ? "Yes" : "No" }}</dd>
+
+                <!-- NPT-1146: chosen when the visit was started; shown here because they can't be changed. -->
+                <dt class="g-col-3">Visit Style</dt>
+                <dd class="g-col-3">{{ workflow.FieldVisitStyleDisplayName }}</dd>
+                <dt class="g-col-3">Visit Includes</dt>
+                <dd class="g-col-3">{{ includedParts(workflow) }}</dd>
             </dl>
         </div>
     </div>
 
-    <div class="card mt-3">
-        <div class="card-header summary-card-header">
-            <span class="card-title">Initial Assessment</span>
-            @if (workflow.InitialAssessmentID && canManage && isEditable(workflow)) {
-                <button type="button" class="btn btn-danger btn-sm" (click)="deleteAssessment(workflow, 'Initial')">
-                    Delete
-                </button>
-            }
-        </div>
-        <div class="card-body">
-            @if (workflow.InitialAssessmentID) {
-                {{ workflow.InitialAssessmentComplete ? "Complete" : "In Progress" }}
-                @if (workflow.InitialAssessmentScore != null) {
-                    &mdash; Score {{ workflow.InitialAssessmentScore | number: "1.2-2" }}
+    @if (isStepIncluded(workflow, "assessment")) {
+        <div class="card mt-3">
+            <div class="card-header summary-card-header">
+                <span class="card-title">Initial Assessment</span>
+                @if (workflow.InitialAssessmentID && canManage && isEditable(workflow)) {
+                    <button type="button" class="btn btn-danger btn-sm" (click)="deleteAssessment(workflow, 'Initial')">Delete</button>
                 }
-            } @else {
-                Not Performed
-            }
-        </div>
-    </div>
-
-    <div class="card mt-3">
-        <div class="card-header summary-card-header">
-            <span class="card-title">Maintenance</span>
-            @if (workflow.MaintenanceRecordID && canManage && isEditable(workflow)) {
-                <button type="button" class="btn btn-danger btn-sm" (click)="deleteMaintenanceRecord(workflow)">
-                    Delete
-                </button>
-            }
-        </div>
-        <div class="card-body">
-            {{ workflow.MaintenanceRecordID ? "Performed" : "Not Performed" }}
-        </div>
-    </div>
-
-    <div class="card mt-3">
-        <div class="card-header summary-card-header">
-            <span class="card-title">Post-Maintenance Assessment</span>
-            @if (workflow.PostMaintenanceAssessmentID && canManage && isEditable(workflow)) {
-                <button type="button" class="btn btn-danger btn-sm" (click)="deleteAssessment(workflow, 'Post-Maintenance')">
-                    Delete
-                </button>
-            }
-        </div>
-        <div class="card-body">
-            @if (workflow.PostMaintenanceAssessmentID) {
-                {{ workflow.PostMaintenanceAssessmentComplete ? "Complete" : "In Progress" }}
-                @if (workflow.PostMaintenanceAssessmentScore != null) {
-                    &mdash; Score {{ workflow.PostMaintenanceAssessmentScore | number: "1.2-2" }}
+            </div>
+            <div class="card-body">
+                @if (workflow.InitialAssessmentID) {
+                    {{ workflow.InitialAssessmentComplete ? "Complete" : "In Progress" }}
+                    @if (workflow.InitialAssessmentScore != null) {
+                        &mdash; Score {{ workflow.InitialAssessmentScore | number: "1.2-2" }}
+                    }
+                } @else {
+                    Not Performed
                 }
-            } @else {
-                Not Performed
-            }
+            </div>
         </div>
-    </div>
+    }
 
-    @if (canManage) {
+    @if (isStepIncluded(workflow, "maintenance")) {
+        <div class="card mt-3">
+            <div class="card-header summary-card-header">
+                <span class="card-title">Maintenance</span>
+                @if (workflow.MaintenanceRecordID && canManage && isEditable(workflow)) {
+                    <button type="button" class="btn btn-danger btn-sm" (click)="deleteMaintenanceRecord(workflow)">Delete</button>
+                }
+            </div>
+            <div class="card-body">
+                {{ workflow.MaintenanceRecordID ? "Performed" : "Not Performed" }}
+            </div>
+        </div>
+    }
+
+    @if (isStepIncluded(workflow, "post-maintenance-assessment")) {
+        <div class="card mt-3">
+            <div class="card-header summary-card-header">
+                <span class="card-title">Post-Maintenance Assessment</span>
+                @if (workflow.PostMaintenanceAssessmentID && canManage && isEditable(workflow)) {
+                    <button type="button" class="btn btn-danger btn-sm" (click)="deleteAssessment(workflow, 'Post-Maintenance')">Delete</button>
+                }
+            </div>
+            <div class="card-body">
+                @if (workflow.PostMaintenanceAssessmentID) {
+                    {{ workflow.PostMaintenanceAssessmentComplete ? "Complete" : "In Progress" }}
+                    @if (workflow.PostMaintenanceAssessmentScore != null) {
+                        &mdash; Score {{ workflow.PostMaintenanceAssessmentScore | number: "1.2-2" }}
+                    }
+                } @else {
+                    Not Performed
+                }
+            </div>
+        </div>
+    }
+
+    @if (canWrapUpHere(workflow) || canManage) {
         <div class="step-footer">
-            @if (workflow.IsFieldVisitVerified) {
-                <button type="button" class="btn btn-primary-outline" (click)="markProvisional(workflow)">Mark Provisional</button>
-                <button type="button" class="btn btn-primary-outline" (click)="returnToEdit(workflow)">Return to Edit</button>
-            } @else {
-                <button type="button" class="btn btn-primary" (click)="verify(workflow)">Verify Field Visit</button>
+            <!-- NPT-1146: a Simple visit has none of the steps that offer Wrap Up, so it gets one here. Other visits are unchanged. -->
+            @if (canWrapUpHere(workflow)) {
+                <button type="button" class="btn btn-primary-outline" (click)="wrapUpVisit(workflow)">Wrap Up Visit <i class="fa fa-flag-checkered ml-2"></i></button>
+            }
+            @if (canManage) {
+                @if (workflow.IsFieldVisitVerified) {
+                    <button type="button" class="btn btn-primary-outline" (click)="markProvisional(workflow)">Mark Provisional</button>
+                    <button type="button" class="btn btn-primary-outline" (click)="returnToEdit(workflow)">Return to Edit</button>
+                } @else {
+                    <button type="button" class="btn btn-primary" (click)="verify(workflow)">Verify Field Visit</button>
+                }
             }
         </div>
     }

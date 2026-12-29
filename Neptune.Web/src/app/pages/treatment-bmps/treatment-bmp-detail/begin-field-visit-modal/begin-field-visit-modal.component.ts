@@ -1,8 +1,8 @@
 import { Component, DestroyRef, inject, OnInit, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { AsyncPipe } from "@angular/common";
-import { HttpErrorResponse } from "@angular/common/http";
-import { FormControl, FormGroup, ReactiveFormsModule, Validators } from "@angular/forms";
+import { HttpContext, HttpErrorResponse } from "@angular/common/http";
+import { AbstractControl, FormControl, FormGroup, ReactiveFormsModule, ValidationErrors, Validators } from "@angular/forms";
 import { DialogRef } from "@ngneat/dialog";
 import { NgSelectModule } from "@ng-select/ng-select";
 import { catchError, map, Observable, of, shareReplay, switchMap, tap } from "rxjs";
@@ -11,7 +11,9 @@ import { todayLocalDateString } from "src/app/shared/helpers/local-date";
 
 import { FormFieldComponent, FormFieldType } from "src/app/shared/components/forms/form-field/form-field.component";
 import { AlertDisplayComponent } from "src/app/shared/components/alert-display/alert-display.component";
+import { NoteComponent } from "src/app/shared/components/note/note.component";
 import { AlertService } from "src/app/shared/services/alert.service";
+import { HANDLES_ERRORS_INLINE } from "src/app/shared/interceptors/httpErrorInterceptor";
 
 import { FieldVisitService } from "src/app/shared/generated/api/field-visit.service";
 import { TreatmentBMPService } from "src/app/shared/generated/api/treatment-bmp.service";
@@ -19,6 +21,7 @@ import { FieldVisitCreateDto, FieldVisitCreateDtoForm, FieldVisitCreateDtoFormCo
 import { FieldVisitDto } from "src/app/shared/generated/model/field-visit-dto";
 import { TreatmentBMPMinimalDto } from "src/app/shared/generated/model/treatment-bmp-minimal-dto";
 import { FieldVisitTypesAsSelectDropdownOptions, FieldVisitTypeEnum } from "src/app/shared/generated/enum/field-visit-type-enum";
+import { FieldVisitStyleEnum, FieldVisitStylesAsSelectDropdownOptions } from "src/app/shared/generated/enum/field-visit-style-enum";
 
 import { Alert } from "src/app/shared/models/alert";
 import { AlertContext } from "src/app/shared/models/enums/alert-context.enum";
@@ -30,10 +33,20 @@ export interface BeginFieldVisitModalContext {
     inProgressFieldVisit?: FieldVisitDto | null;
 }
 
+// NPT-1146: a Simple visit has no Inventory step, so it needs at least one part. A BMP type-specific
+// visit with nothing checked is an inventory-only visit. Continuing a visit keeps its own parts.
+export function simpleVisitNeedsAPart(group: AbstractControl): ValidationErrors | null {
+    const value = (group as FormGroup<FieldVisitCreateDtoForm>).getRawValue();
+    if (value.ContinueExistingInProgress === true || value.FieldVisitStyleID !== FieldVisitStyleEnum.Simple) {
+        return null;
+    }
+    return value.IncludesAssessment || value.IncludesMaintenance || value.IncludesPostMaintenanceAssessment ? null : { partsRequired: true };
+}
+
 @Component({
     selector: "begin-field-visit-modal",
     standalone: true,
-    imports: [ReactiveFormsModule, FormFieldComponent, AlertDisplayComponent, NgSelectModule, AsyncPipe],
+    imports: [ReactiveFormsModule, FormFieldComponent, AlertDisplayComponent, NoteComponent, NgSelectModule, AsyncPipe],
     templateUrl: "./begin-field-visit-modal.component.html",
     styleUrl: "./begin-field-visit-modal.component.scss",
 })
@@ -43,17 +56,26 @@ export class BeginFieldVisitModalComponent implements OnInit {
     private destroyRef = inject(DestroyRef);
     public FormFieldType = FormFieldType;
     public fieldVisitTypeOptions = FieldVisitTypesAsSelectDropdownOptions;
+    public fieldVisitStyleOptions = FieldVisitStylesAsSelectDropdownOptions;
 
     public continueOptions = [
         { Label: "Continue the in-progress visit", Value: true, disabled: false },
         { Label: "Start a new visit (the in-progress visit will be marked Unresolved)", Value: false, disabled: false },
     ];
 
-    public formGroup = new FormGroup<FieldVisitCreateDtoForm>({
-        VisitDate: FieldVisitCreateDtoFormControls.VisitDate(todayLocalDateString(), { validators: [Validators.required] }),
-        FieldVisitTypeID: FieldVisitCreateDtoFormControls.FieldVisitTypeID(FieldVisitTypeEnum.DryWeather, { validators: [Validators.required] }),
-        ContinueExistingInProgress: FieldVisitCreateDtoFormControls.ContinueExistingInProgress(),
-    });
+    public formGroup = new FormGroup<FieldVisitCreateDtoForm>(
+        {
+            VisitDate: FieldVisitCreateDtoFormControls.VisitDate(todayLocalDateString(), { validators: [Validators.required] }),
+            FieldVisitTypeID: FieldVisitCreateDtoFormControls.FieldVisitTypeID(FieldVisitTypeEnum.DryWeather, { validators: [Validators.required] }),
+            ContinueExistingInProgress: FieldVisitCreateDtoFormControls.ContinueExistingInProgress(),
+            // NPT-1146: no default style, so the inspector makes the choice each time.
+            FieldVisitStyleID: FieldVisitCreateDtoFormControls.FieldVisitStyleID(null, { validators: [Validators.required] }),
+            IncludesAssessment: FieldVisitCreateDtoFormControls.IncludesAssessment(false),
+            IncludesMaintenance: FieldVisitCreateDtoFormControls.IncludesMaintenance(false),
+            IncludesPostMaintenanceAssessment: FieldVisitCreateDtoFormControls.IncludesPostMaintenanceAssessment(false),
+        },
+        { validators: [simpleVisitNeedsAPart] }
+    );
 
     // Picker mode only. Kept outside formGroup since it isn't part of FieldVisitCreateDto (it's the route param).
     public showBMPPicker = false;
@@ -65,11 +87,18 @@ export class BeginFieldVisitModalComponent implements OnInit {
     public isCheckingInProgress = signal(false);
     public inProgressCheckFailed = signal(false);
     public selectedTreatmentBMPID = signal<number | null>(null);
+    // NPT-1146: true while the modal shows an in-progress visit's style and parts, which can't be changed.
+    public styleAndPartsLocked = signal(false);
+    public submitAttempted = signal(false);
     private inProgressFieldVisit: FieldVisitDto | null = null;
 
-    public isSaving = false;
+    // A signal: it is cleared in an HTTP callback, which zoneless change detection would not pick up from a plain field.
+    public isSaving = signal(false);
 
-    constructor(private fieldVisitService: FieldVisitService, private alertService: AlertService) {}
+    constructor(
+        private fieldVisitService: FieldVisitService,
+        private alertService: AlertService
+    ) {}
 
     // Name-only, case-insensitive, match-anywhere search (NPT-1122 AC 4). bindLabel alone isn't enough:
     // without a searchFn, ng-select matches String(item) (see NPT-1109 in edit-treatment-bmps-modal).
@@ -87,8 +116,10 @@ export class BeginFieldVisitModalComponent implements OnInit {
             if (!this.inProgressFieldVisit) return;
             if (value === false) {
                 this.resetDateAndType();
+                this.unlockStyleAndParts();
             } else if (value === true) {
                 this.fillDateAndTypeFrom(this.inProgressFieldVisit);
+                this.lockStyleAndPartsTo(this.inProgressFieldVisit);
             }
         });
 
@@ -124,9 +155,7 @@ export class BeginFieldVisitModalComponent implements OnInit {
                     if (failed) {
                         // Block Start until a check succeeds; reselecting the BMP retries.
                         this.inProgressCheckFailed.set(true);
-                        this.alertService.pushAlert(
-                            new Alert("Couldn't check whether this BMP has an in-progress visit. Please reselect it or try again.", AlertContext.Danger)
-                        );
+                        this.alertService.pushAlert(new Alert("Couldn't check whether this BMP has an in-progress visit. Please reselect it or try again.", AlertContext.Danger));
                     }
                 });
         } else {
@@ -134,8 +163,16 @@ export class BeginFieldVisitModalComponent implements OnInit {
         }
     }
 
+    public get showStyleRequired(): boolean {
+        return this.submitAttempted() && this.formGroup.controls.FieldVisitStyleID.invalid;
+    }
+
+    public get showPartsRequired(): boolean {
+        return this.submitAttempted() && this.formGroup.hasError("partsRequired");
+    }
+
     public get canStart(): boolean {
-        return !this.isSaving && !this.isCheckingInProgress() && !this.inProgressCheckFailed() && (!this.showBMPPicker || this.selectedTreatmentBMPID() != null);
+        return !this.isSaving() && !this.isCheckingInProgress() && !this.inProgressCheckFailed() && (!this.showBMPPicker || this.selectedTreatmentBMPID() != null);
     }
 
     save(): void {
@@ -143,44 +180,54 @@ export class BeginFieldVisitModalComponent implements OnInit {
         // nothing" report). Per NPT-1029, modals rely on field-level highlights rather than
         // pushing a global danger alert, so just markAllAsTouched and return.
         if (this.formGroup.invalid || (this.showBMPPicker && this.treatmentBMPControl.invalid)) {
+            // The style radio and the parts group have no value-change to hang an error on, so they show theirs from this flag.
+            this.submitAttempted.set(true);
             this.formGroup.markAllAsTouched();
             this.treatmentBMPControl.markAsTouched();
             return;
         }
 
         this.alertService.clearAlerts();
-        this.isSaving = true;
+        this.isSaving.set(true);
 
         // Strict boolean: the radio form control should hold true/false, but defend against string
         // coercion from older ng versions or odd ValueAccessor wiring by normalizing here.
         const continueRaw = this.formGroup.controls.ContinueExistingInProgress.value;
         const continueExistingInProgress = this.hasInProgressVisit() ? continueRaw === true || (continueRaw as unknown) === "true" : null;
 
+        // Style and parts are disabled (but still hold the visit's values) when continuing; the API ignores them then.
         const dto = new FieldVisitCreateDto({
             VisitDate: this.formGroup.controls.VisitDate.value,
             FieldVisitTypeID: this.formGroup.controls.FieldVisitTypeID.value,
             ContinueExistingInProgress: continueExistingInProgress,
+            FieldVisitStyleID: this.formGroup.controls.FieldVisitStyleID.value,
+            IncludesAssessment: this.formGroup.controls.IncludesAssessment.value === true,
+            IncludesMaintenance: this.formGroup.controls.IncludesMaintenance.value === true,
+            IncludesPostMaintenanceAssessment: this.formGroup.controls.IncludesPostMaintenanceAssessment.value === true,
         });
 
         const treatmentBMPID = this.ref.data?.treatmentBMPID ?? this.treatmentBMPControl.value;
-        this.fieldVisitService.createFieldVisit(treatmentBMPID, dto).subscribe({
+        // The error handler below shows the API's message in the modal, so the interceptor mustn't also alert it.
+        this.fieldVisitService.createFieldVisit(treatmentBMPID, dto, "body", false, { context: new HttpContext().set(HANDLES_ERRORS_INLINE, true) }).subscribe({
             next: (result) => {
-                this.isSaving = false;
+                this.isSaving.set(false);
                 this.alertService.pushAlert(new Alert("Field Visit started.", AlertContext.Success));
                 this.ref.close(result);
             },
             error: (err: HttpErrorResponse) => {
-                this.isSaving = false;
+                this.isSaving.set(false);
                 // NPT-984: server failures (DB constraint hits, 4xx from the API) were being
                 // swallowed as a generic "Failed to start" message — Kathleen's 5/14 retest
                 // couldn't see why the "Start new field visit" path was failing. Prefer the
                 // structured ProblemDetails / message fields, then string error bodies, then
                 // the generic fallback. Alerts render via [innerHTML] so escape any server text.
-                const raw = (err?.error?.detail as string | undefined)
-                    ?? (err?.error?.title as string | undefined)
-                    ?? (err?.error?.message as string | undefined)
-                    ?? (typeof err?.error === "string" ? (err.error as string) : null)
-                    ?? "Failed to start the Field Visit. Please try again.";
+                const raw =
+                    this.validationMessages(err) ??
+                    (err?.error?.detail as string | undefined) ??
+                    (err?.error?.title as string | undefined) ??
+                    (err?.error?.message as string | undefined) ??
+                    (typeof err?.error === "string" ? (err.error as string) : null) ??
+                    "Failed to start the Field Visit. Please try again.";
                 this.alertService.pushAlert(new Alert(escapeHtml(raw), AlertContext.Danger));
             },
         });
@@ -199,12 +246,57 @@ export class BeginFieldVisitModalComponent implements OnInit {
             // visit so the user can see what they'd be continuing.
             this.formGroup.controls.ContinueExistingInProgress.setValue(true, { emitEvent: false });
             this.fillDateAndTypeFrom(inProgress);
+            this.lockStyleAndPartsTo(inProgress);
         } else {
             // Picker mode: switching away from a BMP with an in-progress visit hides the choice and drops the
             // in-progress date/type (AC 12); a date the user picked between two BMPs without one is kept.
             this.formGroup.controls.ContinueExistingInProgress.setValue(null, { emitEvent: false });
-            if (hadInProgress) this.resetDateAndType();
+            if (hadInProgress) {
+                this.resetDateAndType();
+                this.unlockStyleAndParts();
+            }
         }
+    }
+
+    private get styleAndPartsControls() {
+        const controls = this.formGroup.controls;
+        return [controls.FieldVisitStyleID, controls.IncludesAssessment, controls.IncludesMaintenance, controls.IncludesPostMaintenanceAssessment];
+    }
+
+    // NPT-1146: a visit's style and parts are fixed once it is created, so continuing one shows them read-only.
+    private lockStyleAndPartsTo(visit: FieldVisitDto): void {
+        const controls = this.formGroup.controls;
+        controls.FieldVisitStyleID.setValue(visit.FieldVisitStyleID);
+        controls.IncludesAssessment.setValue(visit.IncludesAssessment === true);
+        controls.IncludesMaintenance.setValue(visit.IncludesMaintenance === true);
+        controls.IncludesPostMaintenanceAssessment.setValue(visit.IncludesPostMaintenanceAssessment === true);
+        this.styleAndPartsControls.forEach((control) => control.disable());
+        this.styleAndPartsLocked.set(true);
+    }
+
+    // Starting a new visit is a fresh choice, not a copy of the in-progress visit's.
+    private unlockStyleAndParts(): void {
+        if (!this.styleAndPartsLocked()) return;
+        const controls = this.formGroup.controls;
+        this.styleAndPartsControls.forEach((control) => control.enable());
+        controls.FieldVisitStyleID.setValue(null);
+        controls.IncludesAssessment.setValue(false);
+        controls.IncludesMaintenance.setValue(false);
+        controls.IncludesPostMaintenanceAssessment.setValue(false);
+        this.styleAndPartsLocked.set(false);
+        this.submitAttempted.set(false);
+    }
+
+    // The API answers a rejected style or parts choice with ModelState errors keyed by field. BadRequest(ModelState)
+    // sends them as a bare { field: [messages] } dictionary; automatic model validation wraps the same thing in "errors".
+    private validationMessages(err: HttpErrorResponse): string | null {
+        if (err?.status !== 400 || !err.error || typeof err.error !== "object") return null;
+        const errors = typeof err.error.errors === "object" && err.error.errors ? err.error.errors : err.error;
+        const messages = Object.values(errors as Record<string, unknown>)
+            .filter((value): value is string[] => Array.isArray(value))
+            .flat()
+            .filter((message) => typeof message === "string");
+        return messages.length > 0 ? messages.join(" ") : null;
     }
 
     private fillDateAndTypeFrom(visit: FieldVisitDto): void {

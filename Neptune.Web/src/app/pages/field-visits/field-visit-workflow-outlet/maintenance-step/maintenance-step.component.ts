@@ -47,8 +47,13 @@ export class FieldVisitMaintenanceStepComponent implements OnInit {
         this.router.navigate(["/field-visits", workflow.FieldVisitID, "maintenance", "edit"]);
     }
 
-    skipToPostMaintenanceAssessment(workflow: FieldVisitWorkflowDto): void {
-        this.router.navigate(["/field-visits", workflow.FieldVisitID, "post-maintenance-assessment"]);
+    // NPT-1146: null when the visit has no Post-Maintenance Assessment, so Maintenance is its last part.
+    skipTarget(workflow: FieldVisitWorkflowDto) {
+        return this.workflowService.skipTarget(workflow, "maintenance");
+    }
+
+    skip(workflow: FieldVisitWorkflowDto): void {
+        this.workflowService.goToStep(workflow.FieldVisitID, this.workflowService.nextStep(workflow, "maintenance"));
     }
 
     wrapUpVisit(workflow: FieldVisitWorkflowDto): void {

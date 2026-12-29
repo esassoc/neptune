@@ -16895,6 +16895,19 @@
           "ContinueExistingInProgress": {
             "type": "boolean",
             "nullable": true
+          },
+          "FieldVisitStyleID": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "IncludesAssessment": {
+            "type": "boolean"
+          },
+          "IncludesMaintenance": {
+            "type": "boolean"
+          },
+          "IncludesPostMaintenanceAssessment": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -16962,6 +16975,23 @@
             "type": "boolean"
           },
           "InventoryUpdated": {
+            "type": "boolean"
+          },
+          "FieldVisitStyleID": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "FieldVisitStyleDisplayName": {
+            "type": "string",
+            "nullable": true
+          },
+          "IncludesAssessment": {
+            "type": "boolean"
+          },
+          "IncludesMaintenance": {
+            "type": "boolean"
+          },
+          "IncludesPostMaintenanceAssessment": {
             "type": "boolean"
           },
           "NumberOfRequiredAttributes": {
@@ -17176,6 +17206,23 @@
             "type": "boolean"
           },
           "InventoryUpdated": {
+            "type": "boolean"
+          },
+          "FieldVisitStyleID": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "FieldVisitStyleDisplayName": {
+            "type": "string",
+            "nullable": true
+          },
+          "IncludesAssessment": {
+            "type": "boolean"
+          },
+          "IncludesMaintenance": {
+            "type": "boolean"
+          },
+          "IncludesPostMaintenanceAssessment": {
             "type": "boolean"
           },
           "TreatmentBMPID": {

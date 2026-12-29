@@ -401,6 +401,11 @@ public partial class NeptuneDbContext : DbContext
                 .IsUnique()
                 .HasFilter("([FieldVisitStatusID]=(1))");
 
+            entity.Property(e => e.FieldVisitStyleID).HasDefaultValue(2, "DF_FieldVisit_FieldVisitStyleID");
+            entity.Property(e => e.IncludesAssessment).HasDefaultValue(true, "DF_FieldVisit_IncludesAssessment");
+            entity.Property(e => e.IncludesMaintenance).HasDefaultValue(true, "DF_FieldVisit_IncludesMaintenance");
+            entity.Property(e => e.IncludesPostMaintenanceAssessment).HasDefaultValue(true, "DF_FieldVisit_IncludesPostMaintenanceAssessment");
+
             entity.HasOne(d => d.PerformedByPerson).WithMany(p => p.FieldVisits)
                 .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_FieldVisit_Person_PerformedByPersonID_PersonID");

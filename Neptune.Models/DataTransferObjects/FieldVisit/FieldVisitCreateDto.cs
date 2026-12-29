@@ -14,4 +14,13 @@ public class FieldVisitCreateDto
     /// or null when there is no existing in-progress visit.
     /// </summary>
     public bool? ContinueExistingInProgress { get; set; }
+
+    /// <summary>
+    /// NPT-1146: the visit style and the parts the visit includes. They are saved when the visit is
+    /// created and can't be changed afterwards. Ignored when continuing an in-progress visit.
+    /// </summary>
+    public int FieldVisitStyleID { get; set; }
+    public bool IncludesAssessment { get; set; }
+    public bool IncludesMaintenance { get; set; }
+    public bool IncludesPostMaintenanceAssessment { get; set; }
 }

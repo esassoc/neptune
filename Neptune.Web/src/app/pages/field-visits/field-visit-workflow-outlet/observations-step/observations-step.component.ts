@@ -241,8 +241,9 @@ export class FieldVisitObservationsStepComponent implements OnInit {
             this.alertService.pushAlert(new Alert("Observations saved.", AlertContext.Success));
             this.workflowService.refresh().subscribe(() => {
                 if (nextAction === "continue") {
-                    const next = this.isPostMaintenance ? "summary" : "maintenance";
-                    this.router.navigate(["/field-visits", workflow.FieldVisitID, next]);
+                    // NPT-1146: on to the visit's next part, or Visit Summary after its last one.
+                    const current = this.isPostMaintenance ? "post-maintenance-assessment" : "assessment";
+                    this.workflowService.goToStep(workflow.FieldVisitID, this.workflowService.nextStep(workflow, current));
                 } else if (nextAction === "wrap-up") {
                     this.workflowService.wrapUpVisit(workflow.FieldVisitID);
                 }
@@ -280,9 +281,7 @@ export class FieldVisitObservationsStepComponent implements OnInit {
                 this.assessmentService.copyFromInitialTreatmentBMPAssessment(assessment.TreatmentBMPAssessmentID).subscribe((updated) => {
                     this.assessment.set(updated);
                     this.panels.set(
-                        (updated?.ObservationTypes ?? [])
-                            .map((t) => this.buildPanel(t, updated?.Observations ?? []))
-                            .filter((p): p is ObservationTypePanel => p != null)
+                        (updated?.ObservationTypes ?? []).map((t) => this.buildPanel(t, updated?.Observations ?? [])).filter((p): p is ObservationTypePanel => p != null)
                     );
                     this.alertService.pushAlert(new Alert("Copied observations from Initial Assessment.", AlertContext.Success));
                     this.workflowService.refresh().subscribe();

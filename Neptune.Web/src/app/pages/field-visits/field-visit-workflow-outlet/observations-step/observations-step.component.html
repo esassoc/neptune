@@ -14,11 +14,9 @@
             <p class="alert alert-info">This visit is no longer editable; observations are shown in read-only view.</p>
         }
 
-        @if (isPostMaintenance && assessmentDetail.ObservationTypes.length > 0 && !isReadOnly()) {
+        @if (isPostMaintenance && (workflow.IncludesAssessment || workflow.InitialAssessmentID) && assessmentDetail.ObservationTypes.length > 0 && !isReadOnly()) {
             <div class="copy-from-initial">
-                <button type="button" class="btn btn-primary-outline" (click)="copyFromInitial(workflow)">
-                    Copy data from Initial Assessment
-                </button>
+                <button type="button" class="btn btn-primary-outline" (click)="copyFromInitial(workflow)">Copy data from Initial Assessment</button>
             </div>
         }
 
@@ -32,9 +30,7 @@
                     Save &amp; Wrap Up Visit <i class="fa fa-flag-checkered ml-2"></i>
                 </button>
                 <button type="button" class="btn btn-primary-outline" (click)="save(workflow, 'stay')">Save</button>
-                <button type="button" class="btn btn-primary" (click)="save(workflow, 'continue')">
-                    Save &amp; Continue <i class="fa fa-caret-right ml-2"></i>
-                </button>
+                <button type="button" class="btn btn-primary" (click)="save(workflow, 'continue')">Save &amp; Continue <i class="fa fa-caret-right ml-2"></i></button>
             </div>
         }
     }

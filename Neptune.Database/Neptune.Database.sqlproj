@@ -104,6 +104,7 @@
     <Build Include="dbo\Tables\dbo.FieldVisit.sql" />
     <Build Include="dbo\Tables\dbo.FieldVisitSection.sql" />
     <Build Include="dbo\Tables\dbo.FieldVisitStatus.sql" />
+    <Build Include="dbo\Tables\dbo.FieldVisitStyle.sql" />
     <Build Include="dbo\Tables\dbo.FieldVisitType.sql" />
     <Build Include="dbo\Tables\dbo.FileResource.sql" />
     <Build Include="dbo\Tables\dbo.FileResourceMimeType.sql" />
@@ -253,6 +254,7 @@
     <None Include="Scripts\LookupTables\dbo.FieldDefinitionType.sql" />
     <None Include="Scripts\LookupTables\dbo.FieldVisitSection.sql" />
     <None Include="Scripts\LookupTables\dbo.FieldVisitStatus.sql" />
+    <None Include="Scripts\LookupTables\dbo.FieldVisitStyle.sql" />
     <None Include="Scripts\LookupTables\dbo.FieldVisitType.sql" />
     <None Include="Scripts\LookupTables\dbo.FileResourceMimeType.sql" />
     <None Include="Scripts\LookupTables\dbo.FundingEventType.sql" />

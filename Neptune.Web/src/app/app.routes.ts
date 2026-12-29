@@ -2,6 +2,7 @@ import { Routes } from "@angular/router";
 import { ManagerOnlyGuard } from "./shared/guards/unauthenticated-access/manager-only-guard";
 import { ManagerOrAdminOnlyGuard } from "./shared/guards/unauthenticated-access/manager-or-admin-only-guard";
 import { JurisdictionManagerOrEditorOnlyGuard } from "./shared/guards/unauthenticated-access/jurisdiction-manager-or-editor-only-guard.guard";
+import { fieldVisitStepGuard } from "./pages/field-visits/services/field-visit-step.guard";
 import { UnsavedChangesGuard } from "./shared/guards/unsaved-changes.guard";
 import { TreatmentBmpEditAccessGuard } from "src/app/shared/guards/treatment-bmp-edit-access.guard";
 import { OCTAGrantReviewerOnlyGuard } from "./shared/guards/unauthenticated-access/octa-grant-reviewer-only.guard";
@@ -544,6 +545,8 @@ export const routes: Routes = [
                         (m) => m.FieldVisitWorkflowOutletComponent
                     ),
                 canActivate: [JurisdictionManagerOrEditorOnlyGuard],
+                // NPT-1146: a visit only shows the steps it was started with; the guard redirects the rest.
+                canActivateChild: [fieldVisitStepGuard],
                 children: [
                     { path: "", redirectTo: "inventory", pathMatch: "full" },
                     {

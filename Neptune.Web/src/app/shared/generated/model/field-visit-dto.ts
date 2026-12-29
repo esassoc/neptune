@@ -27,6 +27,11 @@ export class FieldVisitDto {
     FieldVisitStatusDisplayName?: string | null;
     IsFieldVisitVerified?: boolean;
     InventoryUpdated?: boolean;
+    FieldVisitStyleID?: number;
+    FieldVisitStyleDisplayName?: string | null;
+    IncludesAssessment?: boolean;
+    IncludesMaintenance?: boolean;
+    IncludesPostMaintenanceAssessment?: boolean;
     NumberOfRequiredAttributes?: number;
     NumberRequiredAttributesEntered?: number;
     readonly RequiredAttributesEntered?: boolean;
@@ -64,6 +69,11 @@ export interface FieldVisitDtoForm {
     FieldVisitStatusDisplayName?: FormControl<string>;
     IsFieldVisitVerified?: FormControl<boolean>;
     InventoryUpdated?: FormControl<boolean>;
+    FieldVisitStyleID?: FormControl<number>;
+    FieldVisitStyleDisplayName?: FormControl<string>;
+    IncludesAssessment?: FormControl<boolean>;
+    IncludesMaintenance?: FormControl<boolean>;
+    IncludesPostMaintenanceAssessment?: FormControl<boolean>;
     NumberOfRequiredAttributes?: FormControl<number>;
     NumberRequiredAttributesEntered?: FormControl<number>;
     RequiredAttributesEntered?: FormControl<boolean>;
@@ -233,6 +243,56 @@ export class FieldVisitDtoFormControls {
         }
     );
     public static InventoryUpdated = (value: FormControlState<boolean> | boolean = undefined, formControlOptions?: FormControlOptions | null) => new FormControl<boolean>(
+        value,
+        formControlOptions ?? 
+        {
+            nonNullable: false,
+            validators: 
+            [
+            ],
+        }
+    );
+    public static FieldVisitStyleID = (value: FormControlState<number> | number = undefined, formControlOptions?: FormControlOptions | null) => new FormControl<number>(
+        value,
+        formControlOptions ?? 
+        {
+            nonNullable: false,
+            validators: 
+            [
+            ],
+        }
+    );
+    public static FieldVisitStyleDisplayName = (value: FormControlState<string> | string = undefined, formControlOptions?: FormControlOptions | null) => new FormControl<string>(
+        value,
+        formControlOptions ?? 
+        {
+            nonNullable: false,
+            validators: 
+            [
+            ],
+        }
+    );
+    public static IncludesAssessment = (value: FormControlState<boolean> | boolean = undefined, formControlOptions?: FormControlOptions | null) => new FormControl<boolean>(
+        value,
+        formControlOptions ?? 
+        {
+            nonNullable: false,
+            validators: 
+            [
+            ],
+        }
+    );
+    public static IncludesMaintenance = (value: FormControlState<boolean> | boolean = undefined, formControlOptions?: FormControlOptions | null) => new FormControl<boolean>(
+        value,
+        formControlOptions ?? 
+        {
+            nonNullable: false,
+            validators: 
+            [
+            ],
+        }
+    );
+    public static IncludesPostMaintenanceAssessment = (value: FormControlState<boolean> | boolean = undefined, formControlOptions?: FormControlOptions | null) => new FormControl<boolean>(
         value,
         formControlOptions ?? 
         {

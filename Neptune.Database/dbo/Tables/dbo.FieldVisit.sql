@@ -7,6 +7,12 @@ CREATE TABLE [dbo].[FieldVisit](
 	[InventoryUpdated] [bit] NOT NULL,
 	[FieldVisitTypeID] [int] NOT NULL CONSTRAINT [FK_FieldVisit_FieldVisitType_FieldVisitTypeID] FOREIGN KEY REFERENCES [dbo].[FieldVisitType] ([FieldVisitTypeID]),
 	[IsFieldVisitVerified] [bit] NOT NULL,
+	-- NPT-1146: style and parts are chosen when the visit is started and never change. The defaults make
+	-- visits that predate the columns BMP type-specific with every part.
+	[FieldVisitStyleID] [int] NOT NULL CONSTRAINT [DF_FieldVisit_FieldVisitStyleID] DEFAULT 2 CONSTRAINT [FK_FieldVisit_FieldVisitStyle_FieldVisitStyleID] FOREIGN KEY REFERENCES [dbo].[FieldVisitStyle] ([FieldVisitStyleID]),
+	[IncludesAssessment] [bit] NOT NULL CONSTRAINT [DF_FieldVisit_IncludesAssessment] DEFAULT 1,
+	[IncludesMaintenance] [bit] NOT NULL CONSTRAINT [DF_FieldVisit_IncludesMaintenance] DEFAULT 1,
+	[IncludesPostMaintenanceAssessment] [bit] NOT NULL CONSTRAINT [DF_FieldVisit_IncludesPostMaintenanceAssessment] DEFAULT 1,
 	--CONSTRAINT [AK_FieldVisit_FieldVisitID_TreatmentBMPID] UNIQUE ([FieldVisitID], [TreatmentBMPID])
 )
 

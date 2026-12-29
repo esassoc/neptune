@@ -5,6 +5,7 @@ select	fv.FieldVisitID as PrimaryKey,
 		tb.TreatmentBMPID, tb.TreatmentBMPName, tbt.TreatmentBMPTypeID, tbt.TreatmentBMPTypeName, sj.StormwaterJurisdictionID, o.OrganizationName
 		, fv.FieldVisitID, fv.VisitDate, fvt.FieldVisitTypeID, fvt.FieldVisitTypeDisplayName, fv.PerformedByPersonID, p.FirstName + ' ' + p.LastName as PerformedByPersonName
 		, fvs.FieldVisitStatusID, fvs.FieldVisitStatusDisplayName, fv.IsFieldVisitVerified, fv.InventoryUpdated
+		, fvst.FieldVisitStyleID, fvst.FieldVisitStyleDisplayName, fv.IncludesAssessment, fv.IncludesMaintenance, fv.IncludesPostMaintenanceAssessment
 		, isnull(reqAtt.NumberOfRequiredAttributes, 0) as NumberOfRequiredAttributes, isnull(reqAttEnt.NumberRequiredAttributesEntered, 0) as NumberRequiredAttributesEntered
 		, tbasInit.TreatmentBMPAssessmentID as TreatmentBMPAssessmentIDInitial, isnull(tbasInit.IsAssessmentComplete, 0) as IsAssessmentCompleteInitial, tbasInit.AssessmentScore as AssessmentScoreInitial
 		, tbasPM.TreatmentBMPAssessmentID as TreatmentBMPAssessmentIDPM, isnull(tbasPM.IsAssessmentComplete, 0) as IsAssessmentCompletePM, tbasPM.AssessmentScore as AssessmentScorePM
@@ -17,6 +18,7 @@ join dbo.StormwaterJurisdiction sj on tb.StormwaterJurisdictionID = sj.Stormwate
 join dbo.Organization o on sj.OrganizationID = o.OrganizationID
 join dbo.FieldVisitStatus fvs on fv.FieldVisitStatusID = fvs.FieldVisitStatusID
 join dbo.FieldVisitType fvt on fv.FieldVisitTypeID = fvt.FieldVisitTypeID
+join dbo.FieldVisitStyle fvst on fv.FieldVisitStyleID = fvst.FieldVisitStyleID
 join dbo.Person p on fv.PerformedByPersonID = p.PersonID
 left join dbo.WaterQualityManagementPlan wqmp on tb.WaterQualityManagementPlanID = wqmp.WaterQualityManagementPlanID
 left join 

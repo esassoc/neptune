@@ -15,6 +15,7 @@ import { ChangeDateAndTypeModalComponent, ChangeDateAndTypeModalContext } from "
 import { FieldVisitWorkflowDto } from "src/app/shared/generated/model/field-visit-workflow-dto";
 import { FieldVisitService } from "src/app/shared/generated/api/field-visit.service";
 import { FieldVisitWorkflowService } from "../services/field-visit-workflow.service";
+import { FieldVisitStep } from "../services/field-visit-steps";
 import { AlertService } from "src/app/shared/services/alert.service";
 import { AuthenticationService } from "src/app/services/authentication.service";
 import { ConfirmService } from "src/app/shared/services/confirm/confirm.service";
@@ -26,7 +27,17 @@ import { AlertContext } from "src/app/shared/models/enums/alert-context.enum";
     standalone: true,
     templateUrl: "./field-visit-workflow-outlet.component.html",
     styleUrl: "./field-visit-workflow-outlet.component.scss",
-    imports: [RouterModule, RouterOutlet, AsyncPipe, DatePipe, WorkflowNavComponent, WorkflowNavItemComponent, WorkflowNavSubItemComponent, LoadingDirective, AlertDisplayComponent],
+    imports: [
+        RouterModule,
+        RouterOutlet,
+        AsyncPipe,
+        DatePipe,
+        WorkflowNavComponent,
+        WorkflowNavItemComponent,
+        WorkflowNavSubItemComponent,
+        LoadingDirective,
+        AlertDisplayComponent,
+    ],
 })
 export class FieldVisitWorkflowOutletComponent implements OnInit, OnDestroy {
     @Input() fieldVisitID: number | null = null;
@@ -50,6 +61,10 @@ export class FieldVisitWorkflowOutletComponent implements OnInit, OnDestroy {
     // header-level delete icon.
     public get canManage(): boolean {
         return this.authenticationService.doesCurrentUserHaveJurisdictionManagePermission();
+    }
+
+    public isStepIncluded(workflow: FieldVisitWorkflowDto, step: FieldVisitStep): boolean {
+        return this.workflowService.isStepIncluded(workflow, step);
     }
 
     ngOnInit(): void {
@@ -97,5 +112,4 @@ export class FieldVisitWorkflowOutletComponent implements OnInit, OnDestroy {
                 });
             });
     }
-
 }

@@ -4,11 +4,13 @@ import { AsyncPipe, DatePipe, DecimalPipe } from "@angular/common";
 import { Observable } from "rxjs";
 
 import { FieldVisitWorkflowDto } from "src/app/shared/generated/model/field-visit-workflow-dto";
+import { FieldVisitStyleEnum } from "src/app/shared/generated/enum/field-visit-style-enum";
 import { FieldVisitService } from "src/app/shared/generated/api/field-visit.service";
 import { TreatmentBMPAssessmentService } from "src/app/shared/generated/api/treatment-bmp-assessment.service";
 import { MaintenanceRecordService } from "src/app/shared/generated/api/maintenance-record.service";
 
 import { FieldVisitWorkflowService } from "../../services/field-visit-workflow.service";
+import { FieldVisitStep } from "../../services/field-visit-steps";
 import { AlertService } from "src/app/shared/services/alert.service";
 import { ConfirmService } from "src/app/shared/services/confirm/confirm.service";
 import { Alert } from "src/app/shared/models/alert";
@@ -50,6 +52,28 @@ export class FieldVisitVisitSummaryStepComponent implements OnInit {
     // the check here so the template can `@if (isEditable(workflow))` each delete button.
     public isEditable(workflow: FieldVisitWorkflowDto): boolean {
         return !this.workflowService.isReadOnly(workflow);
+    }
+
+    public isStepIncluded(workflow: FieldVisitWorkflowDto, step: FieldVisitStep): boolean {
+        return this.workflowService.isStepIncluded(workflow, step);
+    }
+
+    // NPT-1146: the parts chosen when the visit was started. They apply to both visit styles.
+    public includedParts(workflow: FieldVisitWorkflowDto): string {
+        const parts = [
+            workflow.IncludesAssessment ? "Assessment" : null,
+            workflow.IncludesMaintenance ? "Maintenance" : null,
+            workflow.IncludesPostMaintenanceAssessment ? "Post-Maintenance Assessment" : null,
+        ].filter((x) => x != null);
+        return parts.length > 0 ? parts.join(", ") : "Inventory only";
+    }
+
+    public canWrapUpHere(workflow: FieldVisitWorkflowDto): boolean {
+        return workflow.FieldVisitStyleID === FieldVisitStyleEnum.Simple && this.isEditable(workflow);
+    }
+
+    wrapUpVisit(workflow: FieldVisitWorkflowDto): void {
+        this.workflowService.wrapUpVisit(workflow.FieldVisitID);
     }
 
     verify(workflow: FieldVisitWorkflowDto): void {

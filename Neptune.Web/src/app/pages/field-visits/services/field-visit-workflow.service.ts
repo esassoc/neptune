@@ -9,6 +9,7 @@ import { FieldVisitInventoryUpdatedDto } from "src/app/shared/generated/model/fi
 import { AlertService } from "src/app/shared/services/alert.service";
 import { Alert } from "src/app/shared/models/alert";
 import { AlertContext } from "src/app/shared/models/enums/alert-context.enum";
+import { FieldVisitStep, FieldVisitStepLabels, isStepIncluded, nextStep } from "src/app/pages/field-visits/services/field-visit-steps";
 
 @Injectable({ providedIn: "root" })
 export class FieldVisitWorkflowService {
@@ -81,6 +82,29 @@ export class FieldVisitWorkflowService {
             this.alertService.pushAlert(new Alert("Field Visit marked Complete.", AlertContext.Success));
             this.router.navigate(["/field-visits", fieldVisitID, "view"]);
         });
+    }
+
+    /** NPT-1146: whether this visit shows the step. A visit only has the parts it was started with. */
+    public isStepIncluded(workflow: FieldVisitWorkflowDto, step: FieldVisitStep): boolean {
+        return isStepIncluded(workflow, step);
+    }
+
+    /** The step that follows `current` for this visit, skipping the parts it doesn't include. */
+    public nextStep(workflow: FieldVisitWorkflowDto, current: FieldVisitStep): FieldVisitStep {
+        return nextStep(workflow, current);
+    }
+
+    /**
+     * The part a step's "Skip to ..." button goes to, or null when the next step is Visit Summary:
+     * the last part of a visit has no skip button (as Post-Maintenance Assessment never has).
+     */
+    public skipTarget(workflow: FieldVisitWorkflowDto, current: FieldVisitStep): { step: FieldVisitStep; label: string } | null {
+        const step = nextStep(workflow, current);
+        return step === "summary" ? null : { step, label: FieldVisitStepLabels[step] };
+    }
+
+    public goToStep(fieldVisitID: number, step: FieldVisitStep): void {
+        this.router.navigate(["/field-visits", fieldVisitID, step]);
     }
 
     /** True when the field visit is no longer editable — anything past the InProgress (1) status.

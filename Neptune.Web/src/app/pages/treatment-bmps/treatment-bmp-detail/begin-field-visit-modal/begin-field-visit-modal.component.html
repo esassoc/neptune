@@ -49,13 +49,7 @@
                     name="continueExistingInProgress"
                     [formInputOptions]="continueOptions"></form-field>
             }
-            <form-field
-                class="g-col-12"
-                size="md"
-                [formControl]="formGroup.controls.VisitDate"
-                fieldLabel="Visit Date"
-                [type]="FormFieldType.Date"
-                [required]="true"></form-field>
+            <form-field class="g-col-12" size="md" [formControl]="formGroup.controls.VisitDate" fieldLabel="Visit Date" [type]="FormFieldType.Date" [required]="true"></form-field>
             <form-field
                 class="g-col-12"
                 size="md"
@@ -65,15 +59,49 @@
                 [required]="true"
                 [formInputOptions]="fieldVisitTypeOptions"
                 placeholder="Select visit type"></form-field>
+            <!-- NPT-1146: style and parts are chosen once, here. Continuing a visit shows its choices read-only. -->
+            <div class="g-col-12">
+                <form-field
+                    size="md"
+                    [formControl]="formGroup.controls.FieldVisitStyleID"
+                    fieldLabel="Visit style"
+                    [type]="FormFieldType.Radio"
+                    name="fieldVisitStyle"
+                    [formInputOptions]="fieldVisitStyleOptions"></form-field>
+                @if (showStyleRequired) {
+                    <note noteType="danger" class="mt-2">Choose a visit style.</note>
+                }
+            </div>
+            <fieldset class="g-col-12 field field--md visit-parts">
+                <legend class="field-label">This visit includes</legend>
+                <label class="checkbox-row">
+                    <input type="checkbox" [formControl]="formGroup.controls.IncludesAssessment" name="includesAssessment" />
+                    <span>Assessment</span>
+                </label>
+                <label class="checkbox-row">
+                    <input type="checkbox" [formControl]="formGroup.controls.IncludesMaintenance" name="includesMaintenance" />
+                    <span>Maintenance</span>
+                </label>
+                <label class="checkbox-row">
+                    <input type="checkbox" [formControl]="formGroup.controls.IncludesPostMaintenanceAssessment" name="includesPostMaintenanceAssessment" />
+                    <span>Post-Maintenance Assessment</span>
+                </label>
+                @if (showPartsRequired) {
+                    <note noteType="danger" class="mt-2">Select at least one part for a Simple visit.</note>
+                }
+                @if (styleAndPartsLocked()) {
+                    <p class="system-text">The style and parts were chosen when this visit was started and can't be changed.</p>
+                }
+            </fieldset>
         </form>
     </div>
     <div class="modal-footer">
         <button type="button" class="btn btn-primary" [disabled]="!canStart" (click)="save()">
-            @if (isSaving || isCheckingInProgress()) {
+            @if (isSaving() || isCheckingInProgress()) {
                 <i class="fa fa-spinner fa-spin"></i>
             }
             {{ hasInProgressVisit() && formGroup.controls.ContinueExistingInProgress.value === true ? "Continue Visit" : "Start Visit" }}
         </button>
-        <button type="button" class="btn btn-primary-outline" [disabled]="isSaving" (click)="cancel()">Cancel</button>
+        <button type="button" class="btn btn-primary-outline" [disabled]="isSaving()" (click)="cancel()">Cancel</button>
     </div>
 </div>

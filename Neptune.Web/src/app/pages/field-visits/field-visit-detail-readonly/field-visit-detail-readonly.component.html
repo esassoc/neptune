@@ -1,8 +1,5 @@
 @if (data$ | async; as data) {
-    <page-header
-        [pageTitle]="(data.workflow.TreatmentBMPName ?? 'Field Visit') + ' — Field Visit'"
-        [templateAbove]="backLink"
-        [templateRight]="headerActions">
+    <page-header [pageTitle]="(data.workflow.TreatmentBMPName ?? 'Field Visit') + ' — Field Visit'" [templateAbove]="backLink" [templateRight]="headerActions">
         <ng-template #backLink>
             <div class="back">
                 <a [routerLink]="['/field-records']" class="back__link"><i class="fa fa-arrow-left"></i> Back to Field Records</a>
@@ -11,13 +8,9 @@
         <ng-template #headerActions>
             @if (canManage) {
                 @if (!data.workflow.IsFieldVisitVerified) {
-                    <button type="button" class="btn btn-orange mr-2" (click)="verify(data.workflow)">
-                        <i class="fa fa-check mr-1"></i> Verify
-                    </button>
+                    <button type="button" class="btn btn-orange mr-2" (click)="verify(data.workflow)"><i class="fa fa-check mr-1"></i> Verify</button>
                 }
-                <button type="button" class="btn btn-warning" (click)="markProvisional(data.workflow)">
-                    <i class="fa fa-undo mr-1"></i> Mark Provisional
-                </button>
+                <button type="button" class="btn btn-warning" (click)="markProvisional(data.workflow)"><i class="fa fa-undo mr-1"></i> Mark Provisional</button>
             }
         </ng-template>
     </page-header>
@@ -54,6 +47,8 @@
                         <dd class="g-col-7">{{ data.workflow.VisitDate | date: "MM/dd/yyyy" : "UTC" }}</dd>
                         <dt class="g-col-5">Visit Type</dt>
                         <dd class="g-col-7">{{ data.workflow.FieldVisitTypeDisplayName }}</dd>
+                        <dt class="g-col-5">Visit Style</dt>
+                        <dd class="g-col-7">{{ data.workflow.FieldVisitStyleDisplayName }}</dd>
                         <dt class="g-col-5">Performed By</dt>
                         <dd class="g-col-7">{{ data.workflow.PerformedByPersonName }}</dd>
                         <dt class="g-col-5">Status</dt>
@@ -83,7 +78,7 @@
                         <dl class="grid-12 key-value-list">
                             <dt class="g-col-5">Maintenance Type</dt>
                             <dd class="g-col-7">{{ data.maintenance.MaintenanceRecordTypeDisplayName || "—" }}</dd>
-                            <dt class="g-col-5">Description</dt>
+                            <dt class="g-col-5">Additional Notes</dt>
                             <dd class="g-col-7">{{ data.maintenance.MaintenanceRecordDescription || "—" }}</dd>
                         </dl>
                         @if (data.maintenanceAttributes.length) {
@@ -138,7 +133,8 @@
                                 </thead>
                                 <tbody>
                                     @for (ot of data.initial.ObservationTypes; track ot.TreatmentBMPAssessmentObservationTypeID) {
-                                        @let obs = (data.initial.Observations ?? []).find(o => o.TreatmentBMPAssessmentObservationTypeID === ot.TreatmentBMPAssessmentObservationTypeID);
+                                        @let obs =
+                                            (data.initial.Observations ?? []).find(o => o.TreatmentBMPAssessmentObservationTypeID === ot.TreatmentBMPAssessmentObservationTypeID);
                                         <tr>
                                             <td>{{ ot.TreatmentBMPAssessmentObservationTypeName }}</td>
                                             <td>{{ formatObservationValue(obs?.ObservationData, ot.ObservationTypeCollectionMethodName) }}</td>
@@ -182,7 +178,8 @@
                                 </thead>
                                 <tbody>
                                     @for (ot of data.postMaintenance.ObservationTypes; track ot.TreatmentBMPAssessmentObservationTypeID) {
-                                        @let obs = (data.postMaintenance.Observations ?? []).find(o => o.TreatmentBMPAssessmentObservationTypeID === ot.TreatmentBMPAssessmentObservationTypeID);
+                                        @let obs =
+                                            (data.postMaintenance.Observations ?? []).find(o => o.TreatmentBMPAssessmentObservationTypeID === ot.TreatmentBMPAssessmentObservationTypeID);
                                         <tr>
                                             <td>{{ ot.TreatmentBMPAssessmentObservationTypeName }}</td>
                                             <td>{{ formatObservationValue(obs?.ObservationData, ot.ObservationTypeCollectionMethodName) }}</td>

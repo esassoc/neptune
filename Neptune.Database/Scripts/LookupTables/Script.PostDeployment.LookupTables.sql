@@ -22,6 +22,8 @@ GO
 GO
 :r ".\dbo.FieldVisitStatus.sql"
 GO
+:r ".\dbo.FieldVisitStyle.sql"
+GO
 :r ".\dbo.FieldVisitType.sql"
 GO
 :r ".\dbo.FileResourceMimeType.sql"

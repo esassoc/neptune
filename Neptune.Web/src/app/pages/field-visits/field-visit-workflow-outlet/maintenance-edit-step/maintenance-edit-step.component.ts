@@ -110,16 +110,12 @@ export class FieldVisitMaintenanceEditStepComponent implements OnInit {
                     MaintenanceRecordDescription: record?.MaintenanceRecordDescription ?? "",
                 });
 
-                const maintenanceTypes = (attributeTypes ?? []).filter(
-                    (t) => t.CustomAttributeType?.CustomAttributeTypePurposeID === CustomAttributeTypePurposeEnum.Maintenance
-                );
+                const maintenanceTypes = (attributeTypes ?? []).filter((t) => t.CustomAttributeType?.CustomAttributeTypePurposeID === CustomAttributeTypePurposeEnum.Maintenance);
                 // Reset the dynamic Observations sub-group before re-populating in case the load fires twice.
                 const observationsGroup = this.formGroup.controls.Observations;
                 Object.keys(observationsGroup.controls).forEach((k) => observationsGroup.removeControl(k));
 
-                const fields = maintenanceTypes
-                    .map((t) => this.buildObservationField(t, record))
-                    .sort((a, b) => a.sortOrder - b.sortOrder);
+                const fields = maintenanceTypes.map((t) => this.buildObservationField(t, record)).sort((a, b) => a.sortOrder - b.sortOrder);
                 this.observationFields.set(fields);
 
                 // Register each field's active control so formGroup.invalid reflects required observations.
@@ -231,7 +227,8 @@ export class FieldVisitMaintenanceEditStepComponent implements OnInit {
             .subscribe({
                 next: () => {
                     if (nextAction === "continue") {
-                        this.router.navigate(["/field-visits", workflow.FieldVisitID, "post-maintenance-assessment"]);
+                        // NPT-1146: Visit Summary when the visit has no Post-Maintenance Assessment.
+                        this.workflowService.goToStep(workflow.FieldVisitID, this.workflowService.nextStep(workflow, "maintenance"));
                     } else if (nextAction === "wrap-up") {
                         this.workflowService.wrapUpVisit(workflow.FieldVisitID);
                     }
