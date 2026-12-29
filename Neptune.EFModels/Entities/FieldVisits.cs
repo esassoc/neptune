@@ -135,6 +135,28 @@ public static class FieldVisits
         };
     }
 
+    // NPT-1146: the check the create endpoints use. A part's record can also be added outside the
+    // workflow (the Trash Screen upload), and the workflow then shows that step, so a visit that
+    // already has the record is let through to it whatever was chosen. Nothing new is created in
+    // that case: the create methods return the existing record.
+    public static async Task<bool> IncludesTypeSpecificPartOrHasItsRecordAsync(NeptuneDbContext dbContext, int fieldVisitID, FieldVisitSectionEnum part)
+    {
+        if (await IncludesTypeSpecificPartAsync(dbContext, fieldVisitID, part))
+        {
+            return true;
+        }
+
+        return part switch
+        {
+            FieldVisitSectionEnum.Assessment => await dbContext.TreatmentBMPAssessments.AsNoTracking()
+                .AnyAsync(x => x.FieldVisitID == fieldVisitID && x.TreatmentBMPAssessmentTypeID == (int)TreatmentBMPAssessmentTypeEnum.Initial),
+            FieldVisitSectionEnum.PostMaintenanceAssessment => await dbContext.TreatmentBMPAssessments.AsNoTracking()
+                .AnyAsync(x => x.FieldVisitID == fieldVisitID && x.TreatmentBMPAssessmentTypeID == (int)TreatmentBMPAssessmentTypeEnum.PostMaintenance),
+            FieldVisitSectionEnum.Maintenance => await dbContext.MaintenanceRecords.AsNoTracking().AnyAsync(x => x.FieldVisitID == fieldVisitID),
+            _ => false,
+        };
+    }
+
     public static async Task<FieldVisitDto> CreateAsync(NeptuneDbContext dbContext, int treatmentBMPID, FieldVisitCreateDto createDto, int performerPersonID)
     {
         // NPT-984: check for the in-progress visit with AsNoTracking — we only need the ID and

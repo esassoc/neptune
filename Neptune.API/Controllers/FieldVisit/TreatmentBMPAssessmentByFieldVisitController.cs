@@ -41,11 +41,11 @@ public class TreatmentBMPAssessmentByFieldVisitController(NeptuneDbContext dbCon
             return BadRequest($"Unknown TreatmentBMPAssessmentType {treatmentBMPAssessmentTypeID}.");
         }
 
-        // NPT-1146: a visit only gets the parts it was started with.
+        // NPT-1146: a visit only gets the parts it was started with, unless the record already exists.
         var part = treatmentBMPAssessmentTypeID == (int)TreatmentBMPAssessmentTypeEnum.PostMaintenance
             ? FieldVisitSectionEnum.PostMaintenanceAssessment
             : FieldVisitSectionEnum.Assessment;
-        if (!await FieldVisits.IncludesTypeSpecificPartAsync(DbContext, fieldVisitID, part))
+        if (!await FieldVisits.IncludesTypeSpecificPartOrHasItsRecordAsync(DbContext, fieldVisitID, part))
         {
             return BadRequest("This field visit doesn't include that assessment.");
         }

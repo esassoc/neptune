@@ -255,5 +255,42 @@ namespace Neptune.Tests
             Assert.IsFalse(await FieldVisits.IncludesTypeSpecificPartAsync(_dbContext, dto.FieldVisitID, FieldVisitSectionEnum.Maintenance));
             Assert.IsFalse(await FieldVisits.IncludesTypeSpecificPartAsync(_dbContext, dto.FieldVisitID, FieldVisitSectionEnum.PostMaintenanceAssessment));
         }
+
+        [TestMethod]
+        public async Task IncludesTypeSpecificPartOrHasItsRecord_LetsAnExistingRecordThroughOnAMaintenanceOnlyVisit()
+        {
+            var dto = await FieldVisits.CreateAsync(_dbContext, _treatmentBMPID, BuildCreateDto(FieldVisitStyleEnum.BMPTypeSpecific, maintenance: true), _personID);
+            _dbContext.ChangeTracker.Clear();
+
+            Assert.IsFalse(await FieldVisits.IncludesTypeSpecificPartOrHasItsRecordAsync(_dbContext, dto.FieldVisitID, FieldVisitSectionEnum.Assessment));
+            Assert.IsTrue(await FieldVisits.IncludesTypeSpecificPartOrHasItsRecordAsync(_dbContext, dto.FieldVisitID, FieldVisitSectionEnum.Maintenance));
+
+            // The Trash Screen upload adds records without looking at the visit's parts; this stands in for it.
+            await TreatmentBMPAssessments.CreateForFieldVisitAsync(_dbContext, dto.FieldVisitID, TreatmentBMPAssessmentTypeEnum.Initial);
+            _dbContext.ChangeTracker.Clear();
+
+            Assert.IsTrue(await FieldVisits.IncludesTypeSpecificPartOrHasItsRecordAsync(_dbContext, dto.FieldVisitID, FieldVisitSectionEnum.Assessment));
+            // An Initial assessment doesn't open the Post-Maintenance one.
+            Assert.IsFalse(await FieldVisits.IncludesTypeSpecificPartOrHasItsRecordAsync(_dbContext, dto.FieldVisitID, FieldVisitSectionEnum.PostMaintenanceAssessment));
+        }
+
+        [TestMethod]
+        public async Task IncludesTypeSpecificPartOrHasItsRecord_LetsAnExistingRecordThroughOnASimpleVisit()
+        {
+            var dto = await FieldVisits.CreateAsync(_dbContext, _treatmentBMPID, BuildCreateDto(FieldVisitStyleEnum.Simple, maintenance: true), _personID);
+            _dbContext.ChangeTracker.Clear();
+
+            Assert.IsFalse(await FieldVisits.IncludesTypeSpecificPartOrHasItsRecordAsync(_dbContext, dto.FieldVisitID, FieldVisitSectionEnum.Maintenance));
+            Assert.IsFalse(await FieldVisits.IncludesTypeSpecificPartOrHasItsRecordAsync(_dbContext, dto.FieldVisitID, FieldVisitSectionEnum.PostMaintenanceAssessment));
+
+            await MaintenanceRecords.CreateForFieldVisitAsync(_dbContext, dto.FieldVisitID, _personID);
+            _dbContext.ChangeTracker.Clear();
+            await TreatmentBMPAssessments.CreateForFieldVisitAsync(_dbContext, dto.FieldVisitID, TreatmentBMPAssessmentTypeEnum.PostMaintenance);
+            _dbContext.ChangeTracker.Clear();
+
+            Assert.IsTrue(await FieldVisits.IncludesTypeSpecificPartOrHasItsRecordAsync(_dbContext, dto.FieldVisitID, FieldVisitSectionEnum.Maintenance));
+            Assert.IsTrue(await FieldVisits.IncludesTypeSpecificPartOrHasItsRecordAsync(_dbContext, dto.FieldVisitID, FieldVisitSectionEnum.PostMaintenanceAssessment));
+            Assert.IsFalse(await FieldVisits.IncludesTypeSpecificPartOrHasItsRecordAsync(_dbContext, dto.FieldVisitID, FieldVisitSectionEnum.Assessment));
+        }
     }
 }
