@@ -92,7 +92,8 @@ export class BeginFieldVisitModalComponent implements OnInit {
     public submitAttempted = signal(false);
     private inProgressFieldVisit: FieldVisitDto | null = null;
 
-    public isSaving = false;
+    // A signal: it is cleared in an HTTP callback, which zoneless change detection would not pick up from a plain field.
+    public isSaving = signal(false);
 
     constructor(
         private fieldVisitService: FieldVisitService,
@@ -171,7 +172,7 @@ export class BeginFieldVisitModalComponent implements OnInit {
     }
 
     public get canStart(): boolean {
-        return !this.isSaving && !this.isCheckingInProgress() && !this.inProgressCheckFailed() && (!this.showBMPPicker || this.selectedTreatmentBMPID() != null);
+        return !this.isSaving() && !this.isCheckingInProgress() && !this.inProgressCheckFailed() && (!this.showBMPPicker || this.selectedTreatmentBMPID() != null);
     }
 
     save(): void {
@@ -187,7 +188,7 @@ export class BeginFieldVisitModalComponent implements OnInit {
         }
 
         this.alertService.clearAlerts();
-        this.isSaving = true;
+        this.isSaving.set(true);
 
         // Strict boolean: the radio form control should hold true/false, but defend against string
         // coercion from older ng versions or odd ValueAccessor wiring by normalizing here.
@@ -209,12 +210,12 @@ export class BeginFieldVisitModalComponent implements OnInit {
         // The error handler below shows the API's message in the modal, so the interceptor mustn't also alert it.
         this.fieldVisitService.createFieldVisit(treatmentBMPID, dto, "body", false, { context: new HttpContext().set(HANDLES_ERRORS_INLINE, true) }).subscribe({
             next: (result) => {
-                this.isSaving = false;
+                this.isSaving.set(false);
                 this.alertService.pushAlert(new Alert("Field Visit started.", AlertContext.Success));
                 this.ref.close(result);
             },
             error: (err: HttpErrorResponse) => {
-                this.isSaving = false;
+                this.isSaving.set(false);
                 // NPT-984: server failures (DB constraint hits, 4xx from the API) were being
                 // swallowed as a generic "Failed to start" message — Kathleen's 5/14 retest
                 // couldn't see why the "Start new field visit" path was failing. Prefer the

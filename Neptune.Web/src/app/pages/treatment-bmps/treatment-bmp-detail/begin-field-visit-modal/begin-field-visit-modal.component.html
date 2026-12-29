@@ -97,11 +97,11 @@
     </div>
     <div class="modal-footer">
         <button type="button" class="btn btn-primary" [disabled]="!canStart" (click)="save()">
-            @if (isSaving || isCheckingInProgress()) {
+            @if (isSaving() || isCheckingInProgress()) {
                 <i class="fa fa-spinner fa-spin"></i>
             }
             {{ hasInProgressVisit() && formGroup.controls.ContinueExistingInProgress.value === true ? "Continue Visit" : "Start Visit" }}
         </button>
-        <button type="button" class="btn btn-primary-outline" [disabled]="isSaving" (click)="cancel()">Cancel</button>
+        <button type="button" class="btn btn-primary-outline" [disabled]="isSaving()" (click)="cancel()">Cancel</button>
     </div>
 </div>
