@@ -1,0 +1,45 @@
+<div class="modal">
+    <div class="modal-header">
+        <h3>Preview: {{ data.title }}</h3>
+    </div>
+    <div class="modal-body">
+        <p class="system-text">This is what an inspector in {{ data.jurisdictionName }} sees. Nothing you enter here is saved.</p>
+        <div class="preview">
+            @for (item of questions; track item.question.QuestionKey) {
+                @switch (item.question.QuestionType) {
+                    @case ("Choice") {
+                        <div class="preview__question">
+                            <div class="preview__label" [class.required]="item.question.IsRequired">{{ item.question.Label }}</div>
+                            <div class="preview__choices" role="radiogroup" [attr.aria-label]="item.question.Label">
+                                @for (option of item.options; track option.Value) {
+                                    <label class="preview__choice">
+                                        <input type="radio" [formControl]="item.control" [name]="'preview-' + item.question.QuestionKey" [value]="option.Value" />
+                                        <span>{{ option.Label }}</span>
+                                    </label>
+                                }
+                            </div>
+                        </div>
+                    }
+                    @case ("Photos") {
+                        <div class="preview__question">
+                            <div class="preview__label">{{ item.question.Label }}</div>
+                            <div class="preview__photos">Inspectors add photos here.</div>
+                        </div>
+                    }
+                    @default {
+                        <form-field
+                            class="preview__question"
+                            [formControl]="item.control"
+                            [fieldLabel]="item.question.Label"
+                            [type]="FormFieldType.Textarea"
+                            [rows]="3"></form-field>
+                    }
+                }
+            }
+            <simple-visit-custom-fields [fields]="data.customFields" [picklists]="data.picklists" [formGroup]="customFieldFormGroup"></simple-visit-custom-fields>
+        </div>
+    </div>
+    <div class="modal-footer">
+        <button type="button" class="btn btn-primary" (click)="close()">Close</button>
+    </div>
+</div>

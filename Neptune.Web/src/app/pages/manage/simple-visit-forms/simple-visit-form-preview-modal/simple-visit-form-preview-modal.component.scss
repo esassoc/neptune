@@ -1,0 +1,42 @@
+@use "/src/scss/abstracts" as *;
+
+.preview {
+    display: flex;
+    flex-direction: column;
+    gap: $spacing-400;
+
+    &__question {
+        display: block;
+    }
+
+    &__label {
+        // flex, so the shared .required marker sits beside the text instead of under it
+        display: flex;
+        font-weight: 600;
+        padding-bottom: $spacing-100;
+    }
+
+    &__choices {
+        display: flex;
+        flex-direction: column;
+        gap: $spacing-200;
+    }
+
+    &__choice {
+        display: flex;
+        align-items: center;
+        gap: $spacing-200;
+        padding: $spacing-200 $spacing-300;
+        border: 1px solid $gray-light;
+        border-radius: 0.25rem;
+        cursor: pointer;
+    }
+
+    &__photos {
+        padding: $spacing-400;
+        border: 1px dashed $gray-400;
+        border-radius: 0.25rem;
+        color: $gray-400;
+        text-align: center;
+    }
+}

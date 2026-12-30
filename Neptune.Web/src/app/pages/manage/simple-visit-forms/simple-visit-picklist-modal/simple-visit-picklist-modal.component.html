@@ -1,0 +1,67 @@
+<div class="modal">
+    <div class="modal-header">
+        <h3>{{ isEdit ? "Edit Picklist" : "Add Picklist" }}</h3>
+    </div>
+    <div class="modal-body">
+        @if (errors().length > 0) {
+            <div class="alert alert-danger" role="alert">
+                @for (error of errors(); track error) {
+                    <div>{{ error }}</div>
+                }
+            </div>
+        }
+
+        <label class="picklist__label required" for="picklist-name">Name</label>
+        <input id="picklist-name" class="picklist__input" type="text" maxlength="200" [value]="picklistName()" (input)="picklistName.set($any($event.target).value)" />
+
+        <div class="picklist__label">Choices</div>
+        @if (isUsedByPublishedForm) {
+            <p class="system-text">
+                A published form uses this picklist, so its choices can be renamed, reordered or made inactive, but not removed. Inactive choices are no longer offered to
+                inspectors.
+            </p>
+        } @else {
+            <p class="system-text">Drag to reorder. Inactive choices are not offered to inspectors.</p>
+        }
+
+        <div class="picklist__items" cdkDropList (cdkDropListDropped)="drop($event)">
+            @for (item of items(); track item.rowID) {
+                <div class="picklist__item" cdkDrag>
+                    <button type="button" class="picklist__handle" cdkDragHandle [attr.aria-label]="'Reorder ' + item.ItemName"><i class="fa fa-bars"></i></button>
+                    <input
+                        class="picklist__input"
+                        type="text"
+                        maxlength="200"
+                        [attr.aria-label]="'Choice ' + ($index + 1)"
+                        [value]="item.ItemName"
+                        (input)="renameItem(item.rowID, $any($event.target).value)" />
+                    <label class="picklist__active">
+                        <input type="checkbox" [checked]="item.IsActive" (change)="setItemActive(item.rowID, $any($event.target).checked)" />
+                        Active
+                    </label>
+                    @if (canRemove(item)) {
+                        <button type="button" class="btn-delete-row" (click)="removeItem(item.rowID)" [attr.aria-label]="'Remove ' + item.ItemName" title="Remove"></button>
+                    }
+                </div>
+            }
+        </div>
+
+        <div class="picklist__item picklist__item--add">
+            <input
+                #newItemInput
+                class="picklist__input"
+                type="text"
+                maxlength="200"
+                placeholder="New choice..."
+                aria-label="New choice"
+                [value]="newItemName()"
+                (input)="newItemName.set($any($event.target).value)"
+                (keydown.enter)="addItem(); $event.preventDefault()" />
+            <button type="button" class="btn btn-sm btn-primary-outline" (click)="addItem()"><i class="fa fa-plus"></i> Add</button>
+        </div>
+    </div>
+    <div class="modal-footer">
+        <button type="button" class="btn btn-primary" (click)="save()" [disabled]="isSaving()">Save</button>
+        <button type="button" class="btn btn-primary-outline" (click)="cancel()" [disabled]="isSaving()">Cancel</button>
+    </div>
+</div>

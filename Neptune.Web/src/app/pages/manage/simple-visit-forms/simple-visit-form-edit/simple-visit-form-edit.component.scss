@@ -1,0 +1,113 @@
+@use "/src/scss/abstracts" as *;
+
+.built-in {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+
+    &__item {
+        display: flex;
+        align-items: baseline;
+        gap: $spacing-200;
+        padding: $spacing-200 0;
+        color: $gray-400;
+
+        & + & {
+            border-top: 1px solid rgba($black, 0.05);
+        }
+    }
+
+    &__label {
+        font-weight: 600;
+        color: $black;
+    }
+}
+
+.editor {
+    &__label {
+        display: block;
+        font-weight: 600;
+        margin-top: $spacing-400;
+        padding-bottom: $spacing-100;
+
+        &:first-child {
+            margin-top: 0;
+        }
+    }
+
+    &__input {
+        width: 100%;
+        min-width: 0;
+        padding: $spacing-200 $spacing-300;
+        border: 1px solid $gray-light;
+        border-radius: 0.25rem;
+        background: $white;
+
+        &--narrow {
+            max-width: 30rem;
+        }
+
+        &--missing {
+            border-color: $red-default;
+        }
+
+        &:disabled {
+            background: $gray-lighter;
+            color: $gray-400;
+        }
+    }
+
+    &__table {
+        margin-bottom: $spacing-300;
+
+        td {
+            vertical-align: middle;
+        }
+    }
+
+    &__cell--narrow {
+        width: 1%;
+        white-space: nowrap;
+        text-align: center;
+    }
+
+    &__handle {
+        border: 0;
+        background: none;
+        color: $gray-400;
+        cursor: grab;
+        padding: $spacing-200;
+    }
+
+    &__picklist {
+        display: flex;
+        align-items: center;
+        gap: $spacing-200;
+    }
+
+    &__warning {
+        color: $red-dark;
+    }
+}
+
+// The row being dragged is lifted out of its table, so it needs its own layout.
+tr.cdk-drag-preview {
+    display: table;
+    table-layout: fixed;
+    background: $white;
+    box-shadow: 0 2px 8px rgba($black, 0.2);
+}
+
+tr.cdk-drag-placeholder {
+    opacity: 0.3;
+}
+
+.page-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: $spacing-300;
+    margin-top: $spacing-500;
+    padding-top: $spacing-400;
+    border-top: 1px solid $gray-light;
+}
