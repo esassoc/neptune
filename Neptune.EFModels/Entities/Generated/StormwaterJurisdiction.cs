@@ -46,6 +46,12 @@ public partial class StormwaterJurisdiction
     [InverseProperty("StormwaterJurisdiction")]
     public virtual ICollection<Project> Projects { get; set; } = new List<Project>();
 
+    [InverseProperty("StormwaterJurisdiction")]
+    public virtual ICollection<SimpleVisitForm> SimpleVisitForms { get; set; } = new List<SimpleVisitForm>();
+
+    [InverseProperty("StormwaterJurisdiction")]
+    public virtual ICollection<SimpleVisitPicklist> SimpleVisitPicklists { get; set; } = new List<SimpleVisitPicklist>();
+
     [ForeignKey("StateProvinceID")]
     [InverseProperty("StormwaterJurisdictions")]
     public virtual StateProvince StateProvince { get; set; } = null!;

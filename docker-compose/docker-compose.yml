@@ -4,12 +4,17 @@ services:
     build:
       context: ..
       dockerfile: Neptune.API/Dockerfile
+      args:
+        # Reads the private sitkatech NuGet feed (Schemoto.For.STJ). See CLAUDE.md.
+        pat: ${ESA_NUGET_PAT:-}
 
   neptune.externalapi:
     image: neptune/externalapi
     build:
       context: ..
       dockerfile: Neptune.ExternalAPI/Dockerfile
+      args:
+        pat: ${ESA_NUGET_PAT:-}
 
   neptune.gdalapi:
     image: neptune/gdalapi

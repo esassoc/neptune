@@ -66,6 +66,7 @@ services:
       dockerfile: Neptune.OverlayAPI/Dockerfile
       args:
         source: .
+        pat: ${ESA_NUGET_PAT:-}
     hostname: overlayapi
     environment:
       - ASPNETCORE_ENVIRONMENT=Development

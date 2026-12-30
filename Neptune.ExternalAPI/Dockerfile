@@ -8,7 +8,13 @@ EXPOSE 8081
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 ARG BUILD_CONFIGURATION=Release
+# Schemoto.For.STJ (referenced by Neptune.Models) comes from the private sitkatech Azure Artifacts
+# feed listed in NuGet.Config. `pat` is a token that can read that feed; NuGet picks it up from its
+# built-in per-source variable. This stage is not part of the final image.
+ARG pat
+ENV NuGetPackageSourceCredentials_sitkatech="Username=build;Password=${pat}"
 WORKDIR /src
+COPY ["NuGet.Config", "./"]
 COPY ["Neptune.ExternalAPI/Neptune.ExternalAPI.csproj" , "Neptune.ExternalAPI/"]
 
 RUN dotnet restore "./Neptune.ExternalAPI/./Neptune.ExternalAPI.csproj"

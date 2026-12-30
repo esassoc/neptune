@@ -133,6 +133,14 @@ public partial class NeptuneDbContext : DbContext
 
     public virtual DbSet<RegionalSubbasinStaging> RegionalSubbasinStagings { get; set; }
 
+    public virtual DbSet<SimpleVisitForm> SimpleVisitForms { get; set; }
+
+    public virtual DbSet<SimpleVisitFormResultAnswer> SimpleVisitFormResultAnswers { get; set; }
+
+    public virtual DbSet<SimpleVisitPicklist> SimpleVisitPicklists { get; set; }
+
+    public virtual DbSet<SimpleVisitPicklistItem> SimpleVisitPicklistItems { get; set; }
+
     public virtual DbSet<SourceControlBMP> SourceControlBMPs { get; set; }
 
     public virtual DbSet<SourceControlBMPAttribute> SourceControlBMPAttributes { get; set; }
@@ -813,6 +821,48 @@ public partial class NeptuneDbContext : DbContext
         modelBuilder.Entity<RegionalSubbasinStaging>(entity =>
         {
             entity.HasKey(e => e.RegionalSubbasinStagingID).HasName("PK_RegionalSubbasinStaging_RegionalSubbasinStagingID");
+        });
+
+        modelBuilder.Entity<SimpleVisitForm>(entity =>
+        {
+            entity.HasKey(e => e.SimpleVisitFormID).HasName("PK_SimpleVisitForm_SimpleVisitFormID");
+
+            entity.HasIndex(e => new { e.StormwaterJurisdictionID, e.SimpleVisitFormTypeID }, "AK_SimpleVisitForm_OneDraftPerJurisdictionAndFormType")
+                .IsUnique()
+                .HasFilter("([PublishedDate] IS NULL)");
+
+            entity.HasOne(d => d.CreatePerson).WithMany(p => p.SimpleVisitFormCreatePeople)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_SimpleVisitForm_Person_CreatePersonID_PersonID");
+
+            entity.HasOne(d => d.PublishedPerson).WithMany(p => p.SimpleVisitFormPublishedPeople).HasConstraintName("FK_SimpleVisitForm_Person_PublishedPersonID_PersonID");
+
+            entity.HasOne(d => d.StormwaterJurisdiction).WithMany(p => p.SimpleVisitForms).OnDelete(DeleteBehavior.ClientSetNull);
+
+            entity.HasOne(d => d.UpdatePerson).WithMany(p => p.SimpleVisitFormUpdatePeople).HasConstraintName("FK_SimpleVisitForm_Person_UpdatePersonID_PersonID");
+        });
+
+        modelBuilder.Entity<SimpleVisitFormResultAnswer>(entity =>
+        {
+            entity.HasKey(e => e.SimpleVisitFormResultAnswerID).HasName("PK_SimpleVisitFormResultAnswer_SimpleVisitFormResultAnswerID");
+        });
+
+        modelBuilder.Entity<SimpleVisitPicklist>(entity =>
+        {
+            entity.HasKey(e => e.SimpleVisitPicklistID).HasName("PK_SimpleVisitPicklist_SimpleVisitPicklistID");
+
+            entity.HasOne(d => d.CreatePerson).WithMany(p => p.SimpleVisitPicklistCreatePeople)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_SimpleVisitPicklist_Person_CreatePersonID_PersonID");
+
+            entity.HasOne(d => d.StormwaterJurisdiction).WithMany(p => p.SimpleVisitPicklists).OnDelete(DeleteBehavior.ClientSetNull);
+
+            entity.HasOne(d => d.UpdatePerson).WithMany(p => p.SimpleVisitPicklistUpdatePeople).HasConstraintName("FK_SimpleVisitPicklist_Person_UpdatePersonID_PersonID");
+        });
+
+        modelBuilder.Entity<SimpleVisitPicklistItem>(entity =>
+        {
+            entity.HasKey(e => e.SimpleVisitPicklistItemID).HasName("PK_SimpleVisitPicklistItem_SimpleVisitPicklistItemID");
         });
 
         modelBuilder.Entity<SourceControlBMP>(entity =>

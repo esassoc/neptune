@@ -18,6 +18,9 @@
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
+    <!-- The schema model and validation behind Simple Visit Forms (NPT-1147). From the private
+         sitkatech feed (see NuGet.Config); the version Qanat pins. -->
+    <PackageReference Include="Schemoto.For.STJ" Version="3.0.0-CI-20250822-200303" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Neptune.Common\Neptune.Common.csproj" />

@@ -4,3 +4,6 @@ services:
     build:
       context: ..
       dockerfile: Neptune.OverlayAPI/Dockerfile
+      args:
+        # Reads the private sitkatech NuGet feed (Schemoto.For.STJ). See CLAUDE.md.
+        pat: ${ESA_NUGET_PAT:-}

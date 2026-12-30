@@ -98,4 +98,6 @@ GO
 GO
 :r ".\046 - NPT-1165 Drop the NeptuneGeo database user.sql"
 GO
+:r ".\047 - NPT-1147 Seed Manage Simple Visit Forms rich text.sql"
+GO
 

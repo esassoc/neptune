@@ -27,6 +27,10 @@ variables:
   # domainExternalApi: 'externalapi-neptune.esa-$(Environment).sitkatech.com'
   # domainWeb: 'neptune-web.esa-$(Environment).sitkatech.com'
 
+  # The sitkatech Azure Artifacts feed, which supplies Schemoto.For.STJ (NPT-1147). The image
+  # builds read it with the ESA_NUGET_PAT secret; the test job with the pipeline's own identity.
+  sitkatechAzureNugetFeed: 'afd3f239-bf1b-4194-b53c-4a5d9e6507d9'
+
   nereidTag: 'v0.11.0'
   nereidDataTag: '2023.11.08'
 
@@ -77,6 +81,8 @@ stages:
       inputs:
         command: restore
         projects: 'Neptune.Tests/Neptune.Tests.csproj'
+        feedsToUse: 'select'
+        vstsFeed: '$(sitkatechAzureNugetFeed)'
         
     - task: DotNetCoreCLI@2
       displayName: 'dotnet test'
@@ -134,7 +140,9 @@ stages:
         subscription: '$(azureSubscription)'
         containerRegistry: '$(kv-containerRegistry)'
         dockerComposeFile: 'docker-compose/docker-compose.yml'
-        dockerComposeFileArgs: 'env=$(environment)'
+        dockerComposeFileArgs: |
+          env=$(environment)
+          ESA_NUGET_PAT=$(ESA_NUGET_PAT)
         additionalImageTags: |
           $(Build.BuildNumber)-$(environment)
         includeLatestTag: true
@@ -197,7 +205,9 @@ stages:
         subscription: '$(azureSubscription)'
         containerRegistry: '$(kv-containerRegistry)'
         dockerComposeFile: 'docker-compose/docker-compose.overlayapi.yml'
-        dockerComposeFileArgs: 'env=$(environment)'
+        dockerComposeFileArgs: |
+          env=$(environment)
+          ESA_NUGET_PAT=$(ESA_NUGET_PAT)
         additionalImageTags: |
           $(Build.BuildNumber)-$(environment)
         includeLatestTag: true

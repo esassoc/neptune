@@ -1,4 +1,4 @@
-.PHONY: help auth start stop api gdalapi overlayapi web api-test web-test web-build web-lint database download restore build scaffold gen-models
+.PHONY: help auth packages start stop api gdalapi overlayapi web api-test web-test web-build web-lint database download restore build scaffold gen-models
 
 WORKSPACE := /workspace
 BUILD_DIR := $(WORKSPACE)/Build
@@ -28,6 +28,9 @@ help: ## Show available targets
 
 auth: ## One-time sign-in to Azure (az) + GitHub (gh); persists in shared volumes
 	cd $(BUILD_DIR) && bash auth.sh
+
+packages: ## Restore .NET packages (signs in to the private NuGet feed with your az login)
+	cd $(BUILD_DIR) && bash dotnet-restore.sh
 
 # --- App ---
 

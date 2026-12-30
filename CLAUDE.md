@@ -166,6 +166,17 @@ Configured with SQL Server storage, 1 worker, 0 auto-retries. Dashboard at `/han
 
 Secrets loaded from a JSON file path specified by `SECRET_PATH` environment variable, overriding `appsettings.json`. For test config, see `Neptune.Tests/environment.json`.
 
+#### Restoring the private Schemoto package (NPT-1147)
+
+`Neptune.EFModels` references `Schemoto.For.STJ`, the schema model behind Simple Visit Forms. It comes from the private `sitkatech` Azure Artifacts feed listed in the root `NuGet.Config`; every other package comes from nuget.org (`packageSourceMapping`). The feed is only contacted when the package isn't in your local cache yet (first restore, or a version change). Without sign-in that restore fails with a 401. You need Reader access on the feed.
+
+- **Windows, native:** sign in with `az login`, then in Git Bash run `. Build/nuget-feed-auth.sh && neptune_nuget_feed_auth && dotnet restore Neptune.sln`. Visual Studio signs in to the feed itself.
+- **Devcontainer:** `make auth` once, then `make packages`. Container creation skips the .NET restore, with a message, if you aren't signed in yet.
+- **Local image builds** (`docker compose build`, not Visual Studio's Fast Mode): set `ESA_NUGET_PAT` in `docker-compose/.env` to a token that can read the feed. The API, External API and Overlay API Dockerfiles take it as the `pat` build argument.
+- **Pipeline:** the image builds pass `$(ESA_NUGET_PAT)`; the test job restores with the pipeline's own identity (`vstsFeed`).
+
+No token is stored in the repo. `nuget-feed-auth.sh` asks `az` for a one-hour token and hands it to NuGet in an environment variable.
+
 #### Renewing the Anthropic API key
 
 QA and Prod share **one** Anthropic API key. Local development doesn't use it at all (see "Local AI extraction" below). It **expires every 12 months** — current key expires **2027-03-01** (there's a team calendar reminder) — and when it lapses, both environments break at once. An expired key fails every AI extraction with a 401; users see the generic "AI extraction is temporarily unavailable" message and the `Neptune Anthropic API account issue` Datadog monitor alerts (NPT-1131).
@@ -206,6 +217,7 @@ Locally, WQMP AI extraction goes through **your own Claude Code login**, not an 
 - **OnlandVisualTrashAssessment** — field assessment campaign with observations and photos
 - **LandUseBlock** — zoning area with land use type, trash generation rates, permit type (Phase1MS4 filtering is important)
 - **Person** — user account linked to Auth0 via `GlobalID`, has Role and StormwaterJurisdiction assignments
+- **SimpleVisitForm** — one version of a jurisdiction's Simple Assessment or Simple Maintenance form (NPT-1147): its Result answers (`SimpleVisitFormResultAnswer`, each mapped to Pass / Fail / Not Assessable) and its custom fields, stored as a Schemoto schema. One draft at most (`PublishedDate IS NULL`); a published version is never changed. Picklist fields use the jurisdiction's `SimpleVisitPicklist` lists, which are looked up live. Logic is in `SimpleVisitForms.cs` / `SimpleVisitPicklists.cs`
 
 All major entities include audit fields: `CreatePersonID`, `CreateDate`, `UpdatePersonID`, `UpdateDate`.
 
