@@ -109,9 +109,17 @@ public static partial class SimpleVisitPicklists
     /// <summary>Picklists aren't versioned; every field refers to version 1.</summary>
     public const int PicklistVersion = 1;
 
+    public const int MaxItemCount = 500;
+
     public static async Task<List<ErrorMessage>> ValidateUpsertAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, int? simpleVisitPicklistID, SimpleVisitPicklistUpsertDto upsertDto)
     {
         var errors = new List<ErrorMessage>();
+
+        if (upsertDto.Items.Count > MaxItemCount)
+        {
+            errors.Add(new ErrorMessage("Items", $"A picklist can have at most {MaxItemCount} choices."));
+            return errors;
+        }
 
         // The annotations check each choice but pass over a null one, and a blank name.
         if (upsertDto.Items.Any(x => x == null || string.IsNullOrWhiteSpace(x.ItemName)))

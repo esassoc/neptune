@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Neptune.EFModels.Schemoto;
 using Neptune.Models.DataTransferObjects;
@@ -39,6 +40,16 @@ public static partial class SimpleVisitForms
 
     public const int MaxCustomFieldCount = 100;
     public const int MaxCustomFieldLabelLength = 200;
+    public const int MaxResultAnswerCount = 50;
+
+    /// <summary>
+    /// Every decimal field is stored with these, whatever a request sends, so a published decimal
+    /// field can't come back at another precision or scale.
+    /// </summary>
+    public const int DecimalFieldPrecision = 10;
+    public const int DecimalFieldScale = 2;
+
+    private const int LockNotGrantedErrorNumber = 51000;
 
     public static bool IsFormType(int simpleVisitFormTypeID)
     {
@@ -163,19 +174,28 @@ public static partial class SimpleVisitForms
     /// check and the write that relies on it can't be separated by someone else's write: a save
     /// can't land on a version that was published a moment ago, and two saves can't both create
     /// the draft. Joins the caller's transaction when there is one (the tests' rollback).
+    /// Throws <see cref="SimpleVisitFormsBusyException"/> when the lock isn't granted.
     /// </summary>
     public static async Task<T> RunLockedAsync<T>(NeptuneDbContext dbContext, int stormwaterJurisdictionID, Func<Task<T>> work)
     {
         var outerTransaction = dbContext.Database.CurrentTransaction;
         await using var ownTransaction = outerTransaction == null ? await dbContext.Database.BeginTransactionAsync() : null;
 
-        // sp_getapplock reports a timeout through its return value, not an error.
+        // sp_getapplock reports a lock it didn't grant (timed out, cancelled, chosen as a deadlock
+        // victim) through its return value, not an error.
         var resource = $"SimpleVisitForms-{stormwaterJurisdictionID}";
-        await dbContext.Database.ExecuteSqlInterpolatedAsync($"""
-            DECLARE @lockResult int;
-            EXEC @lockResult = sp_getapplock @Resource = {resource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 30000;
-            IF @lockResult < 0 THROW 51000, 'Timed out waiting for another change to this jurisdiction''s Simple Visit Forms.', 1;
-            """);
+        try
+        {
+            await dbContext.Database.ExecuteSqlInterpolatedAsync($"""
+                DECLARE @lockResult int;
+                EXEC @lockResult = sp_getapplock @Resource = {resource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 30000;
+                IF @lockResult < 0 THROW 51000, 'The Simple Visit Forms lock was not granted.', 1;
+                """);
+        }
+        catch (SqlException exception) when (exception.Number == LockNotGrantedErrorNumber)
+        {
+            throw new SimpleVisitFormsBusyException(exception);
+        }
 
         var result = await work();
         if (ownTransaction != null)
@@ -285,6 +305,12 @@ public static partial class SimpleVisitForms
         }
         else
         {
+            if (answers.Count > MaxResultAnswerCount)
+            {
+                errors.Add(new ErrorMessage("ResultAnswers", $"The Result question can have at most {MaxResultAnswerCount} answers."));
+                return errors;
+            }
+
             if (answers.Any(x => x == null || string.IsNullOrWhiteSpace(x.AnswerLabel)))
             {
                 errors.Add(new ErrorMessage("ResultAnswers", "Every Result answer needs a label."));
@@ -388,7 +414,19 @@ public static partial class SimpleVisitForms
         return (await GetByIDAsync(dbContext, stormwaterJurisdictionID, simpleVisitFormTypeID, draft.SimpleVisitFormID))!;
     }
 
-    /// <summary>Discards the draft. Returns false when there was none. Published versions are untouched.</summary>
+    /// <summary>
+    /// Discards the draft under the jurisdiction's lock, so it can't be removed between another
+    /// request's check and its write. Returns false when there was none.
+    /// </summary>
+    public static async Task<bool> DiscardDraftAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, int simpleVisitFormTypeID)
+    {
+        return await RunLockedAsync(dbContext, stormwaterJurisdictionID, () => DeleteDraftAsync(dbContext, stormwaterJurisdictionID, simpleVisitFormTypeID));
+    }
+
+    /// <summary>
+    /// Discards the draft. Returns false when there was none. Published versions are untouched.
+    /// The API calls this through <see cref="DiscardDraftAsync"/>, which holds the lock.
+    /// </summary>
     public static async Task<bool> DeleteDraftAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, int simpleVisitFormTypeID)
     {
         var deleted = await dbContext.SimpleVisitForms
@@ -666,8 +704,9 @@ public static partial class SimpleVisitForms
         var nullable = field.DataType.Nullable;
         BaseDataType dataType = field.DataType switch
         {
-            DomainReferenceType x => new DomainReferenceType { Nullable = nullable, DomainCanonicalName = x.DomainCanonicalName, Version = SimpleVisitPicklists.PicklistVersion, MinCount = x.MinCount > 0 ? 1 : null, MaxCount = 1 },
-            DecimalType x => new DecimalType { Nullable = nullable, Precision = x.Precision, Scale = x.Scale },
+            // Required is Nullable alone; a picklist field's MinCount follows it, so the two can't disagree.
+            DomainReferenceType x => new DomainReferenceType { Nullable = nullable, DomainCanonicalName = x.DomainCanonicalName, Version = SimpleVisitPicklists.PicklistVersion, MinCount = nullable ? null : 1, MaxCount = 1 },
+            DecimalType => new DecimalType { Nullable = nullable, Precision = DecimalFieldPrecision, Scale = DecimalFieldScale },
             StringType => new StringType { Nullable = nullable },
             IntegerType => new IntegerType { Nullable = nullable },
             DateType => new DateType { Nullable = nullable },
@@ -704,3 +743,10 @@ public static partial class SimpleVisitForms
 
 /// <summary>The outcome of saving or publishing a draft: the form, or the reasons it was refused.</summary>
 public record SimpleVisitFormSaveResult(List<ErrorMessage> Errors, SimpleVisitFormDto? Form);
+
+/// <summary>
+/// The jurisdiction's Simple Visit Forms lock wasn't granted, because another change held it for too
+/// long or the wait was cut short. Nothing was written, and trying again is safe.
+/// </summary>
+public class SimpleVisitFormsBusyException(Exception innerException)
+    : Exception("Someone else is changing this jurisdiction's Simple Visit Forms right now. Nothing was saved. Try again in a moment.", innerException);

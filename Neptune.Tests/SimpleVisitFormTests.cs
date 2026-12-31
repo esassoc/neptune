@@ -768,6 +768,35 @@ namespace Neptune.Tests
             Assert.IsFalse((await SimpleVisitPicklists.DeleteIfUnusedAsync(_dbContext, _jurisdictionID, picklistID)).Found, "Deleting it again is not found, not a failure.");
         }
 
+        [TestMethod]
+        public async Task SaveDraft_StoresEveryDecimalFieldAtOnePrecision_AndOneMarkerOfRequired()
+        {
+            var picklist = await CreatePicklistAsync(_jurisdictionID, "Activities", "Sweep", "Vacuum");
+            var disagreeing = Picklist(picklist.CanonicalName, required: false);
+            disagreeing.MinCount = 1;
+            var draft = await SaveDraftAsync(_jurisdictionID, Maintenance, Upsert(SchemaJson(
+                Field("Cubic Yards", "cubic-yards", new DecimalType { Nullable = true, Precision = 18, Scale = 6 }),
+                Field("Activity", "activity", disagreeing))));
+
+            var fields = SimpleVisitForms.FieldsOf(SimpleVisitForms.DeserializeSchema(draft.CustomFieldSchemaJson));
+            var storedDecimal = (DecimalType)fields[0].DataType;
+            Assert.AreEqual(SimpleVisitForms.DecimalFieldPrecision, storedDecimal.Precision);
+            Assert.AreEqual(SimpleVisitForms.DecimalFieldScale, storedDecimal.Scale);
+            var storedPicklist = (DomainReferenceType)fields[1].DataType;
+            Assert.IsTrue(storedPicklist.Nullable);
+            Assert.IsNull(storedPicklist.MinCount, "Optional means optional in both places.");
+        }
+
+        [TestMethod]
+        public async Task Validate_RefusesTooManyAnswersOrChoices()
+        {
+            var tooManyAnswers = Enumerable.Range(1, SimpleVisitForms.MaxResultAnswerCount + 1).Select(x => Answer($"Answer {x}", SimpleVisitResultEnum.Pass)).ToArray();
+            Assert.IsTrue((await SimpleVisitForms.ValidateDraftAsync(_dbContext, _jurisdictionID, Assessment, Upsert(null, null, tooManyAnswers))).Any(x => x.Message.Contains("at most")));
+
+            var tooManyChoices = new SimpleVisitPicklistUpsertDto { PicklistName = "Big", Items = Enumerable.Range(1, SimpleVisitPicklists.MaxItemCount + 1).Select(x => new SimpleVisitPicklistItemUpsertDto { ItemName = $"Choice {x}" }).ToList() };
+            Assert.IsTrue((await SimpleVisitPicklists.ValidateUpsertAsync(_dbContext, _jurisdictionID, null, tooManyChoices)).Any(x => x.Message.Contains("at most")));
+        }
+
         #endregion
 
         #region Authorization
