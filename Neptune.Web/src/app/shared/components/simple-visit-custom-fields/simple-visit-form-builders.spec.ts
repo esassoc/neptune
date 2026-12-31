@@ -223,6 +223,13 @@ describe("apiErrorMessages", () => {
         expect(apiErrorMessages({ status: 409, error: body }, "Could not save.")).toEqual(["Could not save."]);
     });
 
+    it("reads a busy answer, and names a refusal for lack of permission", () => {
+        expect(apiErrorMessages({ status: 409, error: { Busy: ["Someone else is changing this. Try again in a moment."] } }, "x")).toEqual([
+            "Someone else is changing this. Try again in a moment.",
+        ]);
+        expect(apiErrorMessages({ status: 403, error: null }, "Could not save.")).toEqual(["You are not authorized to do this."]);
+    });
+
     it("falls back when the body has no message", () => {
         expect(apiErrorMessages({ error: null }, "Could not save.")).toEqual(["Could not save."]);
         expect(apiErrorMessages({ error: { status: 500 } }, "Could not save.")).toEqual(["Could not save."]);

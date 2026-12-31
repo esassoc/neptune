@@ -303,15 +303,18 @@ export class SimpleVisitFormsComponent implements OnInit {
     public openPicklistModal(picklist: SimpleVisitPicklistDto | null): void {
         const data: SimpleVisitPicklistModalData = { jurisdictionID: this.jurisdictionID()!, picklist };
         this.dialogService
-            .open(SimpleVisitPicklistModalComponent, { data, size: "sm" })
+            // Only Save and Cancel close it: Escape or a click outside would drop the choices typed so far.
+            .open(SimpleVisitPicklistModalComponent, { data, size: "sm", enableClose: false })
             .afterClosed$.pipe(takeUntilDestroyed(this.destroyRef))
             .subscribe((saved) => {
                 if (saved) {
                     this.alertService.clearAlerts();
                     this.errors.set([]);
                     this.alertService.pushAlert(new Alert(`The picklist "${escapeHtml(saved.PicklistName ?? "")}" was saved.`, AlertContext.Success));
-                    this.load();
                 }
+                // Also after Cancel: a save that was refused because the list changed or was deleted
+                // elsewhere leaves this page showing the old list until it loads again.
+                this.load();
             });
     }
 

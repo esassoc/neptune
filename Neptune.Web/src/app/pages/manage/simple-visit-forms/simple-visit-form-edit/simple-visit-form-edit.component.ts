@@ -97,6 +97,8 @@ export class SimpleVisitFormEditComponent implements OnInit, IDeactivateComponen
     /** Every field any published version has had; the server refuses a change of type or picklist for these names. */
     private publishedFields: SimpleVisitFormPublishedFieldDto[] = [];
     private builtInQuestions = signal<SimpleVisitFormBuiltInQuestionDto[]>([]);
+    /** The draft this page's edits were made from; null when it started from the published form. Sent with every save. */
+    private expectedDraftID: number | null = null;
 
     public isLoading = signal(true);
     public loadFailed = signal(false);
@@ -150,6 +152,7 @@ export class SimpleVisitFormEditComponent implements OnInit, IDeactivateComponen
 
     private apply(form: SimpleVisitFormDto, isDraft: boolean): void {
         this.hasDraft.set(isDraft);
+        this.expectedDraftID = isDraft ? (form.SimpleVisitFormID ?? null) : null;
         this.versionNumber.set(isDraft ? (form.VersionNumber ?? null) : (form.VersionNumber ?? 0) + 1);
         this.builtInQuestions.set(form.BuiltInQuestions ?? []);
         this.resultQuestionLabel.set(form.ResultQuestionLabel ?? "Result");
@@ -273,7 +276,7 @@ export class SimpleVisitFormEditComponent implements OnInit, IDeactivateComponen
     public addPicklist(forFieldRowID: number | null = null): void {
         const data: SimpleVisitPicklistModalData = { jurisdictionID: Number(this.jurisdictionID), picklist: null };
         this.dialogService
-            .open(SimpleVisitPicklistModalComponent, { data, size: "sm" })
+            .open(SimpleVisitPicklistModalComponent, { data, size: "sm", enableClose: false })
             .afterClosed$.pipe(takeUntilDestroyed(this.destroyRef))
             .subscribe((saved) => {
                 if (!saved) {
@@ -320,6 +323,7 @@ export class SimpleVisitFormEditComponent implements OnInit, IDeactivateComponen
         );
         const label = this.resultQuestionLabel().trim();
         const dto = new SimpleVisitFormUpsertDto({
+            ExpectedDraftID: this.expectedDraftID,
             ResultQuestionLabel: this.isAssessment() && label ? label : null,
             ResultAnswers: toResultAnswerUpserts(answers),
             CustomFieldSchemaJson: buildCustomFieldSchemaJson(Number(this.simpleVisitFormTypeID), fields),
@@ -343,23 +347,38 @@ export class SimpleVisitFormEditComponent implements OnInit, IDeactivateComponen
                     this.isSaving.set(false);
                     this.errors.set(apiErrorMessages(error, "The draft could not be saved."));
                     window.scrollTo({ top: 0, behavior: "smooth" });
-                    this.refreshPublishedFields();
+                    this.catchUpAfterRefusedSave();
                 },
             });
     }
 
     /**
-     * After a refused save, asks again which fields are published. The draft being edited may have
-     * been published from another tab since this page loaded; without this the page would go on
-     * treating its fields as free to rename or retype, and every further save would be refused.
-     * The rows keep what was typed, except that a newly locked field goes back to its published type and picklist.
+     * After a refused save, catches the page up with the server: which draft there is now, and
+     * which fields are published. The draft being edited may have been published or discarded
+     * from another tab, or by someone else, since this page loaded; the API refuses a save made
+     * from a draft that is no longer the draft. Without this, every further save would be refused
+     * too and the only way out would be a reload that loses the edits.
+     *
+     * The rows keep what was typed, with two exceptions: a field that is now published goes back
+     * to its published type and picklist (both locked from here on), and a Result answer whose key
+     * went with a discarded draft becomes a new answer.
      */
-    private refreshPublishedFields(): void {
-        this.simpleVisitFormService
-            .getPublishedSimpleVisitForm(Number(this.jurisdictionID), Number(this.simpleVisitFormTypeID))
+    private catchUpAfterRefusedSave(): void {
+        const jurisdictionID = Number(this.jurisdictionID);
+        const simpleVisitFormTypeID = Number(this.simpleVisitFormTypeID);
+        forkJoin({
+            published: this.simpleVisitFormService.getPublishedSimpleVisitForm(jurisdictionID, simpleVisitFormTypeID),
+            draft: this.simpleVisitFormService.getDraftSimpleVisitForm(jurisdictionID, simpleVisitFormTypeID),
+        })
             .pipe(takeUntilDestroyed(this.destroyRef))
             .subscribe({
-                next: (published) => {
+                next: ({ published, draft }) => {
+                    const draftID = draft?.SimpleVisitFormID ?? null;
+                    const draftChanged = draftID !== this.expectedDraftID;
+                    this.expectedDraftID = draftID;
+                    this.hasDraft.set(draft != null);
+                    this.versionNumber.set(draft ? (draft.VersionNumber ?? null) : (published.VersionNumber ?? 0) + 1);
+
                     this.publishedFields = published.PublishedFields ?? [];
                     let newlyLocked = false;
                     this.fields.update((fields) =>
@@ -369,8 +388,6 @@ export class SimpleVisitFormEditComponent implements OnInit, IDeactivateComponen
                                 return { ...x, isPublished: false };
                             }
                             newlyLocked = newlyLocked || !x.isPublished;
-                            // Back to the published type and picklist: their controls are locked from here on, so a
-                            // change made before the lock could not be undone by hand.
                             return {
                                 ...x,
                                 isPublished: true,
@@ -379,11 +396,24 @@ export class SimpleVisitFormEditComponent implements OnInit, IDeactivateComponen
                             };
                         })
                     );
+
+                    // A key the server no longer knows would be refused on every save.
+                    const knownAnswerKeys = new Set([...(published.ResultAnswers ?? []), ...(draft?.ResultAnswers ?? [])].map((x) => x.AnswerKey));
+                    this.answers.update((answers) => answers.map((x) => (x.AnswerKey && !knownAnswerKeys.has(x.AnswerKey) ? { ...x, AnswerKey: null } : x)));
+
+                    const notes: string[] = [];
+                    if (draftChanged) {
+                        notes.push(
+                            draft
+                                ? `Your edits are still on this page. There is now another draft of version ${draft.VersionNumber}; saving again replaces it with what is here.`
+                                : `Your edits are still on this page. Check them, then save again to start a draft of version ${this.versionNumber()}.`
+                        );
+                    }
                     if (newlyLocked) {
-                        this.errors.update((errors) => [
-                            ...errors,
-                            "This form was published while you were editing it. Fields that are now published are back to their published type and picklist, which can't change. Your other edits are still here.",
-                        ]);
+                        notes.push("Fields that are now published are back to their published type and picklist, which can't change.");
+                    }
+                    if (notes.length > 0) {
+                        this.errors.update((errors) => [...errors, ...notes]);
                     }
                 },
                 // The message from the refused save is already on the page.

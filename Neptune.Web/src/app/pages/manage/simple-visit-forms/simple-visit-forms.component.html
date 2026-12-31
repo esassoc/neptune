@@ -155,6 +155,7 @@
                                                 type="button"
                                                 class="btn btn-sm btn-primary-outline"
                                                 (click)="openPicklistModal(picklist)"
+                                                [disabled]="isWorking() || isLoading()"
                                                 [attr.aria-label]="'Edit picklist ' + picklist.PicklistName">
                                                 Edit
                                             </button>
@@ -175,7 +176,9 @@
                     } @else {
                         <p>This jurisdiction has no picklists yet.</p>
                     }
-                    <button type="button" class="btn btn-sm btn-primary-outline" (click)="openPicklistModal(null)"><i class="fa fa-plus"></i> Add picklist</button>
+                    <button type="button" class="btn btn-sm btn-primary-outline" (click)="openPicklistModal(null)" [disabled]="isWorking() || isLoading()">
+                        <i class="fa fa-plus"></i> Add picklist
+                    </button>
                 </div>
             </div>
         </div>

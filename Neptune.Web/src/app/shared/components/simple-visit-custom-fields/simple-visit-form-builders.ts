@@ -253,6 +253,9 @@ export function apiErrorMessages(error: any, fallback: string): string[] {
     if (error?.status >= 500) {
         return [fallback];
     }
+    if (error?.status === 403) {
+        return ["You are not authorized to do this."];
+    }
     const body = error?.error;
     if (typeof body === "string" && body.trim()) {
         return [body];
