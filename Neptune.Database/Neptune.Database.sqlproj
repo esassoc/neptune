@@ -453,6 +453,15 @@
     <None Include="Scripts\ReleaseScripts\046 - NPT-1165 Drop the NeptuneGeo database user.sql" />
     <Build Include="dbo\Tables\dbo.WaterQualityManagementPlanExtractionResult.sql" />
     <Build Include="dbo\Tables\dbo.AITokenUsage.sql" />
+    <Build Include="dbo\Tables\dbo.SimpleVisitFormType.sql" />
+    <Build Include="dbo\Tables\dbo.SimpleVisitResult.sql" />
+    <Build Include="dbo\Tables\dbo.SimpleVisitForm.sql" />
+    <Build Include="dbo\Tables\dbo.SimpleVisitFormResultAnswer.sql" />
+    <Build Include="dbo\Tables\dbo.SimpleVisitPicklist.sql" />
+    <Build Include="dbo\Tables\dbo.SimpleVisitPicklistItem.sql" />
+    <None Include="Scripts\LookupTables\dbo.SimpleVisitFormType.sql" />
+    <None Include="Scripts\LookupTables\dbo.SimpleVisitResult.sql" />
+    <None Include="Scripts\ReleaseScripts\047 - NPT-1147 Seed Manage Simple Visit Forms rich text.sql" />
   </ItemGroup>
   <ItemGroup>
     <RefactorLog Include="Neptune.Database.refactorlog" />

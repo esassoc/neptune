@@ -4,3 +4,11 @@ services:
     build:
       context: ..
       dockerfile: Neptune.OverlayAPI/Dockerfile
+      secrets:
+        - nuget_pat
+
+secrets:
+  # The token that reads the private sitkatech NuGet feed (Schemoto.For.STJ), taken from the
+  # ESA_NUGET_PAT environment variable or docker-compose/.env. See CLAUDE.md.
+  nuget_pat:
+    environment: ESA_NUGET_PAT

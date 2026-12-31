@@ -35,6 +35,8 @@ api/project.service.ts
 api/regional-subbasin-revision-request.service.ts
 api/regional-subbasin.service.ts
 api/search.service.ts
+api/simple-visit-form.service.ts
+api/simple-visit-picklist.service.ts
 api/stormwater-jurisdiction.service.ts
 api/support-request.service.ts
 api/system-info.service.ts
@@ -213,6 +215,17 @@ model/regional-subbasin-revision-request-upsert-dto.ts
 model/reporting-year-simple-dto.ts
 model/search-record-dto.ts
 model/serving-mode.ts
+model/simple-visit-form-built-in-question-dto.ts
+model/simple-visit-form-dto.ts
+model/simple-visit-form-published-field-dto.ts
+model/simple-visit-form-result-answer-dto.ts
+model/simple-visit-form-result-answer-upsert-dto.ts
+model/simple-visit-form-simple-dto.ts
+model/simple-visit-form-upsert-dto.ts
+model/simple-visit-picklist-dto.ts
+model/simple-visit-picklist-item-dto.ts
+model/simple-visit-picklist-item-upsert-dto.ts
+model/simple-visit-picklist-upsert-dto.ts
 model/sizing-basis-type-dto.ts
 model/source-control-bmp-dto.ts
 model/source-control-bmp-upsert-dto.ts

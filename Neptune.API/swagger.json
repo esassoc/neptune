@@ -7915,6 +7915,628 @@
         }
       }
     },
+    "/jurisdictions/{jurisdictionID}/simple-visit-forms/{simpleVisitFormTypeID}/versions": {
+      "get": {
+        "tags": [
+          "SimpleVisitForm"
+        ],
+        "operationId": "ListVersions_SimpleVisitForm",
+        "parameters": [
+          {
+            "name": "jurisdictionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "simpleVisitFormTypeID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SimpleVisitFormSimpleDto"
+                  }
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SimpleVisitFormSimpleDto"
+                  }
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SimpleVisitFormSimpleDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jurisdictions/{jurisdictionID}/simple-visit-forms/{simpleVisitFormTypeID}/versions/{simpleVisitFormID}": {
+      "get": {
+        "tags": [
+          "SimpleVisitForm"
+        ],
+        "operationId": "GetVersion_SimpleVisitForm",
+        "parameters": [
+          {
+            "name": "jurisdictionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "simpleVisitFormTypeID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "simpleVisitFormID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleVisitFormDto"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleVisitFormDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleVisitFormDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jurisdictions/{jurisdictionID}/simple-visit-forms/{simpleVisitFormTypeID}/published": {
+      "get": {
+        "tags": [
+          "SimpleVisitForm"
+        ],
+        "operationId": "GetPublished_SimpleVisitForm",
+        "parameters": [
+          {
+            "name": "jurisdictionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "simpleVisitFormTypeID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleVisitFormDto"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleVisitFormDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleVisitFormDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jurisdictions/{jurisdictionID}/simple-visit-forms/{simpleVisitFormTypeID}/draft": {
+      "get": {
+        "tags": [
+          "SimpleVisitForm"
+        ],
+        "operationId": "GetDraft_SimpleVisitForm",
+        "parameters": [
+          {
+            "name": "jurisdictionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "simpleVisitFormTypeID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleVisitFormDto"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleVisitFormDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleVisitFormDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "SimpleVisitForm"
+        ],
+        "operationId": "UpsertDraft_SimpleVisitForm",
+        "parameters": [
+          {
+            "name": "jurisdictionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "simpleVisitFormTypeID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimpleVisitFormUpsertDto"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimpleVisitFormUpsertDto"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimpleVisitFormUpsertDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleVisitFormDto"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleVisitFormDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleVisitFormDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "SimpleVisitForm"
+        ],
+        "operationId": "DeleteDraft_SimpleVisitForm",
+        "parameters": [
+          {
+            "name": "jurisdictionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "simpleVisitFormTypeID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/jurisdictions/{jurisdictionID}/simple-visit-forms/{simpleVisitFormTypeID}/draft/publish": {
+      "post": {
+        "tags": [
+          "SimpleVisitForm"
+        ],
+        "operationId": "PublishDraft_SimpleVisitForm",
+        "parameters": [
+          {
+            "name": "jurisdictionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "simpleVisitFormTypeID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleVisitFormDto"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleVisitFormDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleVisitFormDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jurisdictions/{jurisdictionID}/simple-visit-picklists": {
+      "get": {
+        "tags": [
+          "SimpleVisitPicklist"
+        ],
+        "operationId": "List_SimpleVisitPicklist",
+        "parameters": [
+          {
+            "name": "jurisdictionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SimpleVisitPicklistDto"
+                  }
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SimpleVisitPicklistDto"
+                  }
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SimpleVisitPicklistDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "SimpleVisitPicklist"
+        ],
+        "operationId": "Create_SimpleVisitPicklist",
+        "parameters": [
+          {
+            "name": "jurisdictionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimpleVisitPicklistUpsertDto"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimpleVisitPicklistUpsertDto"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimpleVisitPicklistUpsertDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleVisitPicklistDto"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleVisitPicklistDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleVisitPicklistDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jurisdictions/{jurisdictionID}/simple-visit-picklists/{simpleVisitPicklistID}": {
+      "get": {
+        "tags": [
+          "SimpleVisitPicklist"
+        ],
+        "operationId": "Get_SimpleVisitPicklist",
+        "parameters": [
+          {
+            "name": "jurisdictionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "simpleVisitPicklistID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleVisitPicklistDto"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleVisitPicklistDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleVisitPicklistDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "SimpleVisitPicklist"
+        ],
+        "operationId": "Update_SimpleVisitPicklist",
+        "parameters": [
+          {
+            "name": "jurisdictionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "simpleVisitPicklistID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimpleVisitPicklistUpsertDto"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimpleVisitPicklistUpsertDto"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimpleVisitPicklistUpsertDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleVisitPicklistDto"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleVisitPicklistDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleVisitPicklistDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "SimpleVisitPicklist"
+        ],
+        "operationId": "Delete_SimpleVisitPicklist",
+        "parameters": [
+          {
+            "name": "jurisdictionID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "simpleVisitPicklistID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/jurisdictions": {
       "get": {
         "tags": [
@@ -21704,6 +22326,362 @@
         ],
         "type": "string"
       },
+      "SimpleVisitFormBuiltInQuestionDto": {
+        "type": "object",
+        "properties": {
+          "QuestionKey": {
+            "type": "string",
+            "nullable": true
+          },
+          "Label": {
+            "type": "string",
+            "nullable": true
+          },
+          "QuestionType": {
+            "type": "string",
+            "nullable": true
+          },
+          "IsRequired": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SimpleVisitFormDto": {
+        "type": "object",
+        "properties": {
+          "SimpleVisitFormID": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "StormwaterJurisdictionID": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "SimpleVisitFormTypeID": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "VersionNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "IsDraft": {
+            "type": "boolean"
+          },
+          "IsDefault": {
+            "type": "boolean"
+          },
+          "PublishedDate": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "PublishedPersonName": {
+            "type": "string",
+            "nullable": true
+          },
+          "UpdateDate": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "ResultQuestionLabel": {
+            "type": "string",
+            "nullable": true
+          },
+          "BuiltInQuestions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SimpleVisitFormBuiltInQuestionDto"
+            },
+            "nullable": true
+          },
+          "ResultAnswers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SimpleVisitFormResultAnswerDto"
+            },
+            "nullable": true
+          },
+          "InspectorResultAnswers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SimpleVisitFormResultAnswerDto"
+            },
+            "nullable": true
+          },
+          "CustomFieldSchemaJson": {
+            "type": "string",
+            "nullable": true
+          },
+          "Picklists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SimpleVisitPicklistDto"
+            },
+            "nullable": true
+          },
+          "PublishedFields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SimpleVisitFormPublishedFieldDto"
+            },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "SimpleVisitFormPublishedFieldDto": {
+        "type": "object",
+        "properties": {
+          "CanonicalName": {
+            "type": "string",
+            "nullable": true
+          },
+          "Name": {
+            "type": "string",
+            "nullable": true
+          },
+          "DataTypeName": {
+            "type": "string",
+            "nullable": true
+          },
+          "PicklistCanonicalName": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "SimpleVisitFormResultAnswerDto": {
+        "type": "object",
+        "properties": {
+          "AnswerKey": {
+            "type": "string",
+            "nullable": true
+          },
+          "AnswerLabel": {
+            "type": "string",
+            "nullable": true
+          },
+          "SimpleVisitResultID": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "SortOrder": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "IsActive": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SimpleVisitFormResultAnswerUpsertDto": {
+        "required": [
+          "AnswerLabel"
+        ],
+        "type": "object",
+        "properties": {
+          "AnswerKey": {
+            "maxLength": 100,
+            "type": "string",
+            "nullable": true
+          },
+          "AnswerLabel": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "SimpleVisitResultID": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "IsActive": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SimpleVisitFormSimpleDto": {
+        "type": "object",
+        "properties": {
+          "SimpleVisitFormID": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "StormwaterJurisdictionID": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "SimpleVisitFormTypeID": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "VersionNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "IsDraft": {
+            "type": "boolean"
+          },
+          "PublishedDate": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "PublishedPersonName": {
+            "type": "string",
+            "nullable": true
+          },
+          "CreateDate": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "UpdateDate": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "SimpleVisitFormUpsertDto": {
+        "type": "object",
+        "properties": {
+          "ExpectedDraftID": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "ResultQuestionLabel": {
+            "maxLength": 100,
+            "type": "string",
+            "nullable": true
+          },
+          "ResultAnswers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SimpleVisitFormResultAnswerUpsertDto"
+            },
+            "nullable": true
+          },
+          "CustomFieldSchemaJson": {
+            "maxLength": 200000,
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "SimpleVisitPicklistDto": {
+        "type": "object",
+        "properties": {
+          "SimpleVisitPicklistID": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "StormwaterJurisdictionID": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "CanonicalName": {
+            "type": "string",
+            "nullable": true
+          },
+          "PicklistName": {
+            "type": "string",
+            "nullable": true
+          },
+          "Items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SimpleVisitPicklistItemDto"
+            },
+            "nullable": true
+          },
+          "IsInUse": {
+            "type": "boolean"
+          },
+          "IsUsedByPublishedForm": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SimpleVisitPicklistItemDto": {
+        "type": "object",
+        "properties": {
+          "SimpleVisitPicklistItemID": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "CanonicalName": {
+            "type": "string",
+            "nullable": true
+          },
+          "ItemName": {
+            "type": "string",
+            "nullable": true
+          },
+          "SortOrder": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "IsActive": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SimpleVisitPicklistItemUpsertDto": {
+        "required": [
+          "ItemName"
+        ],
+        "type": "object",
+        "properties": {
+          "SimpleVisitPicklistItemID": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "ItemName": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "IsActive": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SimpleVisitPicklistUpsertDto": {
+        "required": [
+          "Items",
+          "PicklistName"
+        ],
+        "type": "object",
+        "properties": {
+          "PicklistName": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "Items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SimpleVisitPicklistItemUpsertDto"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "SizingBasisTypeDto": {
         "type": "object",
         "properties": {
@@ -26314,6 +27292,12 @@
     },
     {
       "name": "Search"
+    },
+    {
+      "name": "SimpleVisitForm"
+    },
+    {
+      "name": "SimpleVisitPicklist"
     },
     {
       "name": "StormwaterJurisdiction"

@@ -122,6 +122,21 @@ public partial class Person
     [InverseProperty("RequestPerson")]
     public virtual ICollection<RegionalSubbasinRevisionRequest> RegionalSubbasinRevisionRequestRequestPeople { get; set; } = new List<RegionalSubbasinRevisionRequest>();
 
+    [InverseProperty("CreatePerson")]
+    public virtual ICollection<SimpleVisitForm> SimpleVisitFormCreatePeople { get; set; } = new List<SimpleVisitForm>();
+
+    [InverseProperty("PublishedPerson")]
+    public virtual ICollection<SimpleVisitForm> SimpleVisitFormPublishedPeople { get; set; } = new List<SimpleVisitForm>();
+
+    [InverseProperty("UpdatePerson")]
+    public virtual ICollection<SimpleVisitForm> SimpleVisitFormUpdatePeople { get; set; } = new List<SimpleVisitForm>();
+
+    [InverseProperty("CreatePerson")]
+    public virtual ICollection<SimpleVisitPicklist> SimpleVisitPicklistCreatePeople { get; set; } = new List<SimpleVisitPicklist>();
+
+    [InverseProperty("UpdatePerson")]
+    public virtual ICollection<SimpleVisitPicklist> SimpleVisitPicklistUpdatePeople { get; set; } = new List<SimpleVisitPicklist>();
+
     [InverseProperty("Person")]
     public virtual ICollection<StormwaterJurisdictionPerson> StormwaterJurisdictionPeople { get; set; } = new List<StormwaterJurisdictionPerson>();
 

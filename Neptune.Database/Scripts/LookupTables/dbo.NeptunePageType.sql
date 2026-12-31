@@ -95,7 +95,8 @@ USING (VALUES
 (97, 'WQMPVerificationReview', 'WQMP O&M Verification - Review & Finalize Step'),
 (98, 'WQMPVerificationSupportingDocumentation', 'WQMP O&M Verification - Supporting Documentation Step'),
 (99, 'WebServices', 'Web Services'),
-(100, 'OCTAPrioritizationDataHub', 'OCTA Prioritization Data Hub')
+(100, 'OCTAPrioritizationDataHub', 'OCTA Prioritization Data Hub'),
+(101, 'ManageSimpleVisitForms', 'Manage Simple Visit Forms')
 )
 AS Source (NeptunePageTypeID, NeptunePageTypeName, NeptunePageTypeDisplayName)
 ON Target.NeptunePageTypeID = Source.NeptunePageTypeID

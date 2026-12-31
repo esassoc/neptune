@@ -5,7 +5,15 @@ WORKSPACE="/workspace"
 
 echo "==> Restoring .NET packages..."
 cd "$WORKSPACE"
-dotnet restore Neptune.sln
+# Schemoto.For.STJ comes from a private feed that needs az sign-in (Build/nuget-feed-auth.sh). A
+# brand-new host isn't signed in yet, so don't fail container creation over it.
+restore_status=0
+bash "$WORKSPACE/Build/dotnet-restore.sh" || restore_status=$?
+if [ "$restore_status" -eq 3 ]; then
+    echo "    Skipped: run 'make auth', then 'make packages'."
+elif [ "$restore_status" -ne 0 ]; then
+    echo "    The .NET restore failed (see the errors above). Fix them, then run 'make packages'."
+fi
 
 echo "==> Installing .NET tools..."
 dotnet tool install --global microsoft.sqlpackage 2>/dev/null || dotnet tool update --global microsoft.sqlpackage
@@ -53,6 +61,7 @@ echo "  Run 'make help' to see available commands."
 echo "  Run 'make start' to run the API and web dev server."
 echo ""
 echo "  Run 'make auth' once to sign in to Azure (az) + GitHub (gh)."
+echo "    Then 'make packages' if the .NET restore above was skipped."
 echo "    Auth persists in shared volumes, so this is one-time per host."
 echo "    Needed for: 'make download' and Key Vault (KeyVaultName)."
 echo ""

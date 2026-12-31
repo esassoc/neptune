@@ -76,6 +76,10 @@ GO
 GO
 :r ".\dbo.RoutingConfiguration.sql"
 GO
+:r ".\dbo.SimpleVisitFormType.sql"
+GO
+:r ".\dbo.SimpleVisitResult.sql"
+GO
 :r ".\dbo.SizingBasisType.sql"
 GO
 :r ".\dbo.SourceControlBMPAttributeCategory.sql"
