@@ -125,6 +125,13 @@ export class SimpleVisitFormsComponent implements OnInit {
         return this.jurisdictionOptions().find((x) => x.Value === this.jurisdictionID())?.Label ?? "";
     }
 
+    /** Loads the chosen jurisdiction again, e.g. after a failed load. */
+    public retry(): void {
+        if (this.jurisdictionID() != null) {
+            this.load();
+        }
+    }
+
     private load(): void {
         const jurisdictionID = this.jurisdictionID()!;
         this.isLoading.set(true);
@@ -225,6 +232,7 @@ export class SimpleVisitFormsComponent implements OnInit {
                 this.startWork();
                 this.simpleVisitFormService
                     .publishDraftSimpleVisitForm(this.jurisdictionID()!, form.simpleVisitFormTypeID, "body", false, { context: new HttpContext().set(HANDLES_ERRORS_INLINE, true) })
+                    .pipe(takeUntilDestroyed(this.destroyRef))
                     .subscribe({
                         next: (published) => {
                             this.isWorking.set(false);
@@ -254,6 +262,7 @@ export class SimpleVisitFormsComponent implements OnInit {
                 this.startWork();
                 this.simpleVisitFormService
                     .deleteDraftSimpleVisitForm(this.jurisdictionID()!, form.simpleVisitFormTypeID, "body", false, { context: new HttpContext().set(HANDLES_ERRORS_INLINE, true) })
+                    .pipe(takeUntilDestroyed(this.destroyRef))
                     .subscribe({
                         next: () => {
                             this.isWorking.set(false);
@@ -274,7 +283,8 @@ export class SimpleVisitFormsComponent implements OnInit {
     /** Shows why the API refused, and reloads: a refusal usually means the page was showing something out of date. */
     private workFailed(error: any, fallback: string): void {
         this.isWorking.set(false);
-        this.errors.set(apiErrorMessages(error, fallback));
+        // A 404 means the draft or picklist is already gone, removed in another tab or by another Admin.
+        this.errors.set(error?.status === 404 ? ["That was already removed, so there was nothing to do. The page now shows what is there."] : apiErrorMessages(error, fallback));
         window.scrollTo({ top: 0, behavior: "smooth" });
         this.load();
     }
@@ -292,14 +302,17 @@ export class SimpleVisitFormsComponent implements OnInit {
 
     public openPicklistModal(picklist: SimpleVisitPicklistDto | null): void {
         const data: SimpleVisitPicklistModalData = { jurisdictionID: this.jurisdictionID()!, picklist };
-        this.dialogService.open(SimpleVisitPicklistModalComponent, { data, size: "sm" }).afterClosed$.subscribe((saved) => {
-            if (saved) {
-                this.alertService.clearAlerts();
-                this.errors.set([]);
-                this.alertService.pushAlert(new Alert(`The picklist "${escapeHtml(saved.PicklistName ?? "")}" was saved.`, AlertContext.Success));
-                this.load();
-            }
-        });
+        this.dialogService
+            .open(SimpleVisitPicklistModalComponent, { data, size: "sm" })
+            .afterClosed$.pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe((saved) => {
+                if (saved) {
+                    this.alertService.clearAlerts();
+                    this.errors.set([]);
+                    this.alertService.pushAlert(new Alert(`The picklist "${escapeHtml(saved.PicklistName ?? "")}" was saved.`, AlertContext.Success));
+                    this.load();
+                }
+            });
     }
 
     public deletePicklist(picklist: SimpleVisitPicklistDto): void {
@@ -321,6 +334,7 @@ export class SimpleVisitFormsComponent implements OnInit {
                     .deleteSimpleVisitPicklist(this.jurisdictionID()!, picklist.SimpleVisitPicklistID!, "body", false, {
                         context: new HttpContext().set(HANDLES_ERRORS_INLINE, true),
                     })
+                    .pipe(takeUntilDestroyed(this.destroyRef))
                     .subscribe({
                         next: () => {
                             this.isWorking.set(false);

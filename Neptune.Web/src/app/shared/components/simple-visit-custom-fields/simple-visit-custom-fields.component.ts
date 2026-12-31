@@ -13,9 +13,12 @@ export function buildCustomFieldFormGroup(fields: CustomFieldValues[]): FormGrou
     return new FormGroup(controls);
 }
 
-/** A field the editor has not saved yet has no canonical name, so it falls back to its position. */
+/**
+ * A field the editor has not saved yet has no canonical name, so it falls back to its position.
+ * The fallback has a space in it, which no canonical name can, so it never matches a saved field's name.
+ */
 export function customFieldControlName(field: CustomFieldValues, index: number): string {
-    return field.CanonicalName || `field-${index}`;
+    return field.CanonicalName || `unsaved field ${index}`;
 }
 
 interface RenderedField {

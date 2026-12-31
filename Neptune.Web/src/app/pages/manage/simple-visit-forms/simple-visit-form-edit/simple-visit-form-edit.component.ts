@@ -272,15 +272,18 @@ export class SimpleVisitFormEditComponent implements OnInit, IDeactivateComponen
     /** Adds a picklist without leaving the editor; a field row can ask for the new list to be chosen for it. */
     public addPicklist(forFieldRowID: number | null = null): void {
         const data: SimpleVisitPicklistModalData = { jurisdictionID: Number(this.jurisdictionID), picklist: null };
-        this.dialogService.open(SimpleVisitPicklistModalComponent, { data, size: "sm" }).afterClosed$.subscribe((saved) => {
-            if (!saved) {
-                return;
-            }
-            this.picklists.update((picklists) => [...picklists, saved].sort((a, b) => (a.PicklistName ?? "").localeCompare(b.PicklistName ?? "")));
-            if (forFieldRowID != null) {
-                this.updateField(forFieldRowID, { PicklistCanonicalName: saved.CanonicalName });
-            }
-        });
+        this.dialogService
+            .open(SimpleVisitPicklistModalComponent, { data, size: "sm" })
+            .afterClosed$.pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe((saved) => {
+                if (!saved) {
+                    return;
+                }
+                this.picklists.update((picklists) => [...picklists, saved].sort((a, b) => (a.PicklistName ?? "").localeCompare(b.PicklistName ?? "")));
+                if (forFieldRowID != null) {
+                    this.updateField(forFieldRowID, { PicklistCanonicalName: saved.CanonicalName });
+                }
+            });
     }
 
     // Preview and save
@@ -327,6 +330,7 @@ export class SimpleVisitFormEditComponent implements OnInit, IDeactivateComponen
             .upsertDraftSimpleVisitForm(Number(this.jurisdictionID), Number(this.simpleVisitFormTypeID), dto, "body", false, {
                 context: new HttpContext().set(HANDLES_ERRORS_INLINE, true),
             })
+            .pipe(takeUntilDestroyed(this.destroyRef))
             .subscribe({
                 next: (draft) => {
                     this.isSaving.set(false);
@@ -339,7 +343,51 @@ export class SimpleVisitFormEditComponent implements OnInit, IDeactivateComponen
                     this.isSaving.set(false);
                     this.errors.set(apiErrorMessages(error, "The draft could not be saved."));
                     window.scrollTo({ top: 0, behavior: "smooth" });
+                    this.refreshPublishedFields();
                 },
+            });
+    }
+
+    /**
+     * After a refused save, asks again which fields are published. The draft being edited may have
+     * been published from another tab since this page loaded; without this the page would go on
+     * treating its fields as free to rename or retype, and every further save would be refused.
+     * The rows keep what was typed, except that a newly locked field goes back to its published type and picklist.
+     */
+    private refreshPublishedFields(): void {
+        this.simpleVisitFormService
+            .getPublishedSimpleVisitForm(Number(this.jurisdictionID), Number(this.simpleVisitFormTypeID))
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe({
+                next: (published) => {
+                    this.publishedFields = published.PublishedFields ?? [];
+                    let newlyLocked = false;
+                    this.fields.update((fields) =>
+                        fields.map((x) => {
+                            const publishedField = publishedFieldFor(x, this.publishedFields);
+                            if (publishedField == null) {
+                                return { ...x, isPublished: false };
+                            }
+                            newlyLocked = newlyLocked || !x.isPublished;
+                            // Back to the published type and picklist: their controls are locked from here on, so a
+                            // change made before the lock could not be undone by hand.
+                            return {
+                                ...x,
+                                isPublished: true,
+                                DataTypeName: publishedField.DataTypeName ?? x.DataTypeName,
+                                PicklistCanonicalName: publishedField.PicklistCanonicalName ?? null,
+                            };
+                        })
+                    );
+                    if (newlyLocked) {
+                        this.errors.update((errors) => [
+                            ...errors,
+                            "This form was published while you were editing it. Fields that are now published are back to their published type and picklist, which can't change. Your other edits are still here.",
+                        ]);
+                    }
+                },
+                // The message from the refused save is already on the page.
+                error: () => {},
             });
     }
 

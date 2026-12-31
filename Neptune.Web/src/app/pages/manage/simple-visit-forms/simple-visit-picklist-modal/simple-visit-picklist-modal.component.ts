@@ -1,4 +1,5 @@
-import { Component, ElementRef, inject, signal, viewChild } from "@angular/core";
+import { afterNextRender, Component, DestroyRef, ElementRef, inject, Injector, signal, viewChild } from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { HttpContext } from "@angular/common/http";
 import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList, moveItemInArray } from "@angular/cdk/drag-drop";
 import { DialogRef } from "@ngneat/dialog";
@@ -37,6 +38,9 @@ interface PicklistItemRow {
 export class SimpleVisitPicklistModalComponent {
     public ref: DialogRef<SimpleVisitPicklistModalData, SimpleVisitPicklistDto | null> = inject(DialogRef);
     private simpleVisitPicklistService = inject(SimpleVisitPicklistService);
+    private destroyRef = inject(DestroyRef);
+    private injector = inject(Injector);
+    private host: ElementRef<HTMLElement> = inject(ElementRef);
 
     private nextRowID = 1;
     public picklist = this.ref.data.picklist;
@@ -94,6 +98,26 @@ export class SimpleVisitPicklistModalComponent {
         });
     }
 
+    /** Reordering from the keyboard: the up and down arrow keys on a choice's handle move that choice. */
+    moveWithKey(event: KeyboardEvent, rowID: number): void {
+        const step = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
+        if (step === 0 || this.isSaving()) {
+            return;
+        }
+        event.preventDefault();
+        const items = this.items();
+        const from = items.findIndex((x) => x.rowID === rowID);
+        const to = from + step;
+        if (from < 0 || to < 0 || to >= items.length) {
+            return;
+        }
+        const reordered = [...items];
+        moveItemInArray(reordered, from, to);
+        this.items.set(reordered);
+        // Moving the row drops focus from its handle; put it back so the next key press moves it again.
+        afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>(`[data-handle="${rowID}"]`)?.focus(), { injector: this.injector });
+    }
+
     save(): void {
         // A choice typed but not yet added is meant to be part of the list.
         this.addItem();
@@ -128,14 +152,18 @@ export class SimpleVisitPicklistModalComponent {
             : this.simpleVisitPicklistService.createSimpleVisitPicklist(jurisdictionID, dto, "body", false, options);
 
         this.isSaving.set(true);
-        save$.subscribe({
+        save$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
             next: (saved) => {
                 this.isSaving.set(false);
                 this.ref.close(saved);
             },
             error: (error) => {
                 this.isSaving.set(false);
-                this.errors.set(apiErrorMessages(error, "The picklist could not be saved."));
+                this.errors.set(
+                    error?.status === 404
+                        ? ["This picklist no longer exists; someone may have deleted it. Cancel and add it again if it is still needed."]
+                        : apiErrorMessages(error, "The picklist could not be saved.")
+                );
             },
         });
     }

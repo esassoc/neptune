@@ -1,6 +1,13 @@
 @use "/src/scss/abstracts" as *;
 
 .picklist {
+    // A fieldset only so the modal body can be disabled while saving; it should not look like one.
+    &__fieldset {
+        border: 0;
+        margin: 0;
+        min-width: 0;
+    }
+
     &__label {
         // flex, so the shared .required marker sits beside the text instead of under it
         display: flex;

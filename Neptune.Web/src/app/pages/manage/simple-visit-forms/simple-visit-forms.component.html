@@ -25,7 +25,10 @@
     } @else if (isLoading() && forms().length === 0) {
         <p>Loading...</p>
     } @else if (loadFailed()) {
-        <div class="alert alert-danger" role="alert">This jurisdiction's forms could not be loaded. Choose the jurisdiction again, or reload the page.</div>
+        <div class="alert alert-danger" role="alert">
+            This jurisdiction's forms could not be loaded.
+            <button type="button" class="btn btn-sm btn-primary-outline" (click)="retry()">Try again</button>
+        </div>
     } @else {
         <div class="grid-12">
             @for (form of forms(); track form.simpleVisitFormTypeID) {
@@ -68,15 +71,17 @@
                                 </p>
                             }
                             <div class="form-card__actions">
-                                <button type="button" class="btn btn-sm btn-primary" (click)="editDraft(form)" [disabled]="isWorking()">Edit draft</button>
+                                <button type="button" class="btn btn-sm btn-primary" (click)="editDraft(form)" [disabled]="isWorking() || isLoading()">Edit draft</button>
                                 <button type="button" class="btn btn-sm btn-primary-outline" (click)="preview(form, draft)">Preview draft</button>
-                                <button type="button" class="btn btn-sm btn-primary-outline" (click)="publish(form)" [disabled]="isWorking()">Publish</button>
-                                <button type="button" class="btn btn-sm btn-danger-outline" (click)="discardDraft(form)" [disabled]="isWorking()">Discard draft</button>
+                                <button type="button" class="btn btn-sm btn-primary-outline" (click)="publish(form)" [disabled]="isWorking() || isLoading()">Publish</button>
+                                <button type="button" class="btn btn-sm btn-danger-outline" (click)="discardDraft(form)" [disabled]="isWorking() || isLoading()">
+                                    Discard draft
+                                </button>
                             </div>
                         } @else {
                             <p>No draft. Start one to change this form; the published form stays as it is until you publish the draft.</p>
                             <div class="form-card__actions">
-                                <button type="button" class="btn btn-sm btn-primary" (click)="editDraft(form)">Start a draft</button>
+                                <button type="button" class="btn btn-sm btn-primary" (click)="editDraft(form)" [disabled]="isWorking() || isLoading()">Start a draft</button>
                             </div>
                         }
 
@@ -157,7 +162,7 @@
                                                 <button
                                                     type="button"
                                                     class="btn-delete-row"
-                                                    [disabled]="isWorking()"
+                                                    [disabled]="isWorking() || isLoading()"
                                                     (click)="deletePicklist(picklist)"
                                                     [attr.aria-label]="'Delete picklist ' + picklist.PicklistName"
                                                     title="Delete"></button>
