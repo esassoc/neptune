@@ -90,6 +90,39 @@ namespace Neptune.Tests
         }
 
         [TestMethod]
+        public async Task RunLocked_WhenTheLockIsNotGrantedInTime_SaysBusyAndWritesNothing()
+        {
+            await using var first = GetDbContext();
+            await using var second = GetDbContext();
+            var firstHasTheLock = new TaskCompletionSource();
+            var letTheFirstFinish = new TaskCompletionSource();
+            var firstWork = SimpleVisitForms.RunLockedAsync(first, _jurisdictionID, async () =>
+            {
+                firstHasTheLock.SetResult();
+                await letTheFirstFinish.Task;
+                return true;
+            });
+            await firstHasTheLock.Task;
+
+            try
+            {
+                var ranTheWork = false;
+                await Assert.ThrowsExactlyAsync<SimpleVisitFormsBusyException>(() => SimpleVisitForms.RunLockedAsync(second, _jurisdictionID, () =>
+                {
+                    ranTheWork = true;
+                    return Task.FromResult(true);
+                }, lockTimeoutMilliseconds: 200));
+                Assert.IsFalse(ranTheWork);
+                Assert.IsNull(second.Database.CurrentTransaction);
+            }
+            finally
+            {
+                letTheFirstFinish.SetResult();
+                await firstWork;
+            }
+        }
+
+        [TestMethod]
         public async Task RunLocked_MakesASecondWriterWaitForTheFirst()
         {
             await using var first = GetDbContext();

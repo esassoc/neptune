@@ -12,7 +12,9 @@ WORKSPACE="$(cd "$SCRIPT_DIR/.." && pwd)"
 . "$SCRIPT_DIR/nuget-feed-auth.sh"
 if ! neptune_nuget_feed_auth; then
     PACKAGE_CACHE="${NUGET_PACKAGES:-$HOME/.nuget/packages}"
-    if [ -d "$PACKAGE_CACHE/schemoto.for.stj" ]; then
+    # The version the project asks for, not just any: after a version bump the feed is needed again.
+    SCHEMOTO_VERSION="$(sed -n 's/.*Include="Schemoto\.For\.STJ" Version="\([^"]*\)".*/\1/p' "$WORKSPACE/Neptune.EFModels/Neptune.EFModels.csproj" | tr '[:upper:]' '[:lower:]')"
+    if [ -n "$SCHEMOTO_VERSION" ] && [ -d "$PACKAGE_CACHE/schemoto.for.stj/$SCHEMOTO_VERSION" ]; then
         echo "Not signed in to the private NuGet feed; restoring from the local package cache."
     else
         echo "ERROR: can't sign in to the private NuGet feed. Run 'make auth' (az login), then 'make packages'." >&2

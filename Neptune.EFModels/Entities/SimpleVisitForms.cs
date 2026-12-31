@@ -35,6 +35,10 @@ public static partial class SimpleVisitForms
 
     public const string DefaultResultQuestionLabel = "Result";
 
+    /// <summary>The error a save gets when the draft it was made from is no longer the form's draft.</summary>
+    public const string DraftChangedErrorType = "DraftChanged";
+    public const string DraftChangedMessage = "This form's draft was published, discarded or replaced since you opened it, so your changes were not saved.";
+
     /// <summary>The Schemoto data types a custom field may have: text, whole number, decimal number, date, yes/no, picklist.</summary>
     public static readonly IReadOnlyList<string> AllowedFieldTypes = ["String", "Integer", "Decimal", "Date", "Boolean", "DomainReference"];
 
@@ -50,6 +54,7 @@ public static partial class SimpleVisitForms
     public const int DecimalFieldScale = 2;
 
     private const int LockNotGrantedErrorNumber = 51000;
+    public const int DefaultLockTimeoutMilliseconds = 30000;
 
     public static bool IsFormType(int simpleVisitFormTypeID)
     {
@@ -176,7 +181,7 @@ public static partial class SimpleVisitForms
     /// the draft. Joins the caller's transaction when there is one (the tests' rollback).
     /// Throws <see cref="SimpleVisitFormsBusyException"/> when the lock isn't granted.
     /// </summary>
-    public static async Task<T> RunLockedAsync<T>(NeptuneDbContext dbContext, int stormwaterJurisdictionID, Func<Task<T>> work)
+    public static async Task<T> RunLockedAsync<T>(NeptuneDbContext dbContext, int stormwaterJurisdictionID, Func<Task<T>> work, int lockTimeoutMilliseconds = DefaultLockTimeoutMilliseconds)
     {
         var outerTransaction = dbContext.Database.CurrentTransaction;
         await using var ownTransaction = outerTransaction == null ? await dbContext.Database.BeginTransactionAsync() : null;
@@ -188,7 +193,7 @@ public static partial class SimpleVisitForms
         {
             await dbContext.Database.ExecuteSqlInterpolatedAsync($"""
                 DECLARE @lockResult int;
-                EXEC @lockResult = sp_getapplock @Resource = {resource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 30000;
+                EXEC @lockResult = sp_getapplock @Resource = {resource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = {lockTimeoutMilliseconds};
                 IF @lockResult < 0 THROW 51000, 'The Simple Visit Forms lock was not granted.', 1;
                 """);
         }
@@ -206,11 +211,28 @@ public static partial class SimpleVisitForms
         return result;
     }
 
-    /// <summary>Checks the draft and saves it, as one step. Nothing is saved when there are errors.</summary>
+    /// <summary>
+    /// Checks the draft and saves it, as one step. Nothing is saved when there are errors.
+    /// <para>
+    /// The save is refused when the form's draft is no longer the one the editor started from
+    /// (<see cref="SimpleVisitFormUpsertDto.ExpectedDraftID"/>): it was published or discarded
+    /// since, or someone else started one. Otherwise an editor left open across a publish would
+    /// save into a brand-new draft with its out-of-date idea of which fields are published, and
+    /// could drop a published field and add it back under a new stored name.
+    /// </para>
+    /// </summary>
     public static async Task<SimpleVisitFormSaveResult> SaveDraftAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, int simpleVisitFormTypeID, SimpleVisitFormUpsertDto upsertDto, int callingPersonID)
     {
         return await RunLockedAsync(dbContext, stormwaterJurisdictionID, async () =>
         {
+            var draftID = await dbContext.SimpleVisitForms.AsNoTracking()
+                .Where(x => x.StormwaterJurisdictionID == stormwaterJurisdictionID && x.SimpleVisitFormTypeID == simpleVisitFormTypeID && x.PublishedDate == null)
+                .Select(x => (int?)x.SimpleVisitFormID).SingleOrDefaultAsync();
+            if (draftID != upsertDto.ExpectedDraftID)
+            {
+                return new SimpleVisitFormSaveResult([new ErrorMessage(DraftChangedErrorType, DraftChangedMessage)], null);
+            }
+
             var errors = await ValidateDraftAsync(dbContext, stormwaterJurisdictionID, simpleVisitFormTypeID, upsertDto);
             return errors.Count > 0
                 ? new SimpleVisitFormSaveResult(errors, null)
@@ -346,7 +368,7 @@ public static partial class SimpleVisitForms
     /// Creates the draft, or overwrites it. A new draft is numbered one above the newest version.
     /// The API calls this through <see cref="SaveDraftAsync"/>, which checks first and holds the lock.
     /// </summary>
-    public static async Task<SimpleVisitFormDto> UpsertDraftAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, int simpleVisitFormTypeID, SimpleVisitFormUpsertDto upsertDto, int callingPersonID)
+    internal static async Task<SimpleVisitFormDto> UpsertDraftAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, int simpleVisitFormTypeID, SimpleVisitFormUpsertDto upsertDto, int callingPersonID)
     {
         var isAssessment = simpleVisitFormTypeID == (int)SimpleVisitFormTypeEnum.SimpleAssessment;
         var schema = BuildSchema(simpleVisitFormTypeID, FieldsOf(DeserializeSchema(upsertDto.CustomFieldSchemaJson)).Select(Normalize));
@@ -427,7 +449,7 @@ public static partial class SimpleVisitForms
     /// Discards the draft. Returns false when there was none. Published versions are untouched.
     /// The API calls this through <see cref="DiscardDraftAsync"/>, which holds the lock.
     /// </summary>
-    public static async Task<bool> DeleteDraftAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, int simpleVisitFormTypeID)
+    internal static async Task<bool> DeleteDraftAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, int simpleVisitFormTypeID)
     {
         var deleted = await dbContext.SimpleVisitForms
             .Where(x => x.StormwaterJurisdictionID == stormwaterJurisdictionID && x.SimpleVisitFormTypeID == simpleVisitFormTypeID && x.PublishedDate == null)
@@ -482,7 +504,7 @@ public static partial class SimpleVisitForms
     /// versions are kept as they are. The API calls this through <see cref="PublishDraftAsync"/>,
     /// which checks first and holds the lock.
     /// </summary>
-    public static async Task<SimpleVisitFormDto> PublishAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, int simpleVisitFormTypeID, int callingPersonID)
+    internal static async Task<SimpleVisitFormDto> PublishAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, int simpleVisitFormTypeID, int callingPersonID)
     {
         var draft = await dbContext.SimpleVisitForms
             .SingleAsync(x => x.StormwaterJurisdictionID == stormwaterJurisdictionID && x.SimpleVisitFormTypeID == simpleVisitFormTypeID && x.PublishedDate == null);
