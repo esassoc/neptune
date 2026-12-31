@@ -172,7 +172,7 @@ Secrets loaded from a JSON file path specified by `SECRET_PATH` environment vari
 
 - **Windows, native:** sign in with `az login`, then in Git Bash run `. Build/nuget-feed-auth.sh && neptune_nuget_feed_auth && dotnet restore Neptune.sln`. Visual Studio signs in to the feed itself.
 - **Devcontainer:** `make auth` once, then `make packages`. Container creation skips the .NET restore, with a message, if you aren't signed in yet.
-- **Local image builds** (`docker compose build`, not Visual Studio's Fast Mode): set `ESA_NUGET_PAT` in `docker-compose/.env` to a token that can read the feed. The API, External API and Overlay API Dockerfiles take it as the `pat` build argument.
+- **Local image builds** (`docker compose build`, not Visual Studio's Fast Mode): set `ESA_NUGET_PAT` in `docker-compose/.env` to a token that can read the feed. The compose files hand it to the API, External API and Overlay API Dockerfiles as the build secret `nuget_pat`, which is mounted only while packages restore, so it isn't kept in an image layer or the build cache. To build one image without compose: `docker build --secret id=nuget_pat,env=ESA_NUGET_PAT -f Neptune.API/Dockerfile .`
 - **Pipeline:** the image builds pass `$(ESA_NUGET_PAT)`; the test job restores with the pipeline's own identity (`vstsFeed`).
 
 No token is stored in the repo. `nuget-feed-auth.sh` asks `az` for a one-hour token and hands it to NuGet in an environment variable.

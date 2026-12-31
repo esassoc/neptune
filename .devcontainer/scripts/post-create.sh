@@ -7,8 +7,12 @@ echo "==> Restoring .NET packages..."
 cd "$WORKSPACE"
 # Schemoto.For.STJ comes from a private feed that needs az sign-in (Build/nuget-feed-auth.sh). A
 # brand-new host isn't signed in yet, so don't fail container creation over it.
-if ! bash "$WORKSPACE/Build/dotnet-restore.sh"; then
+restore_status=0
+bash "$WORKSPACE/Build/dotnet-restore.sh" || restore_status=$?
+if [ "$restore_status" -eq 3 ]; then
     echo "    Skipped: run 'make auth', then 'make packages'."
+elif [ "$restore_status" -ne 0 ]; then
+    echo "    The .NET restore failed (see the errors above). Fix them, then run 'make packages'."
 fi
 
 echo "==> Installing .NET tools..."

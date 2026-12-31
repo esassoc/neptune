@@ -6,6 +6,7 @@ using Neptune.EFModels.Schemoto;
 using Neptune.Models.DataTransferObjects;
 using Schemoto.Helpers;
 using Schemoto.SchemaNamespace;
+using Schemoto.SchemaNamespace.DataTypes;
 using Schemoto.SchemaNamespace.DataTypes.DerivedTypes;
 
 namespace Neptune.EFModels.Entities;
@@ -35,6 +36,9 @@ public static partial class SimpleVisitForms
 
     /// <summary>The Schemoto data types a custom field may have: text, whole number, decimal number, date, yes/no, picklist.</summary>
     public static readonly IReadOnlyList<string> AllowedFieldTypes = ["String", "Integer", "Decimal", "Date", "Boolean", "DomainReference"];
+
+    public const int MaxCustomFieldCount = 100;
+    public const int MaxCustomFieldLabelLength = 200;
 
     public static bool IsFormType(int simpleVisitFormTypeID)
     {
@@ -145,7 +149,65 @@ public static partial class SimpleVisitForms
             InspectorResultAnswers = isAssessment ? DefaultResultAnswers() : [],
             CustomFieldSchemaJson = SerializeSchema(BuildSchema(simpleVisitFormTypeID, [])),
             Picklists = [],
+            PublishedFields = [],
         };
+    }
+
+    #endregion
+
+    #region Saving and publishing, one at a time
+
+    /// <summary>
+    /// Runs <paramref name="work"/> while holding one jurisdiction's Simple Visit Forms lock, in a
+    /// transaction. Every write to a jurisdiction's forms and picklists goes through here, so a
+    /// check and the write that relies on it can't be separated by someone else's write: a save
+    /// can't land on a version that was published a moment ago, and two saves can't both create
+    /// the draft. Joins the caller's transaction when there is one (the tests' rollback).
+    /// </summary>
+    public static async Task<T> RunLockedAsync<T>(NeptuneDbContext dbContext, int stormwaterJurisdictionID, Func<Task<T>> work)
+    {
+        var outerTransaction = dbContext.Database.CurrentTransaction;
+        await using var ownTransaction = outerTransaction == null ? await dbContext.Database.BeginTransactionAsync() : null;
+
+        // sp_getapplock reports a timeout through its return value, not an error.
+        var resource = $"SimpleVisitForms-{stormwaterJurisdictionID}";
+        await dbContext.Database.ExecuteSqlInterpolatedAsync($"""
+            DECLARE @lockResult int;
+            EXEC @lockResult = sp_getapplock @Resource = {resource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 30000;
+            IF @lockResult < 0 THROW 51000, 'Timed out waiting for another change to this jurisdiction''s Simple Visit Forms.', 1;
+            """);
+
+        var result = await work();
+        if (ownTransaction != null)
+        {
+            // Disposing without a commit, when work throws, rolls back and releases the lock.
+            await ownTransaction.CommitAsync();
+        }
+        return result;
+    }
+
+    /// <summary>Checks the draft and saves it, as one step. Nothing is saved when there are errors.</summary>
+    public static async Task<SimpleVisitFormSaveResult> SaveDraftAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, int simpleVisitFormTypeID, SimpleVisitFormUpsertDto upsertDto, int callingPersonID)
+    {
+        return await RunLockedAsync(dbContext, stormwaterJurisdictionID, async () =>
+        {
+            var errors = await ValidateDraftAsync(dbContext, stormwaterJurisdictionID, simpleVisitFormTypeID, upsertDto);
+            return errors.Count > 0
+                ? new SimpleVisitFormSaveResult(errors, null)
+                : new SimpleVisitFormSaveResult(errors, await UpsertDraftAsync(dbContext, stormwaterJurisdictionID, simpleVisitFormTypeID, upsertDto, callingPersonID));
+        });
+    }
+
+    /// <summary>Checks the draft and publishes it, as one step, so what is published is what was checked.</summary>
+    public static async Task<SimpleVisitFormSaveResult> PublishDraftAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, int simpleVisitFormTypeID, int callingPersonID)
+    {
+        return await RunLockedAsync(dbContext, stormwaterJurisdictionID, async () =>
+        {
+            var errors = await ValidatePublishAsync(dbContext, stormwaterJurisdictionID, simpleVisitFormTypeID);
+            return errors.Count > 0
+                ? new SimpleVisitFormSaveResult(errors, null)
+                : new SimpleVisitFormSaveResult(errors, await PublishAsync(dbContext, stormwaterJurisdictionID, simpleVisitFormTypeID, callingPersonID));
+        });
     }
 
     #endregion
@@ -240,23 +302,23 @@ public static partial class SimpleVisitForms
             }
 
             // An answer's key is what a visit will store, so one can't be made up or borrowed: it
-            // has to be a key this form has already used.
+            // has to be a key this form has already used, spelled as it is stored.
             var submittedKeys = answers.Where(x => !string.IsNullOrWhiteSpace(x.AnswerKey)).Select(x => x.AnswerKey!).ToList();
             var knownKeys = await ListAnswerKeysAsync(dbContext, stormwaterJurisdictionID, simpleVisitFormTypeID);
-            if (submittedKeys.Count != submittedKeys.Distinct(StringComparer.OrdinalIgnoreCase).Count() || submittedKeys.Any(x => !knownKeys.Contains(x)))
+            if (submittedKeys.Count != submittedKeys.Distinct(StringComparer.OrdinalIgnoreCase).Count() || submittedKeys.Any(x => !knownKeys.TryGetValue(x, out var storedKey) || storedKey != x))
             {
                 errors.Add(new ErrorMessage("ResultAnswers", "The Result answers sent don't match this form's answers. Reload the form and try again."));
             }
         }
 
-        var publishedFieldTypes = await ListPublishedFieldTypesAsync(dbContext, stormwaterJurisdictionID, simpleVisitFormTypeID);
-        errors.AddRange(await ValidateCustomFieldsAsync(dbContext, stormwaterJurisdictionID, upsertDto.CustomFieldSchemaJson, publishedFieldTypes));
+        var publishedFields = await ListPublishedFieldsAsync(dbContext, stormwaterJurisdictionID, simpleVisitFormTypeID);
+        errors.AddRange(await ValidateCustomFieldsAsync(dbContext, stormwaterJurisdictionID, upsertDto.CustomFieldSchemaJson, publishedFields));
         return errors;
     }
 
     /// <summary>
     /// Creates the draft, or overwrites it. A new draft is numbered one above the newest version.
-    /// Call <see cref="ValidateDraftAsync"/> first.
+    /// The API calls this through <see cref="SaveDraftAsync"/>, which checks first and holds the lock.
     /// </summary>
     public static async Task<SimpleVisitFormDto> UpsertDraftAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, int simpleVisitFormTypeID, SimpleVisitFormUpsertDto upsertDto, int callingPersonID)
     {
@@ -297,7 +359,10 @@ public static partial class SimpleVisitForms
         // Answers are matched to the draft's rows by key and changed in place, so a key is never
         // deleted and inserted again in one save.
         var answers = isAssessment ? upsertDto.ResultAnswers ?? [] : [];
+        // A new answer also stays clear of Pass / Fail / Not Assessable's keys, which visits store
+        // while a form has no active answers of its own.
         var takenKeys = await ListAnswerKeysAsync(dbContext, stormwaterJurisdictionID, simpleVisitFormTypeID);
+        takenKeys.UnionWith(DefaultResultAnswers().Select(x => x.AnswerKey));
         var draftAnswersByKey = draft.SimpleVisitFormResultAnswers.ToDictionary(x => x.AnswerKey, StringComparer.OrdinalIgnoreCase);
         var keptKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (var index = 0; index < answers.Count; index++)
@@ -348,12 +413,19 @@ public static partial class SimpleVisitForms
         }
 
         // Checked again, not only when the draft was saved: a picklist it uses may have changed since.
-        var publishedFieldTypes = await ListPublishedFieldTypesAsync(dbContext, stormwaterJurisdictionID, simpleVisitFormTypeID);
-        errors.AddRange(await ValidateCustomFieldsAsync(dbContext, stormwaterJurisdictionID, draft.CustomFieldSchema, publishedFieldTypes));
+        var publishedFields = await ListPublishedFieldsAsync(dbContext, stormwaterJurisdictionID, simpleVisitFormTypeID);
+        errors.AddRange(await ValidateCustomFieldsAsync(dbContext, stormwaterJurisdictionID, draft.CustomFieldSchema, publishedFields));
 
         foreach (var unmappedAnswer in draft.SimpleVisitFormResultAnswers.Where(x => x.SimpleVisitResultID == null).OrderBy(x => x.SortOrder))
         {
             errors.Add(new ErrorMessage("ResultAnswers", $"Map the Result answer \"{unmappedAnswer.AnswerLabel}\" to Pass, Fail or Not Assessable before publishing."));
+        }
+
+        // With answers set up but none active, inspectors would be offered Pass / Fail / Not
+        // Assessable without anyone having chosen that.
+        if (draft.SimpleVisitFormResultAnswers.Count > 0 && !draft.SimpleVisitFormResultAnswers.Any(x => x.IsActive))
+        {
+            errors.Add(new ErrorMessage("ResultAnswers", "Make at least one Result answer active before publishing, or remove them all to use Pass, Fail and Not Assessable."));
         }
 
         var published = await dbContext.SimpleVisitForms.AsNoTracking().Include(x => x.SimpleVisitFormResultAnswers)
@@ -368,8 +440,9 @@ public static partial class SimpleVisitForms
     }
 
     /// <summary>
-    /// Makes the draft the form Simple visits use, and records who published it and when. Call
-    /// <see cref="ValidatePublishAsync"/> first. Earlier versions are kept as they are.
+    /// Makes the draft the form Simple visits use, and records who published it and when. Earlier
+    /// versions are kept as they are. The API calls this through <see cref="PublishDraftAsync"/>,
+    /// which checks first and holds the lock.
     /// </summary>
     public static async Task<SimpleVisitFormDto> PublishAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, int simpleVisitFormTypeID, int callingPersonID)
     {
@@ -420,7 +493,8 @@ public static partial class SimpleVisitForms
             ResultAnswers = resultAnswers,
             InspectorResultAnswers = !isAssessment ? [] : activeAnswers.Count > 0 ? activeAnswers : DefaultResultAnswers(),
             CustomFieldSchemaJson = form.CustomFieldSchema,
-            Picklists = await SimpleVisitPicklists.ResolveAsync(dbContext, form.StormwaterJurisdictionID, SimpleVisitPicklists.CanonicalNamesIn(schema)),
+            Picklists = await SimpleVisitPicklists.ResolveAsync(dbContext, form.StormwaterJurisdictionID, SimpleVisitPicklists.CanonicalNamesIn(schema), withUsage: true),
+            PublishedFields = (await ListPublishedFieldsAsync(dbContext, form.StormwaterJurisdictionID, form.SimpleVisitFormTypeID)).Values.OrderBy(x => x.CanonicalName, StringComparer.Ordinal).ToList(),
         };
     }
 
@@ -433,21 +507,30 @@ public static partial class SimpleVisitForms
         return keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>The data type of every field any published version of this form has had, by canonical name.</summary>
-    private static async Task<Dictionary<string, string>> ListPublishedFieldTypesAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, int simpleVisitFormTypeID)
+    /// <summary>
+    /// Every field any published version of this form has had, by stored name, as it was in the
+    /// newest version that had it. Superseded versions count: a visit completed on one keeps its answers.
+    /// </summary>
+    private static async Task<Dictionary<string, SimpleVisitFormPublishedFieldDto>> ListPublishedFieldsAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, int simpleVisitFormTypeID)
     {
         var publishedSchemas = await dbContext.SimpleVisitForms.AsNoTracking()
             .Where(x => x.StormwaterJurisdictionID == stormwaterJurisdictionID && x.SimpleVisitFormTypeID == simpleVisitFormTypeID && x.PublishedDate != null)
             .OrderBy(x => x.VersionNumber).Select(x => x.CustomFieldSchema).ToListAsync();
-        var fieldTypes = new Dictionary<string, string>(StringComparer.Ordinal);
+        var publishedFields = new Dictionary<string, SimpleVisitFormPublishedFieldDto>(StringComparer.Ordinal);
         foreach (var field in publishedSchemas.SelectMany(x => FieldsOf(DeserializeSchema(x))))
         {
-            fieldTypes[field.CanonicalName] = field.DataType.Type;
+            publishedFields[field.CanonicalName] = new SimpleVisitFormPublishedFieldDto
+            {
+                CanonicalName = field.CanonicalName,
+                Name = field.Name,
+                DataTypeName = field.DataType.Type,
+                PicklistCanonicalName = (field.DataType as DomainReferenceType)?.DomainCanonicalName,
+            };
         }
-        return fieldTypes;
+        return publishedFields;
     }
 
-    private static async Task<List<ErrorMessage>> ValidateCustomFieldsAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, string? customFieldSchemaJson, Dictionary<string, string> publishedFieldTypes)
+    private static async Task<List<ErrorMessage>> ValidateCustomFieldsAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, string? customFieldSchemaJson, Dictionary<string, SimpleVisitFormPublishedFieldDto> publishedFields)
     {
         var errors = new List<ErrorMessage>();
         Schema? schema;
@@ -479,9 +562,21 @@ public static partial class SimpleVisitForms
             return errors;
         }
 
+        if (fields.Count > MaxCustomFieldCount)
+        {
+            errors.Add(new ErrorMessage("CustomFields", $"A form can have at most {MaxCustomFieldCount} custom fields."));
+            return errors;
+        }
+
         if (fields.Any(x => x == null || x.DataType == null || string.IsNullOrWhiteSpace(x.Name) || string.IsNullOrWhiteSpace(x.CanonicalName)))
         {
             errors.Add(new ErrorMessage("CustomFields", "Every custom field needs a label and a type."));
+            return errors;
+        }
+
+        if (fields.Any(x => x.Name.Trim().Length > MaxCustomFieldLabelLength))
+        {
+            errors.Add(new ErrorMessage("CustomFields", $"A custom field's label can be at most {MaxCustomFieldLabelLength} characters."));
             return errors;
         }
 
@@ -512,9 +607,17 @@ public static partial class SimpleVisitForms
 
             // A field keeps its stored name from one version to the next, and answers are stored
             // under it, so the same name can't come back as another kind of answer.
-            if (publishedFieldTypes.TryGetValue(field.CanonicalName, out var publishedType) && publishedType != field.DataType.Type)
+            if (publishedFields.TryGetValue(field.CanonicalName, out var publishedField))
             {
-                errors.Add(new ErrorMessage("CustomFields", $"The type of \"{label}\" can't change, because a published version of this form has the field. Remove it and add a new field instead."));
+                if (publishedField.DataTypeName != field.DataType.Type)
+                {
+                    errors.Add(new ErrorMessage("CustomFields", $"The type of \"{label}\" can't change, because a published version of this form has the field. Remove it and add a new field instead."));
+                }
+                else if (field.DataType is DomainReferenceType repointed && repointed.DomainCanonicalName != publishedField.PicklistCanonicalName)
+                {
+                    // Another list's choices under the same stored name would make old answers unreadable.
+                    errors.Add(new ErrorMessage("CustomFields", $"The picklist of \"{label}\" can't change, because a published version of this form has the field. Remove it and add a new field instead."));
+                }
             }
 
             if (field.DataType is DomainReferenceType picklistField)
@@ -552,17 +655,27 @@ public static partial class SimpleVisitForms
         return errors;
     }
 
-    /// <summary>A field as it is stored: trimmed label, and none of the parts Simple Visit Forms don't use.</summary>
+    /// <summary>
+    /// A field as it is stored, rebuilt from the few properties Simple Visit Forms use: label,
+    /// stored name, type, required, and a picklist field's list. Anything else a request carries
+    /// (defaults, limits, dependencies, show/hide rules) is left behind, so a form never holds a
+    /// rule the editor can't show.
+    /// </summary>
     private static FieldSchema Normalize(FieldSchema field)
     {
-        field.Name = field.Name.Trim();
-        field.GroupCanonicalName = null;
-        field.VisibilityRule = null;
-        if (field.DataType is DomainReferenceType picklistField)
+        var nullable = field.DataType.Nullable;
+        BaseDataType dataType = field.DataType switch
         {
-            picklistField.Version = SimpleVisitPicklists.PicklistVersion;
-        }
-        return field;
+            DomainReferenceType x => new DomainReferenceType { Nullable = nullable, DomainCanonicalName = x.DomainCanonicalName, Version = SimpleVisitPicklists.PicklistVersion, MinCount = x.MinCount > 0 ? 1 : null, MaxCount = 1 },
+            DecimalType x => new DecimalType { Nullable = nullable, Precision = x.Precision, Scale = x.Scale },
+            StringType => new StringType { Nullable = nullable },
+            IntegerType => new IntegerType { Nullable = nullable },
+            DateType => new DateType { Nullable = nullable },
+            BooleanType => new BooleanType { Nullable = nullable },
+            // Not reached: validation has already refused every other type.
+            _ => field.DataType,
+        };
+        return new FieldSchema { Name = field.Name.Trim(), CanonicalName = field.CanonicalName, DataType = dataType };
     }
 
     private static bool HasSameContent(SimpleVisitForm draft, SimpleVisitForm published)
@@ -588,3 +701,6 @@ public static partial class SimpleVisitForms
 
     #endregion
 }
+
+/// <summary>The outcome of saving or publishing a draft: the form, or the reasons it was refused.</summary>
+public record SimpleVisitFormSaveResult(List<ErrorMessage> Errors, SimpleVisitFormDto? Form);

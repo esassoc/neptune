@@ -1,6 +1,6 @@
 # Source this (don't run it) to sign NuGet in to the private sitkatech Azure Artifacts feed with
 # your `az login`. NuGet.Config lists that feed for one package, Schemoto.For.STJ (NPT-1147), which
-# Neptune.Models references. Without credentials a restore that has to download it retries a 401
+# Neptune.EFModels references. Without credentials a restore that has to download it retries a 401
 # for several minutes before failing.
 #
 # No secret is stored: Azure DevOps accepts an Entra ID token for its own resource as the feed

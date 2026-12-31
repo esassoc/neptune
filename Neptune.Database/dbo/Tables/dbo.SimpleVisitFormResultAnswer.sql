@@ -6,7 +6,7 @@ CREATE TABLE [dbo].[SimpleVisitFormResultAnswer](
 	[SimpleVisitFormID] [int] NOT NULL CONSTRAINT [FK_SimpleVisitFormResultAnswer_SimpleVisitForm_SimpleVisitFormID] FOREIGN KEY REFERENCES [dbo].[SimpleVisitForm] ([SimpleVisitFormID]) ON DELETE CASCADE,
 	[AnswerKey] [varchar](100) NOT NULL,
 	[AnswerLabel] [nvarchar](200) NOT NULL,
-	-- NULL only while the form is a draft; publishing requires every active answer to be mapped.
+	-- NULL only while the form is a draft; publishing requires every answer, active or not, to be mapped.
 	[SimpleVisitResultID] [int] NULL CONSTRAINT [FK_SimpleVisitFormResultAnswer_SimpleVisitResult_SimpleVisitResultID] FOREIGN KEY REFERENCES [dbo].[SimpleVisitResult] ([SimpleVisitResultID]),
 	[SortOrder] [int] NOT NULL,
 	[IsActive] [bit] NOT NULL,

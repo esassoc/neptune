@@ -154,6 +154,7 @@ export * from './search-record-dto';
 export * from './serving-mode';
 export * from './simple-visit-form-built-in-question-dto';
 export * from './simple-visit-form-dto';
+export * from './simple-visit-form-published-field-dto';
 export * from './simple-visit-form-result-answer-dto';
 export * from './simple-visit-form-result-answer-upsert-dto';
 export * from './simple-visit-form-simple-dto';

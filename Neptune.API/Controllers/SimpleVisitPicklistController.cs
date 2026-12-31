@@ -45,15 +45,14 @@ public class SimpleVisitPicklistController(NeptuneDbContext dbContext, ILogger<S
     [EntityNotFound(typeof(StormwaterJurisdiction), "jurisdictionID")]
     public async Task<ActionResult<SimpleVisitPicklistDto>> Create([FromRoute] int jurisdictionID, [FromBody] SimpleVisitPicklistUpsertDto upsertDto)
     {
-        var errors = await SimpleVisitPicklists.ValidateUpsertAsync(DbContext, jurisdictionID, null, upsertDto);
-        errors.ForEach(x => ModelState.AddModelError(x.Type, x.Message));
+        var result = await SimpleVisitPicklists.SaveAsync(DbContext, jurisdictionID, null, upsertDto, CallingUser.PersonID);
+        result.Errors.ForEach(x => ModelState.AddModelError(x.Type, x.Message));
         if (!ModelState.IsValid)
         {
             return BadRequest(ModelState);
         }
 
-        var picklist = await SimpleVisitPicklists.CreateAsync(DbContext, jurisdictionID, upsertDto, CallingUser.PersonID);
-        return Ok(picklist);
+        return Ok(result.Picklist);
     }
 
     /// <summary>
@@ -66,20 +65,19 @@ public class SimpleVisitPicklistController(NeptuneDbContext dbContext, ILogger<S
     public async Task<ActionResult<SimpleVisitPicklistDto>> Update([FromRoute] int jurisdictionID, [FromRoute] int simpleVisitPicklistID, [FromBody] SimpleVisitPicklistUpsertDto upsertDto)
     {
         // The list has to be this jurisdiction's: the route's jurisdiction is all the caller was checked against.
-        if (!await SimpleVisitPicklists.IsInJurisdictionAsync(DbContext, jurisdictionID, simpleVisitPicklistID))
+        var result = await SimpleVisitPicklists.SaveAsync(DbContext, jurisdictionID, simpleVisitPicklistID, upsertDto, CallingUser.PersonID);
+        if (!result.Found)
         {
             return NotFound();
         }
 
-        var errors = await SimpleVisitPicklists.ValidateUpsertAsync(DbContext, jurisdictionID, simpleVisitPicklistID, upsertDto);
-        errors.ForEach(x => ModelState.AddModelError(x.Type, x.Message));
+        result.Errors.ForEach(x => ModelState.AddModelError(x.Type, x.Message));
         if (!ModelState.IsValid)
         {
             return BadRequest(ModelState);
         }
 
-        var picklist = await SimpleVisitPicklists.UpdateAsync(DbContext, jurisdictionID, simpleVisitPicklistID, upsertDto, CallingUser.PersonID);
-        return Ok(picklist);
+        return Ok(result.Picklist);
     }
 
     [HttpDelete("{simpleVisitPicklistID}")]
@@ -87,19 +85,18 @@ public class SimpleVisitPicklistController(NeptuneDbContext dbContext, ILogger<S
     [EntityNotFound(typeof(StormwaterJurisdiction), "jurisdictionID")]
     public async Task<IActionResult> Delete([FromRoute] int jurisdictionID, [FromRoute] int simpleVisitPicklistID)
     {
-        if (!await SimpleVisitPicklists.IsInJurisdictionAsync(DbContext, jurisdictionID, simpleVisitPicklistID))
+        var result = await SimpleVisitPicklists.DeleteIfUnusedAsync(DbContext, jurisdictionID, simpleVisitPicklistID);
+        if (!result.Found)
         {
             return NotFound();
         }
 
-        var errors = await SimpleVisitPicklists.ValidateDeleteAsync(DbContext, jurisdictionID, simpleVisitPicklistID);
-        errors.ForEach(x => ModelState.AddModelError(x.Type, x.Message));
+        result.Errors.ForEach(x => ModelState.AddModelError(x.Type, x.Message));
         if (!ModelState.IsValid)
         {
             return BadRequest(ModelState);
         }
 
-        await SimpleVisitPicklists.DeleteAsync(DbContext, jurisdictionID, simpleVisitPicklistID);
         return NoContent();
     }
 }

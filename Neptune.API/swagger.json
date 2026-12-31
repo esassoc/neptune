@@ -22422,6 +22422,35 @@
               "$ref": "#/components/schemas/SimpleVisitPicklistDto"
             },
             "nullable": true
+          },
+          "PublishedFields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SimpleVisitFormPublishedFieldDto"
+            },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "SimpleVisitFormPublishedFieldDto": {
+        "type": "object",
+        "properties": {
+          "CanonicalName": {
+            "type": "string",
+            "nullable": true
+          },
+          "Name": {
+            "type": "string",
+            "nullable": true
+          },
+          "DataTypeName": {
+            "type": "string",
+            "nullable": true
+          },
+          "PicklistCanonicalName": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -22538,6 +22567,7 @@
             "nullable": true
           },
           "CustomFieldSchemaJson": {
+            "maxLength": 200000,
             "type": "string",
             "nullable": true
           }

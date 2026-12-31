@@ -44,7 +44,7 @@ public static partial class SimpleVisitPicklists
     /// The named lists of one jurisdiction. A name that matches nothing is simply absent from the
     /// result, so a field that refers to a list that doesn't exist shows up as a validation error.
     /// </summary>
-    public static async Task<List<SimpleVisitPicklistDto>> ResolveAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, IEnumerable<string> canonicalNames)
+    public static async Task<List<SimpleVisitPicklistDto>> ResolveAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, IEnumerable<string> canonicalNames, bool withUsage = false)
     {
         var requested = canonicalNames.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().ToList();
         if (requested.Count == 0)
@@ -52,8 +52,13 @@ public static partial class SimpleVisitPicklists
             return [];
         }
 
-        return await QueryAsDto(dbContext.SimpleVisitPicklists.AsNoTracking()
+        var picklists = await QueryAsDto(dbContext.SimpleVisitPicklists.AsNoTracking()
             .Where(x => x.StormwaterJurisdictionID == stormwaterJurisdictionID && requested.Contains(x.CanonicalName))).ToListAsync();
+        if (withUsage)
+        {
+            await SetUsageAsync(dbContext, stormwaterJurisdictionID, picklists);
+        }
+        return picklists;
     }
 
     /// <summary>The canonical names of every picklist a schema's fields refer to.</summary>
@@ -178,6 +183,52 @@ public static partial class SimpleVisitPicklists
         }
 
         return errors;
+    }
+
+    /// <summary>
+    /// Checks a new or changed picklist and saves it, as one step under the jurisdiction's lock
+    /// (<see cref="SimpleVisitForms.RunLockedAsync{T}"/>). Pass no ID to create one. Found is false
+    /// when the list to change isn't this jurisdiction's, or has just been deleted.
+    /// </summary>
+    public static async Task<SimpleVisitPicklistSaveResult> SaveAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, int? simpleVisitPicklistID, SimpleVisitPicklistUpsertDto upsertDto, int callingPersonID)
+    {
+        return await SimpleVisitForms.RunLockedAsync(dbContext, stormwaterJurisdictionID, async () =>
+        {
+            if (simpleVisitPicklistID.HasValue && !await IsInJurisdictionAsync(dbContext, stormwaterJurisdictionID, simpleVisitPicklistID.Value))
+            {
+                return new SimpleVisitPicklistSaveResult(false, [], null);
+            }
+
+            var errors = await ValidateUpsertAsync(dbContext, stormwaterJurisdictionID, simpleVisitPicklistID, upsertDto);
+            if (errors.Count > 0)
+            {
+                return new SimpleVisitPicklistSaveResult(true, errors, null);
+            }
+
+            var picklist = simpleVisitPicklistID.HasValue
+                ? await UpdateAsync(dbContext, stormwaterJurisdictionID, simpleVisitPicklistID.Value, upsertDto, callingPersonID)
+                : await CreateAsync(dbContext, stormwaterJurisdictionID, upsertDto, callingPersonID);
+            return new SimpleVisitPicklistSaveResult(true, errors, picklist);
+        });
+    }
+
+    /// <summary>Checks that no form uses the list and deletes it, as one step under the jurisdiction's lock.</summary>
+    public static async Task<SimpleVisitPicklistSaveResult> DeleteIfUnusedAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, int simpleVisitPicklistID)
+    {
+        return await SimpleVisitForms.RunLockedAsync(dbContext, stormwaterJurisdictionID, async () =>
+        {
+            if (!await IsInJurisdictionAsync(dbContext, stormwaterJurisdictionID, simpleVisitPicklistID))
+            {
+                return new SimpleVisitPicklistSaveResult(false, [], null);
+            }
+
+            var errors = await ValidateDeleteAsync(dbContext, stormwaterJurisdictionID, simpleVisitPicklistID);
+            if (errors.Count == 0)
+            {
+                await DeleteAsync(dbContext, stormwaterJurisdictionID, simpleVisitPicklistID);
+            }
+            return new SimpleVisitPicklistSaveResult(true, errors, null);
+        });
     }
 
     public static async Task<SimpleVisitPicklistDto> CreateAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, SimpleVisitPicklistUpsertDto upsertDto, int callingPersonID)
@@ -321,7 +372,9 @@ public static partial class SimpleVisitPicklists
 
     /// <summary>
     /// Marks which lists a form uses. Every version counts, superseded ones too: a visit completed
-    /// on an old version still shows its answers from the list.
+    /// on an old version still shows its answers from the list. This reads and parses every version
+    /// of the jurisdiction's forms on each call, which is fine for a handful of versions; a link
+    /// table would be the fix if histories grow long.
     /// </summary>
     private static async Task SetUsageAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, List<SimpleVisitPicklistDto> picklists)
     {
@@ -369,3 +422,6 @@ public static partial class SimpleVisitPicklists
     [GeneratedRegex("[^a-z0-9]+")]
     private static partial Regex NonSlugCharacters();
 }
+
+/// <summary>The outcome of saving or deleting a picklist. Found is false when it isn't this jurisdiction's list.</summary>
+public record SimpleVisitPicklistSaveResult(bool Found, List<ErrorMessage> Errors, SimpleVisitPicklistDto? Picklist);
