@@ -53,6 +53,25 @@ public class SimpleVisitFormDto
 
     /// <summary>The picklists the custom fields refer to.</summary>
     public List<SimpleVisitPicklistDto> Picklists { get; set; } = [];
+
+    /// <summary>
+    /// Every custom field any published version of this form has had, superseded versions included.
+    /// A draft field with one of these stored names must keep its type and, for a picklist field,
+    /// its picklist; a new field must not take one of these names.
+    /// </summary>
+    public List<SimpleVisitFormPublishedFieldDto> PublishedFields { get; set; } = [];
+}
+
+public class SimpleVisitFormPublishedFieldDto
+{
+    /// <summary>The name answers are stored under.</summary>
+    public string CanonicalName { get; set; } = "";
+    /// <summary>The field's label in the newest published version that had it.</summary>
+    public string Name { get; set; } = "";
+    /// <summary>The Schemoto type name: String, Integer, Decimal, Date, Boolean or DomainReference.</summary>
+    public string DataTypeName { get; set; } = "";
+    /// <summary>The picklist a picklist field uses. Null for other types.</summary>
+    public string? PicklistCanonicalName { get; set; }
 }
 
 public class SimpleVisitFormBuiltInQuestionDto

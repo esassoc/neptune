@@ -217,6 +217,7 @@ model/search-record-dto.ts
 model/serving-mode.ts
 model/simple-visit-form-built-in-question-dto.ts
 model/simple-visit-form-dto.ts
+model/simple-visit-form-published-field-dto.ts
 model/simple-visit-form-result-answer-dto.ts
 model/simple-visit-form-result-answer-upsert-dto.ts
 model/simple-visit-form-simple-dto.ts

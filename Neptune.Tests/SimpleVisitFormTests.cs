@@ -597,6 +597,179 @@ namespace Neptune.Tests
 
         #endregion
 
+        #region Review fixes: one step under the lock, and the rules that protect stored answers
+
+        [TestMethod]
+        public async Task SaveDraftAndPublishDraft_CheckAndWriteInOneStep()
+        {
+            var refused = await SimpleVisitForms.SaveDraftAsync(_dbContext, _jurisdictionID, Assessment, Upsert(null, null, Answer("Good", SimpleVisitResultEnum.Pass), Answer("good", SimpleVisitResultEnum.Fail)), _personID);
+            Assert.IsNull(refused.Form);
+            Assert.IsTrue(refused.Errors.Count > 0);
+            Assert.IsNull(await SimpleVisitForms.GetDraftAsync(_dbContext, _jurisdictionID, Assessment), "A refused save writes nothing.");
+
+            var saved = await SimpleVisitForms.SaveDraftAsync(_dbContext, _jurisdictionID, Assessment, Upsert(null, null, Answer("Good", SimpleVisitResultEnum.Pass), Answer("Needs Work", null)), _personID);
+            _dbContext.ChangeTracker.Clear();
+            Assert.AreEqual(0, saved.Errors.Count);
+            Assert.IsTrue(saved.Form!.IsDraft);
+
+            var notPublished = await SimpleVisitForms.PublishDraftAsync(_dbContext, _jurisdictionID, Assessment, _personID);
+            Assert.IsNull(notPublished.Form, "An unmapped answer blocks publishing.");
+            Assert.IsTrue((await SimpleVisitForms.GetPublishedAsync(_dbContext, _jurisdictionID, Assessment)).IsDefault);
+
+            var answers = saved.Form.ResultAnswers.Select(x => Answer(x.AnswerLabel, SimpleVisitResultEnum.Fail, x.AnswerKey)).ToArray();
+            await SimpleVisitForms.SaveDraftAsync(_dbContext, _jurisdictionID, Assessment, Upsert(null, null, answers), _personID);
+            _dbContext.ChangeTracker.Clear();
+            var published = await SimpleVisitForms.PublishDraftAsync(_dbContext, _jurisdictionID, Assessment, _personID);
+            _dbContext.ChangeTracker.Clear();
+            Assert.AreEqual(0, published.Errors.Count);
+            Assert.IsFalse(published.Form!.IsDraft);
+
+            var nothingLeft = await SimpleVisitForms.PublishDraftAsync(_dbContext, _jurisdictionID, Assessment, _personID);
+            Assert.IsNull(nothingLeft.Form, "A second publish, as from a double click, finds no draft and is refused instead of failing.");
+        }
+
+        [TestMethod]
+        public async Task ValidateDraft_RefusesPointingAPublishedPicklistFieldAtAnotherPicklist()
+        {
+            var activities = await CreatePicklistAsync(_jurisdictionID, "Activities", "Sweep", "Vacuum");
+            var crews = await CreatePicklistAsync(_jurisdictionID, "Crews", "North", "South");
+            await SaveDraftAsync(_jurisdictionID, Maintenance, Upsert(SchemaJson(Field("Activity", "activity", Picklist(activities.CanonicalName)))));
+            await PublishAsync(_jurisdictionID, Maintenance);
+
+            var errors = await SimpleVisitForms.ValidateDraftAsync(_dbContext, _jurisdictionID, Maintenance, Upsert(SchemaJson(Field("Activity", "activity", Picklist(crews.CanonicalName)))));
+            Assert.IsTrue(errors.Any(x => x.Type == "CustomFields" && x.Message.Contains("picklist of")));
+
+            var optional = await SimpleVisitForms.ValidateDraftAsync(_dbContext, _jurisdictionID, Maintenance, Upsert(SchemaJson(Field("Activity Done", "activity", Picklist(activities.CanonicalName, required: false)))));
+            Assert.AreEqual(0, optional.Count, "The same picklist, relabelled or made optional, is fine.");
+        }
+
+        [TestMethod]
+        public async Task PublishedFields_ListEveryStoredNameAnyPublishedVersionHasUsed()
+        {
+            await SaveDraftAsync(_jurisdictionID, Maintenance, Upsert(SchemaJson(Field("Crew", "crew", new StringType { Nullable = true }), Field("Bags Removed", "bags-removed", new IntegerType { Nullable = true }))));
+            await PublishAsync(_jurisdictionID, Maintenance);
+            await SaveDraftAsync(_jurisdictionID, Maintenance, Upsert(SchemaJson(Field("Bags", "bags-removed", new IntegerType { Nullable = true }))));
+            await PublishAsync(_jurisdictionID, Maintenance);
+
+            // Version 2 dropped "crew", but version 1 still has it, so the name stays spoken for.
+            var draft = await SaveDraftAsync(_jurisdictionID, Maintenance, Upsert(SchemaJson(Field("Bags", "bags-removed", new IntegerType { Nullable = true }), Field("Notes", "notes", new StringType { Nullable = true }))));
+            CollectionAssert.AreEqual(new[] { "bags-removed", "crew" }, draft.PublishedFields.Select(x => x.CanonicalName).ToList());
+            Assert.AreEqual("Bags", draft.PublishedFields.Single(x => x.CanonicalName == "bags-removed").Name, "The label is the newest published one.");
+            Assert.AreEqual("String", draft.PublishedFields.Single(x => x.CanonicalName == "crew").DataTypeName);
+
+            var errors = await SimpleVisitForms.ValidateDraftAsync(_dbContext, _jurisdictionID, Maintenance, Upsert(SchemaJson(Field("Crew", "crew", new IntegerType { Nullable = true }))));
+            Assert.IsTrue(errors.Any(x => x.Message.Contains("can't change")), "A name an older version used can't come back as another type.");
+            Assert.AreEqual(0, (await SimpleVisitForms.GetPublishedAsync(_dbContext, _otherJurisdictionID, Maintenance)).PublishedFields.Count);
+        }
+
+        [TestMethod]
+        public async Task SaveDraft_KeepsOnlyThePropertiesSimpleVisitFormsUse()
+        {
+            var picklist = await CreatePicklistAsync(_jurisdictionID, "Activities", "Sweep", "Vacuum");
+            var wideOpenPicklist = Picklist(picklist.CanonicalName);
+            wideOpenPicklist.Version = 7;
+            wideOpenPicklist.MinCount = 1;
+            var draft = await SaveDraftAsync(_jurisdictionID, Maintenance, Upsert(SchemaJson(
+                Field("Next Service", "next-service", new DateType { Nullable = false, MinValue = new DateOnly(2026, 1, 1) }),
+                Field("Activity", "activity", wideOpenPicklist))));
+
+            var fields = SimpleVisitForms.FieldsOf(SimpleVisitForms.DeserializeSchema(draft.CustomFieldSchemaJson));
+            var date = (DateType)fields[0].DataType;
+            Assert.IsNull(date.MinValue, "A limit the editor can't show isn't stored.");
+            Assert.IsFalse(date.Nullable, "Required is kept.");
+            var stored = (DomainReferenceType)fields[1].DataType;
+            Assert.AreEqual(SimpleVisitPicklists.PicklistVersion, stored.Version);
+            Assert.AreEqual(1, stored.MinCount);
+            Assert.AreEqual(1, stored.MaxCount);
+            Assert.IsFalse(draft.CustomFieldSchemaJson.Contains("2026-01-01"));
+        }
+
+        [TestMethod]
+        public async Task ValidateDraft_RefusesTooManyFieldsAndAnOverlongLabel()
+        {
+            var tooMany = Enumerable.Range(1, SimpleVisitForms.MaxCustomFieldCount + 1).Select(x => Field($"Field {x}", $"field-{x}", new StringType { Nullable = true })).ToArray();
+            Assert.IsTrue((await SimpleVisitForms.ValidateDraftAsync(_dbContext, _jurisdictionID, Maintenance, Upsert(SchemaJson(tooMany)))).Any(x => x.Message.Contains("at most")));
+
+            var longLabel = new string('a', SimpleVisitForms.MaxCustomFieldLabelLength + 1);
+            Assert.IsTrue((await SimpleVisitForms.ValidateDraftAsync(_dbContext, _jurisdictionID, Maintenance, Upsert(SchemaJson(Field(longLabel, "long", new StringType { Nullable = true }))))).Any(x => x.Message.Contains("at most")));
+        }
+
+        [TestMethod]
+        public async Task ValidatePublish_RefusesAFormWhoseAnswersAreAllInactive()
+        {
+            await SaveDraftAsync(_jurisdictionID, Assessment, Upsert(null, null, Answer("Good", SimpleVisitResultEnum.Pass, isActive: false), Answer("Bad", SimpleVisitResultEnum.Fail, isActive: false)));
+
+            var errors = await SimpleVisitForms.ValidatePublishAsync(_dbContext, _jurisdictionID, Assessment);
+
+            Assert.IsTrue(errors.Any(x => x.Type == "ResultAnswers" && x.Message.Contains("at least one Result answer active")));
+        }
+
+        [TestMethod]
+        public async Task SaveDraft_KeepsNewAnswersClearOfTheDefaultAnswersKeys()
+        {
+            var defaultKeys = SimpleVisitForms.DefaultResultAnswers().Select(x => x.AnswerKey).ToList();
+
+            var draft = await SaveDraftAsync(_jurisdictionID, Assessment, Upsert(null, null, Answer("Pass", SimpleVisitResultEnum.Fail), Answer("Not Assessable", SimpleVisitResultEnum.NotAssessable)));
+
+            Assert.IsFalse(draft.ResultAnswers.Any(x => defaultKeys.Contains(x.AnswerKey)), "A visit that stored the default Pass must never read as this form's own answer.");
+            Assert.AreEqual(2, draft.ResultAnswers.Select(x => x.AnswerKey).Distinct().Count());
+        }
+
+        [TestMethod]
+        public async Task ValidateDraft_RefusesAnAnswerKeySpelledInAnotherCase()
+        {
+            var draft = await SaveDraftAsync(_jurisdictionID, Assessment, Upsert(null, null, Answer("Good", SimpleVisitResultEnum.Pass)));
+            var key = draft.ResultAnswers.Single().AnswerKey;
+
+            var errors = await SimpleVisitForms.ValidateDraftAsync(_dbContext, _jurisdictionID, Assessment, Upsert(null, null, Answer("Good", SimpleVisitResultEnum.Pass, key.ToUpperInvariant())));
+
+            Assert.IsTrue(errors.Any(x => x.Type == "ResultAnswers"));
+        }
+
+        [TestMethod]
+        public async Task Form_SaysWhichOfItsPicklistsAPublishedFormUses()
+        {
+            var picklist = await CreatePicklistAsync(_jurisdictionID, "Activities", "Sweep", "Vacuum");
+            var draft = await SaveDraftAsync(_jurisdictionID, Maintenance, Upsert(SchemaJson(Field("Activity", "activity", Picklist(picklist.CanonicalName)))));
+            Assert.IsTrue(draft.Picklists.Single().IsInUse);
+            Assert.IsFalse(draft.Picklists.Single().IsUsedByPublishedForm);
+
+            var published = await PublishAsync(_jurisdictionID, Maintenance);
+            Assert.IsTrue(published.Picklists.Single().IsUsedByPublishedForm);
+        }
+
+        [TestMethod]
+        public async Task Picklist_SaveAndDelete_CheckAndWriteInOneStep()
+        {
+            var created = await SimpleVisitPicklists.SaveAsync(_dbContext, _jurisdictionID, null, new SimpleVisitPicklistUpsertDto { PicklistName = "Activities", Items = [new SimpleVisitPicklistItemUpsertDto { ItemName = "Sweep" }] }, _personID);
+            _dbContext.ChangeTracker.Clear();
+            Assert.IsTrue(created.Found);
+            Assert.AreEqual(0, created.Errors.Count);
+            var picklistID = created.Picklist!.SimpleVisitPicklistID;
+
+            var sameName = await SimpleVisitPicklists.SaveAsync(_dbContext, _jurisdictionID, null, new SimpleVisitPicklistUpsertDto { PicklistName = "activities", Items = [new SimpleVisitPicklistItemUpsertDto { ItemName = "Sweep" }] }, _personID);
+            Assert.IsNull(sameName.Picklist);
+            Assert.IsTrue(sameName.Errors.Count > 0);
+
+            var otherJurisdiction = await SimpleVisitPicklists.SaveAsync(_dbContext, _otherJurisdictionID, picklistID, AsUpsert(created.Picklist), _personID);
+            Assert.IsFalse(otherJurisdiction.Found, "Another jurisdiction's list is not found, not changed.");
+            Assert.IsFalse((await SimpleVisitPicklists.DeleteIfUnusedAsync(_dbContext, _otherJurisdictionID, picklistID)).Found);
+
+            await SaveDraftAsync(_jurisdictionID, Maintenance, Upsert(SchemaJson(Field("Activity", "activity", Picklist(created.Picklist.CanonicalName)))));
+            var inUse = await SimpleVisitPicklists.DeleteIfUnusedAsync(_dbContext, _jurisdictionID, picklistID);
+            Assert.IsTrue(inUse.Found);
+            Assert.IsTrue(inUse.Errors.Count > 0);
+            Assert.IsNotNull(await SimpleVisitPicklists.GetAsync(_dbContext, _jurisdictionID, picklistID));
+
+            await SimpleVisitForms.DeleteDraftAsync(_dbContext, _jurisdictionID, Maintenance);
+            var deleted = await SimpleVisitPicklists.DeleteIfUnusedAsync(_dbContext, _jurisdictionID, picklistID);
+            Assert.AreEqual(0, deleted.Errors.Count);
+            Assert.IsNull(await SimpleVisitPicklists.GetAsync(_dbContext, _jurisdictionID, picklistID));
+            Assert.IsFalse((await SimpleVisitPicklists.DeleteIfUnusedAsync(_dbContext, _jurisdictionID, picklistID)).Found, "Deleting it again is not found, not a failure.");
+        }
+
+        #endregion
+
         #region Authorization
 
         [TestMethod]

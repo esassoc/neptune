@@ -89,15 +89,14 @@ public class SimpleVisitFormController(NeptuneDbContext dbContext, ILogger<Simpl
             return NotFound();
         }
 
-        var errors = await SimpleVisitForms.ValidateDraftAsync(DbContext, jurisdictionID, simpleVisitFormTypeID, upsertDto);
-        errors.ForEach(x => ModelState.AddModelError(x.Type, x.Message));
+        var result = await SimpleVisitForms.SaveDraftAsync(DbContext, jurisdictionID, simpleVisitFormTypeID, upsertDto, CallingUser.PersonID);
+        result.Errors.ForEach(x => ModelState.AddModelError(x.Type, x.Message));
         if (!ModelState.IsValid)
         {
             return BadRequest(ModelState);
         }
 
-        var draft = await SimpleVisitForms.UpsertDraftAsync(DbContext, jurisdictionID, simpleVisitFormTypeID, upsertDto, CallingUser.PersonID);
-        return Ok(draft);
+        return Ok(result.Form);
     }
 
     [HttpPost("draft/publish")]
@@ -110,15 +109,14 @@ public class SimpleVisitFormController(NeptuneDbContext dbContext, ILogger<Simpl
             return NotFound();
         }
 
-        var errors = await SimpleVisitForms.ValidatePublishAsync(DbContext, jurisdictionID, simpleVisitFormTypeID);
-        errors.ForEach(x => ModelState.AddModelError(x.Type, x.Message));
+        var result = await SimpleVisitForms.PublishDraftAsync(DbContext, jurisdictionID, simpleVisitFormTypeID, CallingUser.PersonID);
+        result.Errors.ForEach(x => ModelState.AddModelError(x.Type, x.Message));
         if (!ModelState.IsValid)
         {
             return BadRequest(ModelState);
         }
 
-        var published = await SimpleVisitForms.PublishAsync(DbContext, jurisdictionID, simpleVisitFormTypeID, CallingUser.PersonID);
-        return Ok(published);
+        return Ok(result.Form);
     }
 
     [HttpDelete("draft")]

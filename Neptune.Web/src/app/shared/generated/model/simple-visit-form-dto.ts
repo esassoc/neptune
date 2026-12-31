@@ -7,6 +7,7 @@
  * https://openapi-generator.tech
  * Do not edit the class manually.
  */
+import { SimpleVisitFormPublishedFieldDto } from './simple-visit-form-published-field-dto';
 import { SimpleVisitFormBuiltInQuestionDto } from './simple-visit-form-built-in-question-dto';
 import { SimpleVisitPicklistDto } from './simple-visit-picklist-dto';
 import { SimpleVisitFormResultAnswerDto } from './simple-visit-form-result-answer-dto';
@@ -29,6 +30,7 @@ export class SimpleVisitFormDto {
     InspectorResultAnswers?: Array<SimpleVisitFormResultAnswerDto> | null;
     CustomFieldSchemaJson?: string | null;
     Picklists?: Array<SimpleVisitPicklistDto> | null;
+    PublishedFields?: Array<SimpleVisitFormPublishedFieldDto> | null;
     constructor(obj?: any) {
         Object.assign(this, obj);
     }
@@ -50,6 +52,7 @@ export interface SimpleVisitFormDtoForm {
     InspectorResultAnswers?: FormControl<Array<SimpleVisitFormResultAnswerDto>>;
     CustomFieldSchemaJson?: FormControl<string>;
     Picklists?: FormControl<Array<SimpleVisitPicklistDto>>;
+    PublishedFields?: FormControl<Array<SimpleVisitFormPublishedFieldDto>>;
 }
 
 export class SimpleVisitFormDtoFormControls { 
@@ -194,6 +197,16 @@ export class SimpleVisitFormDtoFormControls {
         }
     );
     public static Picklists = (value: FormControlState<Array<SimpleVisitPicklistDto>> | Array<SimpleVisitPicklistDto> = undefined, formControlOptions?: FormControlOptions | null) => new FormControl<Array<SimpleVisitPicklistDto>>(
+        value,
+        formControlOptions ?? 
+        {
+            nonNullable: false,
+            validators: 
+            [
+            ],
+        }
+    );
+    public static PublishedFields = (value: FormControlState<Array<SimpleVisitFormPublishedFieldDto>> | Array<SimpleVisitFormPublishedFieldDto> = undefined, formControlOptions?: FormControlOptions | null) => new FormControl<Array<SimpleVisitFormPublishedFieldDto>>(
         value,
         formControlOptions ?? 
         {

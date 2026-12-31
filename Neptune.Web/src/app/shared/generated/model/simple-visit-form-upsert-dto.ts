@@ -55,6 +55,7 @@ export class SimpleVisitFormUpsertDtoFormControls {
             nonNullable: false,
             validators: 
             [
+                Validators.maxLength(200000),
             ],
         }
     );
