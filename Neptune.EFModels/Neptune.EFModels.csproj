@@ -20,6 +20,8 @@
     </PackageReference>
     <!-- The schema model and validation behind Simple Visit Forms (NPT-1147). From the private
          sitkatech feed (see NuGet.Config); the version Qanat pins. -->
+    <!-- The Simple Visit Forms tests call the write steps that the API only reaches under the lock (NPT-1147). -->
+    <InternalsVisibleTo Include="Neptune.Tests" />
     <PackageReference Include="Schemoto.For.STJ" Version="3.0.0-CI-20250822-200303" />
   </ItemGroup>
   <ItemGroup>

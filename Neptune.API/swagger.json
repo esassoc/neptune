@@ -22554,6 +22554,11 @@
       "SimpleVisitFormUpsertDto": {
         "type": "object",
         "properties": {
+          "ExpectedDraftID": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
           "ResultQuestionLabel": {
             "maxLength": 100,
             "type": "string",

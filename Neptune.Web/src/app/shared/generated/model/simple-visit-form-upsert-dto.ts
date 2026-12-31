@@ -12,6 +12,7 @@ import { SimpleVisitFormResultAnswerUpsertDto } from './simple-visit-form-result
 
 import { FormControl, FormControlOptions, FormControlState, Validators } from "@angular/forms";
 export class SimpleVisitFormUpsertDto { 
+    ExpectedDraftID?: number | null;
     ResultQuestionLabel?: string | null;
     ResultAnswers?: Array<SimpleVisitFormResultAnswerUpsertDto> | null;
     CustomFieldSchemaJson?: string | null;
@@ -21,12 +22,23 @@ export class SimpleVisitFormUpsertDto {
 }
 
 export interface SimpleVisitFormUpsertDtoForm { 
+    ExpectedDraftID?: FormControl<number>;
     ResultQuestionLabel?: FormControl<string>;
     ResultAnswers?: FormControl<Array<SimpleVisitFormResultAnswerUpsertDto>>;
     CustomFieldSchemaJson?: FormControl<string>;
 }
 
 export class SimpleVisitFormUpsertDtoFormControls { 
+    public static ExpectedDraftID = (value: FormControlState<number> | number = undefined, formControlOptions?: FormControlOptions | null) => new FormControl<number>(
+        value,
+        formControlOptions ?? 
+        {
+            nonNullable: false,
+            validators: 
+            [
+            ],
+        }
+    );
     public static ResultQuestionLabel = (value: FormControlState<string> | string = undefined, formControlOptions?: FormControlOptions | null) => new FormControl<string>(
         value,
         formControlOptions ?? 

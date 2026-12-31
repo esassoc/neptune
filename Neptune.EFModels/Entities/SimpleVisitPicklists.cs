@@ -239,7 +239,7 @@ public static partial class SimpleVisitPicklists
         });
     }
 
-    public static async Task<SimpleVisitPicklistDto> CreateAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, SimpleVisitPicklistUpsertDto upsertDto, int callingPersonID)
+    internal static async Task<SimpleVisitPicklistDto> CreateAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, SimpleVisitPicklistUpsertDto upsertDto, int callingPersonID)
     {
         var name = upsertDto.PicklistName.Trim();
         var takenCanonicalNames = (await dbContext.SimpleVisitPicklists.AsNoTracking().Where(x => x.StormwaterJurisdictionID == stormwaterJurisdictionID)
@@ -272,7 +272,7 @@ public static partial class SimpleVisitPicklists
         return (await GetAsync(dbContext, stormwaterJurisdictionID, picklist.SimpleVisitPicklistID))!;
     }
 
-    public static async Task<SimpleVisitPicklistDto> UpdateAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, int simpleVisitPicklistID, SimpleVisitPicklistUpsertDto upsertDto, int callingPersonID)
+    internal static async Task<SimpleVisitPicklistDto> UpdateAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, int simpleVisitPicklistID, SimpleVisitPicklistUpsertDto upsertDto, int callingPersonID)
     {
         var picklist = await dbContext.SimpleVisitPicklists.Include(x => x.SimpleVisitPicklistItems)
             .SingleAsync(x => x.SimpleVisitPicklistID == simpleVisitPicklistID && x.StormwaterJurisdictionID == stormwaterJurisdictionID);
@@ -329,7 +329,7 @@ public static partial class SimpleVisitPicklists
     }
 
     /// <summary>The choices go with it, through the foreign key's ON DELETE CASCADE.</summary>
-    public static async Task DeleteAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, int simpleVisitPicklistID)
+    internal static async Task DeleteAsync(NeptuneDbContext dbContext, int stormwaterJurisdictionID, int simpleVisitPicklistID)
     {
         await dbContext.SimpleVisitPicklists
             .Where(x => x.SimpleVisitPicklistID == simpleVisitPicklistID && x.StormwaterJurisdictionID == stormwaterJurisdictionID)

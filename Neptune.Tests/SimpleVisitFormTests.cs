@@ -104,7 +104,10 @@ namespace Neptune.Tests
             return new SimpleVisitFormUpsertDto { CustomFieldSchemaJson = schemaJson, ResultQuestionLabel = resultQuestionLabel, ResultAnswers = answers.ToList() };
         }
 
-        /// <summary>Saves a draft the way the controller does: validate, then upsert. Fails the test on a validation error.</summary>
+        /// <summary>
+        /// Saves a draft with the two steps the API runs under its lock (SimpleVisitForms.SaveDraftAsync):
+        /// validate, then upsert. Fails the test on a validation error.
+        /// </summary>
         private async Task<SimpleVisitFormDto> SaveDraftAsync(int jurisdictionID, int formTypeID, SimpleVisitFormUpsertDto upsertDto)
         {
             var errors = await SimpleVisitForms.ValidateDraftAsync(_dbContext, jurisdictionID, formTypeID, upsertDto);
@@ -617,7 +620,9 @@ namespace Neptune.Tests
             Assert.IsTrue((await SimpleVisitForms.GetPublishedAsync(_dbContext, _jurisdictionID, Assessment)).IsDefault);
 
             var answers = saved.Form.ResultAnswers.Select(x => Answer(x.AnswerLabel, SimpleVisitResultEnum.Fail, x.AnswerKey)).ToArray();
-            await SimpleVisitForms.SaveDraftAsync(_dbContext, _jurisdictionID, Assessment, Upsert(null, null, answers), _personID);
+            var mapped = Upsert(null, null, answers);
+            mapped.ExpectedDraftID = saved.Form.SimpleVisitFormID;
+            Assert.AreEqual(0, (await SimpleVisitForms.SaveDraftAsync(_dbContext, _jurisdictionID, Assessment, mapped, _personID)).Errors.Count);
             _dbContext.ChangeTracker.Clear();
             var published = await SimpleVisitForms.PublishDraftAsync(_dbContext, _jurisdictionID, Assessment, _personID);
             _dbContext.ChangeTracker.Clear();
@@ -795,6 +800,67 @@ namespace Neptune.Tests
 
             var tooManyChoices = new SimpleVisitPicklistUpsertDto { PicklistName = "Big", Items = Enumerable.Range(1, SimpleVisitPicklists.MaxItemCount + 1).Select(x => new SimpleVisitPicklistItemUpsertDto { ItemName = $"Choice {x}" }).ToList() };
             Assert.IsTrue((await SimpleVisitPicklists.ValidateUpsertAsync(_dbContext, _jurisdictionID, null, tooManyChoices)).Any(x => x.Message.Contains("at most")));
+        }
+
+        [TestMethod]
+        public async Task SaveDraft_IsRefused_WhenTheDraftItWasMadeFromIsNoLongerTheDraft()
+        {
+            SimpleVisitFormUpsertDto From(int? draftID, string fieldLabel)
+            {
+                var upsertDto = Upsert(SchemaJson(Field(fieldLabel, SimpleVisitPicklists.ToCanonicalName(fieldLabel, "field"), new StringType { Nullable = true })));
+                upsertDto.ExpectedDraftID = draftID;
+                return upsertDto;
+            }
+            async Task<SimpleVisitFormSaveResult> SaveAsync(SimpleVisitFormUpsertDto upsertDto)
+            {
+                var result = await SimpleVisitForms.SaveDraftAsync(_dbContext, _jurisdictionID, Maintenance, upsertDto, _personID);
+                _dbContext.ChangeTracker.Clear();
+                return result;
+            }
+            static void AssertRefused(SimpleVisitFormSaveResult result, string because)
+            {
+                Assert.IsNull(result.Form, because);
+                Assert.AreEqual(SimpleVisitForms.DraftChangedErrorType, result.Errors.Single().Type, because);
+            }
+
+            var first = await SaveAsync(From(null, "Flow"));
+            Assert.AreEqual(0, first.Errors.Count, "With no draft, a save made from the published form starts one.");
+            var draftID = first.Form!.SimpleVisitFormID;
+            AssertRefused(await SaveAsync(From(null, "Flow")), "someone else started a draft since this editor opened");
+            Assert.AreEqual(0, (await SaveAsync(From(draftID, "Flow"))).Errors.Count, "A save made from the current draft goes through.");
+
+            // Published from another tab: the open editor still thinks "flow" is unpublished and
+            // would rename it. It must be told, not handed a new draft.
+            await PublishAsync(_jurisdictionID, Maintenance);
+            AssertRefused(await SaveAsync(From(draftID, "Flow Rate")), "the draft was published");
+            Assert.IsNull(await SimpleVisitForms.GetDraftAsync(_dbContext, _jurisdictionID, Maintenance), "The refused save started no new draft.");
+
+            var second = await SaveAsync(From(null, "Flow"));
+            await SimpleVisitForms.DiscardDraftAsync(_dbContext, _jurisdictionID, Maintenance);
+            AssertRefused(await SaveAsync(From(second.Form!.SimpleVisitFormID, "Flow")), "the draft was discarded");
+        }
+
+        [TestMethod]
+        public void BusyFilter_Answers409WithAMessage_AndLeavesOtherErrorsAlone()
+        {
+            static Microsoft.AspNetCore.Mvc.Filters.ExceptionContext ContextFor(Exception exception)
+            {
+                var actionContext = new ActionContext(new Microsoft.AspNetCore.Http.DefaultHttpContext(), new Microsoft.AspNetCore.Routing.RouteData(), new Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor());
+                return new Microsoft.AspNetCore.Mvc.Filters.ExceptionContext(actionContext, []) { Exception = exception };
+            }
+
+            var busy = ContextFor(new SimpleVisitFormsBusyException(new Exception("lock")));
+            new Neptune.API.Services.Attributes.SimpleVisitFormsBusyFilterAttribute().OnException(busy);
+            Assert.IsTrue(busy.ExceptionHandled);
+            var result = (ConflictObjectResult)busy.Result!;
+            Assert.AreEqual(409, result.StatusCode);
+            var messages = (string[])((SerializableError)result.Value!)["Busy"];
+            StringAssert.Contains(messages.Single(), "Try again");
+
+            var other = ContextFor(new InvalidOperationException("something else"));
+            new Neptune.API.Services.Attributes.SimpleVisitFormsBusyFilterAttribute().OnException(other);
+            Assert.IsFalse(other.ExceptionHandled);
+            Assert.IsNull(other.Result);
         }
 
         #endregion

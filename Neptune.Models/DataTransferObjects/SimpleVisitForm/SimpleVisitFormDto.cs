@@ -97,6 +97,14 @@ public class SimpleVisitFormResultAnswerDto
 
 public class SimpleVisitFormUpsertDto
 {
+    /// <summary>
+    /// The draft this save was made from: the SimpleVisitFormID of the draft the editor loaded, or
+    /// null when there was no draft and it started from the published form. The save is refused
+    /// when that is no longer the form's draft (it was published or discarded, or someone else
+    /// started one).
+    /// </summary>
+    public int? ExpectedDraftID { get; set; }
+
     [MaxLength(100)]
     public string? ResultQuestionLabel { get; set; }
 
