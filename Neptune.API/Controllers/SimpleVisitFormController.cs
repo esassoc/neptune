@@ -16,6 +16,7 @@ namespace Neptune.API.Controllers;
 /// the endpoint inspectors will read the published form from comes with the Simple workflow (NPT-1150).
 /// </summary>
 [ApiController]
+[SimpleVisitFormsBusyFilter]
 [Route("jurisdictions/{jurisdictionID}/simple-visit-forms/{simpleVisitFormTypeID}")]
 public class SimpleVisitFormController(NeptuneDbContext dbContext, ILogger<SimpleVisitFormController> logger, IOptions<NeptuneConfiguration> neptuneConfiguration)
     : SitkaController<SimpleVisitFormController>(dbContext, logger, neptuneConfiguration)
@@ -129,7 +130,7 @@ public class SimpleVisitFormController(NeptuneDbContext dbContext, ILogger<Simpl
             return NotFound();
         }
 
-        var deleted = await SimpleVisitForms.DeleteDraftAsync(DbContext, jurisdictionID, simpleVisitFormTypeID);
+        var deleted = await SimpleVisitForms.DiscardDraftAsync(DbContext, jurisdictionID, simpleVisitFormTypeID);
         if (!deleted)
         {
             return NotFound();

@@ -13,6 +13,7 @@ namespace Neptune.API.Controllers;
 
 /// <summary>NPT-1147: the picklists a jurisdiction's Simple Visit Forms offer for picklist fields. Admin-only.</summary>
 [ApiController]
+[SimpleVisitFormsBusyFilter]
 [Route("jurisdictions/{jurisdictionID}/simple-visit-picklists")]
 public class SimpleVisitPicklistController(NeptuneDbContext dbContext, ILogger<SimpleVisitPicklistController> logger, IOptions<NeptuneConfiguration> neptuneConfiguration)
     : SitkaController<SimpleVisitPicklistController>(dbContext, logger, neptuneConfiguration)
