@@ -1,4 +1,6 @@
 import { FormInputOption } from "src/app/shared/components/forms/form-field/form-field.component";
+import { SimpleVisitFormTypeEnum } from "src/app/shared/generated/enum/simple-visit-form-type-enum";
+import { SimpleVisitFormPublishedFieldDto } from "src/app/shared/generated/model/simple-visit-form-published-field-dto";
 import { SimpleVisitFormResultAnswerUpsertDto } from "src/app/shared/generated/model/simple-visit-form-result-answer-upsert-dto";
 import { SimpleVisitPicklistDto } from "src/app/shared/generated/model/simple-visit-picklist-dto";
 
@@ -7,8 +9,8 @@ import { SimpleVisitPicklistDto } from "src/app/shared/generated/model/simple-vi
 // turn that string into the rows the editor shows and back. The server (SimpleVisitForms.cs)
 // validates everything again, so the checks here only exist to give a message before the round trip.
 
-export const SimpleAssessmentFormTypeID = 1;
-export const SimpleMaintenanceFormTypeID = 2;
+export const SimpleAssessmentFormTypeID = SimpleVisitFormTypeEnum.SimpleAssessment;
+export const SimpleMaintenanceFormTypeID = SimpleVisitFormTypeEnum.SimpleMaintenance;
 
 /** One custom field as the editor shows it. */
 export interface CustomFieldValues {
@@ -44,13 +46,18 @@ export function customFieldTypeLabel(dataTypeName: string): string {
     return customFieldTypeOptions.find((x) => x.Value === dataTypeName)?.Label ?? dataTypeName;
 }
 
-/** Same slug rule as the server's SimpleVisitPicklists.ToCanonicalName. */
+// The server allows a stored name 100 characters; 90 leaves room for a "-NN" suffix.
+const canonicalNameStemMaxLength = 90;
+
+/** Same slug rule as the server's SimpleVisitPicklists.ToCanonicalName, including its length limit. */
 export function toCanonicalName(name: string): string {
     return (name ?? "")
         .trim()
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-+|-+$/g, "");
+        .replace(/^-+|-+$/g, "")
+        .slice(0, canonicalNameStemMaxLength)
+        .replace(/-+$/g, "");
 }
 
 function parseSchema(customFieldSchemaJson: string | null | undefined): any {
@@ -109,6 +116,9 @@ function buildDataType(field: CustomFieldValues): any {
  * Gives every field the name its answers are stored under. A field of a published version keeps
  * its name whatever its label becomes, so answers recorded against it still belong to it. Any
  * other field is named after its label, with a number added when the name is taken.
+ *
+ * publishedCanonicalNames must hold the names of every published version, not only the newest
+ * (SimpleVisitFormDto.PublishedFields): a field removed two versions ago still owns its name.
  */
 export function resolveCanonicalNames(fields: CustomFieldValues[], publishedCanonicalNames: string[]): CustomFieldValues[] {
     const locked = new Set(publishedCanonicalNames ?? []);
@@ -236,20 +246,32 @@ export function picklistOptions(picklists: SimpleVisitPicklistDto[], picklistCan
 /**
  * The messages in a 400 from the API, whose body is either the model state itself
  * ({ Items: ["..."] }), a problem-details object with an errors member, or a plain string.
+ * Anything else, such as a 500, gets the fallback: a server error's body is a problem-details
+ * object too, and its type URL, title and trace id are not messages for the Admin.
  */
 export function apiErrorMessages(error: any, fallback: string): string[] {
+    if (error?.status >= 500) {
+        return [fallback];
+    }
     const body = error?.error;
     if (typeof body === "string" && body.trim()) {
         return [body];
     }
     const source = body?.errors ?? body;
     if (source && typeof source === "object") {
+        // Model state values are always lists of messages; a bare string is a problem-details member.
         const messages = Object.values(source)
-            .flatMap((value) => (Array.isArray(value) ? value : [value]))
+            .filter((value) => Array.isArray(value))
+            .flatMap((value) => value as unknown[])
             .filter((value): value is string => typeof value === "string" && value.trim() !== "");
         if (messages.length > 0) {
             return messages;
         }
     }
     return [fallback];
+}
+
+/** The published field a draft field continues, if any: same stored name. Its type and picklist are fixed. */
+export function publishedFieldFor(field: CustomFieldValues, publishedFields: SimpleVisitFormPublishedFieldDto[]): SimpleVisitFormPublishedFieldDto | null {
+    return (field.CanonicalName && (publishedFields ?? []).find((x) => x.CanonicalName === field.CanonicalName)) || null;
 }

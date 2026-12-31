@@ -1,4 +1,6 @@
-import { Component, inject, OnInit, signal } from "@angular/core";
+import { Component, DestroyRef, inject, OnInit, signal } from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { HttpContext } from "@angular/common/http";
 import { DatePipe } from "@angular/common";
 import { FormControl, ReactiveFormsModule } from "@angular/forms";
 import { ActivatedRoute, Router } from "@angular/router";
@@ -13,6 +15,7 @@ import { ConfirmService } from "src/app/shared/services/confirm/confirm.service"
 import { Alert } from "src/app/shared/models/alert";
 import { AlertContext } from "src/app/shared/models/enums/alert-context.enum";
 import { escapeHtml } from "src/app/shared/helpers/html-escape";
+import { HANDLES_ERRORS_INLINE } from "src/app/shared/interceptors/httpErrorInterceptor";
 import { NeptunePageTypeEnum } from "src/app/shared/generated/enum/neptune-page-type-enum";
 import { StormwaterJurisdictionService } from "src/app/shared/generated/api/stormwater-jurisdiction.service";
 import { SimpleVisitFormService } from "src/app/shared/generated/api/simple-visit-form.service";
@@ -21,11 +24,12 @@ import { SimpleVisitFormDto } from "src/app/shared/generated/model/simple-visit-
 import { SimpleVisitFormSimpleDto } from "src/app/shared/generated/model/simple-visit-form-simple-dto";
 import { SimpleVisitPicklistDto } from "src/app/shared/generated/model/simple-visit-picklist-dto";
 import {
+    apiErrorMessages,
     parseCustomFields,
     SimpleAssessmentFormTypeID,
     SimpleMaintenanceFormTypeID,
     unmappedAnswerLabels,
-} from "src/app/pages/manage/simple-visit-forms/simple-visit-form-builders";
+} from "src/app/shared/components/simple-visit-custom-fields/simple-visit-form-builders";
 import {
     SimpleVisitFormPreviewData,
     SimpleVisitFormPreviewModalComponent,
@@ -65,6 +69,7 @@ const formTypes = [
     styleUrl: "./simple-visit-forms.component.scss",
 })
 export class SimpleVisitFormsComponent implements OnInit {
+    private destroyRef = inject(DestroyRef);
     private route = inject(ActivatedRoute);
     private router = inject(Router);
     private dialogService = inject(DialogService);
@@ -81,24 +86,32 @@ export class SimpleVisitFormsComponent implements OnInit {
     public jurisdictionOptions = signal<FormInputOption[]>([]);
     public jurisdictionID = signal<number | null>(null);
     public isLoading = signal(false);
+    public loadFailed = signal(false);
     public isWorking = signal(false);
+    /** Why the API refused a publish, discard or delete. Shown as text, since the reasons quote labels an Admin typed. */
+    public errors = signal<string[]>([]);
     public forms = signal<FormTypeState[]>([]);
     public picklists = signal<SimpleVisitPicklistDto[]>([]);
 
     ngOnInit(): void {
-        this.stormwaterJurisdictionService.listViewableStormwaterJurisdiction().subscribe((jurisdictions) => {
-            this.jurisdictionOptions.set(jurisdictions.map((x) => ({ Label: x.StormwaterJurisdictionName, Value: x.StormwaterJurisdictionID, disabled: false })));
+        // Tied to the page's lifetime: a response that arrives after the Admin has left must not navigate back here.
+        this.stormwaterJurisdictionService
+            .listViewableStormwaterJurisdiction()
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe((jurisdictions) => {
+                this.jurisdictionOptions.set(jurisdictions.map((x) => ({ Label: x.StormwaterJurisdictionName, Value: x.StormwaterJurisdictionID, disabled: false })));
 
-            // The editor links back with ?jurisdictionID=, so the Admin returns to the jurisdiction they were working on.
-            const requested = Number(this.route.snapshot.queryParamMap.get("jurisdictionID"));
-            if (jurisdictions.some((x) => x.StormwaterJurisdictionID === requested)) {
-                this.jurisdictionControl.setValue(requested);
-            }
-        });
+                // The editor links back with ?jurisdictionID=, so the Admin returns to the jurisdiction they were working on.
+                const requested = Number(this.route.snapshot.queryParamMap.get("jurisdictionID"));
+                if (jurisdictions.some((x) => x.StormwaterJurisdictionID === requested)) {
+                    this.jurisdictionControl.setValue(requested);
+                }
+            });
 
         // form-field's (change) output isn't wired for selects, so listen to the control.
-        this.jurisdictionControl.valueChanges.subscribe((jurisdictionID) => {
+        this.jurisdictionControl.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((jurisdictionID) => {
             this.jurisdictionID.set(jurisdictionID ?? null);
+            this.errors.set([]);
             this.forms.set([]);
             this.picklists.set([]);
             this.router.navigate([], { relativeTo: this.route, queryParams: { jurisdictionID: jurisdictionID ?? null }, queryParamsHandling: "merge", replaceUrl: true });
@@ -115,21 +128,33 @@ export class SimpleVisitFormsComponent implements OnInit {
     private load(): void {
         const jurisdictionID = this.jurisdictionID()!;
         this.isLoading.set(true);
+        this.loadFailed.set(false);
         forkJoin({
             forms: forkJoin(formTypes.map((formType) => this.loadFormType(jurisdictionID, formType))),
             picklists: this.simpleVisitPicklistService.listSimpleVisitPicklist(jurisdictionID),
-        }).subscribe({
-            next: (result) => {
-                // The Admin may have picked another jurisdiction while this one was loading.
-                if (jurisdictionID !== this.jurisdictionID()) {
-                    return;
-                }
-                this.forms.set(result.forms);
-                this.picklists.set(result.picklists);
-                this.isLoading.set(false);
-            },
-            error: () => this.isLoading.set(false),
-        });
+        })
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe({
+                next: (result) => {
+                    // The Admin may have picked another jurisdiction while this one was loading.
+                    if (jurisdictionID !== this.jurisdictionID()) {
+                        return;
+                    }
+                    this.forms.set(result.forms);
+                    this.picklists.set(result.picklists);
+                    this.isLoading.set(false);
+                },
+                error: () => {
+                    if (jurisdictionID !== this.jurisdictionID()) {
+                        return;
+                    }
+                    // Without this the page would show an empty jurisdiction, which looks like "nothing set up".
+                    this.forms.set([]);
+                    this.picklists.set([]);
+                    this.isLoading.set(false);
+                    this.loadFailed.set(true);
+                },
+            });
     }
 
     private loadFormType(jurisdictionID: number, formType: { simpleVisitFormTypeID: number; name: string }): Observable<FormTypeState> {
@@ -179,6 +204,7 @@ export class SimpleVisitFormsComponent implements OnInit {
     public previewVersion(form: FormTypeState, version: SimpleVisitFormSimpleDto): void {
         this.simpleVisitFormService
             .getVersionSimpleVisitForm(this.jurisdictionID()!, form.simpleVisitFormTypeID, version.SimpleVisitFormID!)
+            .pipe(takeUntilDestroyed(this.destroyRef))
             .subscribe((full) => this.preview(form, full));
     }
 
@@ -196,17 +222,18 @@ export class SimpleVisitFormsComponent implements OnInit {
                 if (!confirmed) {
                     return;
                 }
-                this.alertService.clearAlerts();
-                this.isWorking.set(true);
-                this.simpleVisitFormService.publishDraftSimpleVisitForm(this.jurisdictionID()!, form.simpleVisitFormTypeID).subscribe({
-                    next: (published) => {
-                        this.isWorking.set(false);
-                        this.alertService.pushAlert(new Alert(`${name} version ${published.VersionNumber} is published.`, AlertContext.Success));
-                        this.load();
-                    },
-                    // The interceptor shows the API's reasons (an unmapped answer, nothing changed) on this page.
-                    error: () => this.isWorking.set(false),
-                });
+                this.startWork();
+                this.simpleVisitFormService
+                    .publishDraftSimpleVisitForm(this.jurisdictionID()!, form.simpleVisitFormTypeID, "body", false, { context: new HttpContext().set(HANDLES_ERRORS_INLINE, true) })
+                    .subscribe({
+                        next: (published) => {
+                            this.isWorking.set(false);
+                            this.alertService.pushAlert(new Alert(`${name} version ${published.VersionNumber} is published.`, AlertContext.Success));
+                            this.load();
+                        },
+                        // The API's reasons: an unmapped answer, nothing changed, a draft someone else just published.
+                        error: (error) => this.workFailed(error, "The draft could not be published."),
+                    });
             });
     }
 
@@ -224,17 +251,32 @@ export class SimpleVisitFormsComponent implements OnInit {
                 if (!confirmed) {
                     return;
                 }
-                this.alertService.clearAlerts();
-                this.isWorking.set(true);
-                this.simpleVisitFormService.deleteDraftSimpleVisitForm(this.jurisdictionID()!, form.simpleVisitFormTypeID).subscribe({
-                    next: () => {
-                        this.isWorking.set(false);
-                        this.alertService.pushAlert(new Alert("The draft was discarded.", AlertContext.Success));
-                        this.load();
-                    },
-                    error: () => this.isWorking.set(false),
-                });
+                this.startWork();
+                this.simpleVisitFormService
+                    .deleteDraftSimpleVisitForm(this.jurisdictionID()!, form.simpleVisitFormTypeID, "body", false, { context: new HttpContext().set(HANDLES_ERRORS_INLINE, true) })
+                    .subscribe({
+                        next: () => {
+                            this.isWorking.set(false);
+                            this.alertService.pushAlert(new Alert("The draft was discarded.", AlertContext.Success));
+                            this.load();
+                        },
+                        error: (error) => this.workFailed(error, "The draft could not be discarded."),
+                    });
             });
+    }
+
+    private startWork(): void {
+        this.alertService.clearAlerts();
+        this.errors.set([]);
+        this.isWorking.set(true);
+    }
+
+    /** Shows why the API refused, and reloads: a refusal usually means the page was showing something out of date. */
+    private workFailed(error: any, fallback: string): void {
+        this.isWorking.set(false);
+        this.errors.set(apiErrorMessages(error, fallback));
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        this.load();
     }
 
     public activeChoices(picklist: SimpleVisitPicklistDto): string {
@@ -253,6 +295,7 @@ export class SimpleVisitFormsComponent implements OnInit {
         this.dialogService.open(SimpleVisitPicklistModalComponent, { data, size: "sm" }).afterClosed$.subscribe((saved) => {
             if (saved) {
                 this.alertService.clearAlerts();
+                this.errors.set([]);
                 this.alertService.pushAlert(new Alert(`The picklist "${escapeHtml(saved.PicklistName ?? "")}" was saved.`, AlertContext.Success));
                 this.load();
             }
@@ -273,11 +316,19 @@ export class SimpleVisitFormsComponent implements OnInit {
                 if (!confirmed) {
                     return;
                 }
-                this.alertService.clearAlerts();
-                this.simpleVisitPicklistService.deleteSimpleVisitPicklist(this.jurisdictionID()!, picklist.SimpleVisitPicklistID!).subscribe(() => {
-                    this.alertService.pushAlert(new Alert(`The picklist "${name}" was deleted.`, AlertContext.Success));
-                    this.load();
-                });
+                this.startWork();
+                this.simpleVisitPicklistService
+                    .deleteSimpleVisitPicklist(this.jurisdictionID()!, picklist.SimpleVisitPicklistID!, "body", false, {
+                        context: new HttpContext().set(HANDLES_ERRORS_INLINE, true),
+                    })
+                    .subscribe({
+                        next: () => {
+                            this.isWorking.set(false);
+                            this.alertService.pushAlert(new Alert(`The picklist "${name}" was deleted.`, AlertContext.Success));
+                            this.load();
+                        },
+                        error: (error) => this.workFailed(error, "The picklist could not be deleted."),
+                    });
             });
     }
 }

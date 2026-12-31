@@ -1,7 +1,7 @@
 import { Component, computed, input } from "@angular/core";
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from "@angular/forms";
 import { FormFieldComponent, FormFieldType, FormInputOption } from "src/app/shared/components/forms/form-field/form-field.component";
-import { CustomFieldValues, PicklistDataTypeName, picklistOptions } from "src/app/pages/manage/simple-visit-forms/simple-visit-form-builders";
+import { CustomFieldValues, PicklistDataTypeName, picklistOptions } from "src/app/shared/components/simple-visit-custom-fields/simple-visit-form-builders";
 import { SimpleVisitPicklistDto } from "src/app/shared/generated/model/simple-visit-picklist-dto";
 
 /** One control per custom field, keyed by the field's canonical name. Required fields get the required validator. */

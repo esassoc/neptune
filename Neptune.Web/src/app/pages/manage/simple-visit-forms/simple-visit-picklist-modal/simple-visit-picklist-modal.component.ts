@@ -3,7 +3,7 @@ import { HttpContext } from "@angular/common/http";
 import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList, moveItemInArray } from "@angular/cdk/drag-drop";
 import { DialogRef } from "@ngneat/dialog";
 import { HANDLES_ERRORS_INLINE } from "src/app/shared/interceptors/httpErrorInterceptor";
-import { apiErrorMessages } from "src/app/pages/manage/simple-visit-forms/simple-visit-form-builders";
+import { apiErrorMessages } from "src/app/shared/components/simple-visit-custom-fields/simple-visit-form-builders";
 import { SimpleVisitPicklistService } from "src/app/shared/generated/api/simple-visit-picklist.service";
 import { SimpleVisitPicklistDto } from "src/app/shared/generated/model/simple-visit-picklist-dto";
 import { SimpleVisitPicklistItemUpsertDto } from "src/app/shared/generated/model/simple-visit-picklist-item-upsert-dto";

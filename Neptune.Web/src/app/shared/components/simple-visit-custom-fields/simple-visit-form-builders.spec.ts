@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
     apiErrorMessages,
+    publishedFieldFor,
     buildCustomFieldSchemaJson,
     customFieldProblems,
     CustomFieldValues,
@@ -13,7 +14,7 @@ import {
     toCanonicalName,
     toResultAnswerUpserts,
     unmappedAnswerLabels,
-} from "src/app/pages/manage/simple-visit-forms/simple-visit-form-builders";
+} from "src/app/shared/components/simple-visit-custom-fields/simple-visit-form-builders";
 import { SimpleVisitPicklistDto } from "src/app/shared/generated/model/simple-visit-picklist-dto";
 
 function field(name: string, dataTypeName: string, overrides: Partial<CustomFieldValues> = {}): CustomFieldValues {
@@ -36,6 +37,26 @@ describe("toCanonicalName", () => {
         expect(toCanonicalName("  Bags Removed (count) ")).toBe("bags-removed-count");
         expect(toCanonicalName("¿?")).toBe("");
         expect(toCanonicalName(null)).toBe("");
+    });
+});
+
+describe("toCanonicalName length", () => {
+    it("cuts a long label to the server's 90 characters, without a trailing hyphen", () => {
+        const name = toCanonicalName("a".repeat(89) + " " + "b".repeat(40));
+        expect(name).toBe("a".repeat(89));
+        expect(toCanonicalName("x".repeat(250)).length).toBe(90);
+    });
+
+    it("keeps numbered names of a long label inside the server's 100 characters", () => {
+        const label = "y".repeat(150);
+        const resolved = resolveCanonicalNames(
+            [
+                { Name: label, CanonicalName: "", DataTypeName: "String", IsRequired: false },
+                { Name: label + "!", CanonicalName: "", DataTypeName: "String", IsRequired: false },
+            ],
+            []
+        );
+        expect(resolved[1].CanonicalName).toBe("y".repeat(90) + "-2");
     });
 });
 
@@ -110,6 +131,23 @@ describe("resolveCanonicalNames", () => {
     });
 });
 
+describe("names of older published versions", () => {
+    it("does not give a re-added field the name a superseded version used", () => {
+        // "crew" was in version 1 and removed in version 2; the draft adds a field labelled Crew again.
+        const resolved = resolveCanonicalNames([{ Name: "Crew", CanonicalName: "", DataTypeName: "Integer", IsRequired: false }], ["crew", "bags-removed"]);
+        expect(resolved[0].CanonicalName).toBe("crew-2");
+    });
+
+    it("finds the published field a draft field continues", () => {
+        const published = [{ CanonicalName: "activity", Name: "Activity", DataTypeName: "DomainReference", PicklistCanonicalName: "activities" }];
+        expect(publishedFieldFor({ Name: "Work Done", CanonicalName: "activity", DataTypeName: "DomainReference", IsRequired: true }, published)?.PicklistCanonicalName).toBe(
+            "activities"
+        );
+        expect(publishedFieldFor({ Name: "Activity", CanonicalName: "", DataTypeName: "String", IsRequired: false }, published)).toBeNull();
+        expect(publishedFieldFor({ Name: "Activity", CanonicalName: "activity-2", DataTypeName: "String", IsRequired: false }, published)).toBeNull();
+    });
+});
+
 describe("customFieldProblems", () => {
     it("finds nothing wrong with good fields", () => {
         expect(customFieldProblems([field("Crew", "String"), field("Activity", "DomainReference", { PicklistCanonicalName: "activities" })], [activities])).toEqual([]);
@@ -177,6 +215,12 @@ describe("apiErrorMessages", () => {
         expect(apiErrorMessages({ error: { Items: ["A list needs a choice."], PicklistName: ["Name taken."] } }, "x")).toEqual(["A list needs a choice.", "Name taken."]);
         expect(apiErrorMessages({ error: { title: "One or more validation errors occurred.", errors: { PicklistName: ["Required."] } } }, "x")).toEqual(["Required."]);
         expect(apiErrorMessages({ error: "Nope." }, "x")).toEqual(["Nope."]);
+    });
+
+    it("does not show a server error's problem details as messages", () => {
+        const body = { type: "https://tools.ietf.org/html/rfc9110#section-15.6.1", title: "An error occurred while processing your request.", status: 500, traceId: "00-abc" };
+        expect(apiErrorMessages({ status: 500, error: body }, "Could not save.")).toEqual(["Could not save."]);
+        expect(apiErrorMessages({ status: 409, error: body }, "Could not save.")).toEqual(["Could not save."]);
     });
 
     it("falls back when the body has no message", () => {

@@ -3,7 +3,7 @@ import { FormControl, ReactiveFormsModule } from "@angular/forms";
 import { DialogRef } from "@ngneat/dialog";
 import { FormFieldComponent, FormFieldType, FormInputOption } from "src/app/shared/components/forms/form-field/form-field.component";
 import { buildCustomFieldFormGroup, SimpleVisitCustomFieldsComponent } from "src/app/shared/components/simple-visit-custom-fields/simple-visit-custom-fields.component";
-import { CustomFieldValues } from "src/app/pages/manage/simple-visit-forms/simple-visit-form-builders";
+import { CustomFieldValues } from "src/app/shared/components/simple-visit-custom-fields/simple-visit-form-builders";
 import { MaintenanceRecordTypesAsSelectDropdownOptions } from "src/app/shared/generated/enum/maintenance-record-type-enum";
 import { SimpleVisitFormBuiltInQuestionDto } from "src/app/shared/generated/model/simple-visit-form-built-in-question-dto";
 import { SimpleVisitPicklistDto } from "src/app/shared/generated/model/simple-visit-picklist-dto";

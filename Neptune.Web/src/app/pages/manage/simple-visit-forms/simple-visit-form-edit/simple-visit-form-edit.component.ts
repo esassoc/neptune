@@ -1,4 +1,5 @@
-import { Component, computed, inject, Input, OnInit, signal } from "@angular/core";
+import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, Input, OnInit, signal } from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { HttpContext } from "@angular/common/http";
 import { Router, RouterLink } from "@angular/router";
 import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList, moveItemInArray } from "@angular/cdk/drag-drop";
@@ -17,6 +18,7 @@ import { SimpleVisitFormService } from "src/app/shared/generated/api/simple-visi
 import { SimpleVisitPicklistService } from "src/app/shared/generated/api/simple-visit-picklist.service";
 import { SimpleVisitFormBuiltInQuestionDto } from "src/app/shared/generated/model/simple-visit-form-built-in-question-dto";
 import { SimpleVisitFormDto } from "src/app/shared/generated/model/simple-visit-form-dto";
+import { SimpleVisitFormPublishedFieldDto } from "src/app/shared/generated/model/simple-visit-form-published-field-dto";
 import { SimpleVisitFormUpsertDto } from "src/app/shared/generated/model/simple-visit-form-upsert-dto";
 import { SimpleVisitPicklistDto } from "src/app/shared/generated/model/simple-visit-picklist-dto";
 import {
@@ -27,13 +29,14 @@ import {
     CustomFieldValues,
     parseCustomFields,
     PicklistDataTypeName,
+    publishedFieldFor,
     resolveCanonicalNames,
     ResultAnswerValues,
     resultAnswerProblems,
     SimpleAssessmentFormTypeID,
     toResultAnswerUpserts,
     unmappedAnswerLabels,
-} from "src/app/pages/manage/simple-visit-forms/simple-visit-form-builders";
+} from "src/app/shared/components/simple-visit-custom-fields/simple-visit-form-builders";
 import {
     SimpleVisitFormPreviewData,
     SimpleVisitFormPreviewModalComponent,
@@ -50,7 +53,7 @@ interface AnswerRow extends ResultAnswerValues {
 
 interface FieldRow extends CustomFieldValues {
     rowID: number;
-    /** Part of the published form: its type can't change, because answers may already be recorded against it. */
+    /** Part of a published version, the newest or an older one: its type and picklist can't change, because answers may already be recorded against it. */
     isPublished: boolean;
 }
 
@@ -77,6 +80,9 @@ export class SimpleVisitFormEditComponent implements OnInit, IDeactivateComponen
     @Input() simpleVisitFormTypeID!: number | string;
 
     private router = inject(Router);
+    private destroyRef = inject(DestroyRef);
+    private injector = inject(Injector);
+    private host: ElementRef<HTMLElement> = inject(ElementRef);
     private dialogService = inject(DialogService);
     private alertService = inject(AlertService);
     private stormwaterJurisdictionService = inject(StormwaterJurisdictionService);
@@ -88,8 +94,9 @@ export class SimpleVisitFormEditComponent implements OnInit, IDeactivateComponen
     public PicklistDataTypeName = PicklistDataTypeName;
 
     private nextRowID = 1;
-    private publishedCanonicalNames: string[] = [];
-    private builtInQuestions: SimpleVisitFormBuiltInQuestionDto[] = [];
+    /** Every field any published version has had; the server refuses a change of type or picklist for these names. */
+    private publishedFields: SimpleVisitFormPublishedFieldDto[] = [];
+    private builtInQuestions = signal<SimpleVisitFormBuiltInQuestionDto[]>([]);
 
     public isLoading = signal(true);
     public loadFailed = signal(false);
@@ -109,7 +116,7 @@ export class SimpleVisitFormEditComponent implements OnInit, IDeactivateComponen
     public formTypeName = computed(() => (this.isAssessment() ? "Simple Assessment" : "Simple Maintenance"));
     public unmappedCount = computed(() => unmappedAnswerLabels(this.answers()).length);
     /** The built-in questions as the draft has them: the Result question carries the label being typed. */
-    public questions = computed(() => this.builtInQuestions.map((x) => (x.QuestionKey === "Result" ? { ...x, Label: this.resultQuestionLabel().trim() || "Result" } : x)));
+    public questions = computed(() => this.builtInQuestions().map((x) => (x.QuestionKey === "Result" ? { ...x, Label: this.resultQuestionLabel().trim() || "Result" } : x)));
 
     ngOnInit(): void {
         this.alertService.clearAlerts();
@@ -124,25 +131,27 @@ export class SimpleVisitFormEditComponent implements OnInit, IDeactivateComponen
             published: this.simpleVisitFormService.getPublishedSimpleVisitForm(jurisdictionID, simpleVisitFormTypeID),
             draft: this.simpleVisitFormService.getDraftSimpleVisitForm(jurisdictionID, simpleVisitFormTypeID),
             picklists: this.simpleVisitPicklistService.listSimpleVisitPicklist(jurisdictionID),
-        }).subscribe({
-            next: ({ jurisdictions, published, draft, picklists }) => {
-                this.jurisdictionName.set(jurisdictions.find((x) => x.StormwaterJurisdictionID === jurisdictionID)?.StormwaterJurisdictionName ?? "");
-                this.picklists.set(picklists);
-                this.publishedCanonicalNames = parseCustomFields(published.CustomFieldSchemaJson).map((x) => x.CanonicalName);
-                this.apply(draft ?? published, draft != null);
-                this.isLoading.set(false);
-            },
-            error: () => {
-                this.isLoading.set(false);
-                this.loadFailed.set(true);
-            },
-        });
+        })
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe({
+                next: ({ jurisdictions, published, draft, picklists }) => {
+                    this.jurisdictionName.set(jurisdictions.find((x) => x.StormwaterJurisdictionID === jurisdictionID)?.StormwaterJurisdictionName ?? "");
+                    this.picklists.set(picklists);
+                    this.publishedFields = published.PublishedFields ?? [];
+                    this.apply(draft ?? published, draft != null);
+                    this.isLoading.set(false);
+                },
+                error: () => {
+                    this.isLoading.set(false);
+                    this.loadFailed.set(true);
+                },
+            });
     }
 
     private apply(form: SimpleVisitFormDto, isDraft: boolean): void {
         this.hasDraft.set(isDraft);
         this.versionNumber.set(isDraft ? (form.VersionNumber ?? null) : (form.VersionNumber ?? 0) + 1);
-        this.builtInQuestions = form.BuiltInQuestions ?? [];
+        this.builtInQuestions.set(form.BuiltInQuestions ?? []);
         this.resultQuestionLabel.set(form.ResultQuestionLabel ?? "Result");
         this.answers.set(
             [...(form.ResultAnswers ?? [])]
@@ -156,7 +165,7 @@ export class SimpleVisitFormEditComponent implements OnInit, IDeactivateComponen
                 }))
         );
         this.fields.set(
-            parseCustomFields(form.CustomFieldSchemaJson).map((x) => ({ ...x, rowID: this.nextRowID++, isPublished: this.publishedCanonicalNames.includes(x.CanonicalName) }))
+            parseCustomFields(form.CustomFieldSchemaJson).map((x) => ({ ...x, rowID: this.nextRowID++, isPublished: publishedFieldFor(x, this.publishedFields) != null }))
         );
         this.isDirty.set(false);
     }
@@ -229,6 +238,31 @@ export class SimpleVisitFormEditComponent implements OnInit, IDeactivateComponen
         this.isDirty.set(true);
     }
 
+    /** Reordering from the keyboard: the up and down arrow keys on a row's handle move that row. */
+    public moveWithKey(event: KeyboardEvent, list: "answers" | "fields", rowID: number): void {
+        const step = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
+        if (step === 0 || this.isSaving()) {
+            return;
+        }
+        event.preventDefault();
+        const rows: { rowID: number }[] = list === "answers" ? this.answers() : this.fields();
+        const from = rows.findIndex((x) => x.rowID === rowID);
+        const to = from + step;
+        if (from < 0 || to < 0 || to >= rows.length) {
+            return;
+        }
+        const reordered = [...rows];
+        moveItemInArray(reordered, from, to);
+        if (list === "answers") {
+            this.answers.set(reordered as AnswerRow[]);
+        } else {
+            this.fields.set(reordered as FieldRow[]);
+        }
+        this.isDirty.set(true);
+        // Moving the row in the page drops focus from its handle; put it back so the next key press moves it again.
+        afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>(`[data-handle="${list}-${rowID}"]`)?.focus(), { injector: this.injector });
+    }
+
     private moved<T>(rows: T[], event: CdkDragDrop<T[]>): T[] {
         const reordered = [...rows];
         moveItemInArray(reordered, event.previousIndex, event.currentIndex);
@@ -277,7 +311,10 @@ export class SimpleVisitFormEditComponent implements OnInit, IDeactivateComponen
             return;
         }
 
-        const fields = resolveCanonicalNames(this.fields(), this.publishedCanonicalNames);
+        const fields = resolveCanonicalNames(
+            this.fields(),
+            this.publishedFields.map((x) => x.CanonicalName ?? "")
+        );
         const label = this.resultQuestionLabel().trim();
         const dto = new SimpleVisitFormUpsertDto({
             ResultQuestionLabel: this.isAssessment() && label ? label : null,
@@ -293,6 +330,7 @@ export class SimpleVisitFormEditComponent implements OnInit, IDeactivateComponen
             .subscribe({
                 next: (draft) => {
                     this.isSaving.set(false);
+                    this.publishedFields = draft.PublishedFields ?? this.publishedFields;
                     this.apply(draft, true);
                     this.alertService.pushAlert(new Alert("The draft was saved. Publish it from the Simple Visit Forms page when it is ready.", AlertContext.Success));
                     window.scrollTo({ top: 0, behavior: "smooth" });

@@ -13,10 +13,11 @@
 } @else if (loadFailed()) {
     <div class="alert alert-danger" role="alert">This form could not be loaded.</div>
 } @else {
-    <div class="page-body">
+    <!-- Disabled while a save is in flight: the saved draft replaces what is on the page, so anything typed meanwhile would be lost. -->
+    <fieldset class="page-body editor__fieldset" [disabled]="isSaving()">
         @if (errors().length > 0) {
             <div class="alert alert-danger" role="alert">
-                @for (error of errors(); track error) {
+                @for (error of errors(); track $index) {
                     <div>{{ error }}</div>
                 }
             </div>
@@ -67,7 +68,8 @@
                     <div class="editor__label">Answers</div>
                     <p class="system-text">
                         The answers an inspector chooses from, in this jurisdiction's own words. Map each one to Pass, Fail or Not Assessable so results can be reported the same
-                        way everywhere; inspectors never see the mapping. Inactive answers are not offered.
+                        way everywhere; inspectors never see the mapping. Inactive answers are not offered. Drag an answer to reorder it, or focus its handle and press the up or
+                        down arrow key.
                     </p>
                     @if (answers().length === 0) {
                         <p>No answers of its own: inspectors are offered Pass, Fail and Not Assessable.</p>
@@ -84,9 +86,15 @@
                             </thead>
                             <tbody cdkDropList (cdkDropListDropped)="dropAnswer($event)">
                                 @for (answer of answers(); track answer.rowID) {
-                                    <tr cdkDrag>
+                                    <tr cdkDrag [cdkDragDisabled]="isSaving()">
                                         <td class="editor__cell--narrow">
-                                            <button type="button" class="editor__handle" cdkDragHandle [attr.aria-label]="'Reorder answer ' + answer.AnswerLabel">
+                                            <button
+                                                type="button"
+                                                class="editor__handle"
+                                                cdkDragHandle
+                                                [attr.data-handle]="'answers-' + answer.rowID"
+                                                (keydown)="moveWithKey($event, 'answers', answer.rowID)"
+                                                [attr.aria-label]="'Reorder ' + (answer.AnswerLabel || 'answer ' + ($index + 1)) + '. Press the up or down arrow key to move it.'">
                                                 <i class="fa fa-bars"></i>
                                             </button>
                                         </td>
@@ -123,7 +131,7 @@
                                                 type="button"
                                                 class="btn-delete-row"
                                                 (click)="removeAnswer(answer.rowID)"
-                                                [attr.aria-label]="'Remove answer ' + answer.AnswerLabel"
+                                                [attr.aria-label]="'Remove ' + (answer.AnswerLabel || 'answer ' + ($index + 1))"
                                                 title="Remove"></button>
                                         </td>
                                     </tr>
@@ -145,7 +153,10 @@
         <div class="card mb-3">
             <div class="card-header"><span class="card-title">Custom Fields</span></div>
             <div class="card-body">
-                <p class="system-text">Extra questions for this jurisdiction, asked after the built-in ones in this order. Drag to reorder.</p>
+                <p class="system-text">
+                    Extra questions for this jurisdiction, asked after the built-in ones in this order. Drag a field to reorder it, or focus its handle and press the up or down
+                    arrow key. The type of a field that has been published, and its picklist, can't change.
+                </p>
                 @if (fields().length === 0) {
                     <p>No custom fields.</p>
                 } @else {
@@ -162,9 +173,15 @@
                         </thead>
                         <tbody cdkDropList (cdkDropListDropped)="dropField($event)">
                             @for (field of fields(); track field.rowID) {
-                                <tr cdkDrag>
+                                <tr cdkDrag [cdkDragDisabled]="isSaving()">
                                     <td class="editor__cell--narrow">
-                                        <button type="button" class="editor__handle" cdkDragHandle [attr.aria-label]="'Reorder field ' + field.Name">
+                                        <button
+                                            type="button"
+                                            class="editor__handle"
+                                            cdkDragHandle
+                                            [attr.data-handle]="'fields-' + field.rowID"
+                                            (keydown)="moveWithKey($event, 'fields', field.rowID)"
+                                            [attr.aria-label]="'Reorder ' + (field.Name || 'field ' + ($index + 1)) + '. Press the up or down arrow key to move it.'">
                                             <i class="fa fa-bars"></i>
                                         </button>
                                     </td>
@@ -182,7 +199,7 @@
                                             class="editor__input"
                                             [attr.aria-label]="'Type of ' + (field.Name || 'field ' + ($index + 1))"
                                             [disabled]="field.isPublished"
-                                            [title]="field.isPublished ? 'This field is part of the published form, so its type can\'t change.' : ''"
+                                            [title]="field.isPublished ? 'This field is part of a published version, so its type can\'t change.' : ''"
                                             (change)="setFieldType(field.rowID, $any($event.target).value)">
                                             @for (option of fieldTypeOptions; track option.Value) {
                                                 <option [value]="option.Value" [selected]="field.DataTypeName === option.Value">{{ option.Label }}</option>
@@ -196,6 +213,8 @@
                                                     class="editor__input"
                                                     [class.editor__input--missing]="!field.PicklistCanonicalName"
                                                     [attr.aria-label]="'Picklist for ' + (field.Name || 'field ' + ($index + 1))"
+                                                    [disabled]="field.isPublished"
+                                                    [title]="field.isPublished ? 'This field is part of a published version, so its picklist can\'t change.' : ''"
                                                     (change)="updateField(field.rowID, { PicklistCanonicalName: $any($event.target).value || null })">
                                                     <option value="" [selected]="!field.PicklistCanonicalName">Choose a picklist</option>
                                                     @for (picklist of picklists(); track picklist.SimpleVisitPicklistID) {
@@ -204,13 +223,15 @@
                                                         </option>
                                                     }
                                                 </select>
-                                                <button
-                                                    type="button"
-                                                    class="btn btn-sm btn-primary-outline"
-                                                    (click)="addPicklist(field.rowID)"
-                                                    [attr.aria-label]="'Add a picklist for ' + field.Name">
-                                                    New
-                                                </button>
+                                                @if (!field.isPublished) {
+                                                    <button
+                                                        type="button"
+                                                        class="btn btn-sm btn-primary-outline"
+                                                        (click)="addPicklist(field.rowID)"
+                                                        [attr.aria-label]="'Add a picklist for ' + (field.Name || 'field ' + ($index + 1))">
+                                                        New
+                                                    </button>
+                                                }
                                             </div>
                                         }
                                     </td>
@@ -226,7 +247,7 @@
                                             type="button"
                                             class="btn-delete-row"
                                             (click)="removeField(field.rowID)"
-                                            [attr.aria-label]="'Remove field ' + field.Name"
+                                            [attr.aria-label]="'Remove ' + (field.Name || 'field ' + ($index + 1))"
                                             title="Remove"></button>
                                     </td>
                                 </tr>
@@ -240,8 +261,8 @@
 
         <div class="page-footer">
             <button type="button" class="btn btn-primary-outline" (click)="preview()">Preview</button>
-            <button type="button" class="btn btn-primary" (click)="save()" [disabled]="isSaving()">Save draft</button>
-            <button type="button" class="btn btn-primary-outline" (click)="cancel()" [disabled]="isSaving()">{{ isDirty() ? "Cancel" : "Back" }}</button>
+            <button type="button" class="btn btn-primary" (click)="save()">{{ isSaving() ? "Saving..." : "Save draft" }}</button>
+            <button type="button" class="btn btn-primary-outline" (click)="cancel()">{{ isDirty() ? "Cancel" : "Back" }}</button>
         </div>
-    </div>
+    </fieldset>
 }

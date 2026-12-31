@@ -24,6 +24,14 @@
 }
 
 .editor {
+    // A fieldset only so the whole editor can be disabled at once; it should not look like one.
+    &__fieldset {
+        border: 0;
+        padding: 0;
+        margin: 0;
+        min-width: 0;
+    }
+
     &__label {
         display: block;
         font-weight: 600;
@@ -73,6 +81,7 @@
 
     &__handle {
         border: 0;
+        padding: 0;
         background: none;
         color: $gray-400;
         cursor: grab;

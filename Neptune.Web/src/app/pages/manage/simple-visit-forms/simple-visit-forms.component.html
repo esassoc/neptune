@@ -12,10 +12,20 @@
             [formInputOptions]="jurisdictionOptions()"></form-field>
     </div>
 
+    @if (errors().length > 0) {
+        <div class="alert alert-danger" role="alert">
+            @for (error of errors(); track $index) {
+                <div>{{ error }}</div>
+            }
+        </div>
+    }
+
     @if (jurisdictionID() == null) {
         <p class="system-text">Choose a jurisdiction to see and edit its Simple Assessment and Simple Maintenance forms.</p>
     } @else if (isLoading() && forms().length === 0) {
         <p>Loading...</p>
+    } @else if (loadFailed()) {
+        <div class="alert alert-danger" role="alert">This jurisdiction's forms could not be loaded. Choose the jurisdiction again, or reload the page.</div>
     } @else {
         <div class="grid-12">
             @for (form of forms(); track form.simpleVisitFormTypeID) {
@@ -147,6 +157,7 @@
                                                 <button
                                                     type="button"
                                                     class="btn-delete-row"
+                                                    [disabled]="isWorking()"
                                                     (click)="deletePicklist(picklist)"
                                                     [attr.aria-label]="'Delete picklist ' + picklist.PicklistName"
                                                     title="Delete"></button>
