@@ -10,6 +10,7 @@ import { Alert } from "../models/alert";
 
 // NPT-734: set on a request whose caller shows 400 / mutation-403 messages itself (e.g. inside a modal),
 // so the interceptor doesn't also push them as page alerts behind the modal, where they linger after it closes.
+// NPT-1147: such a caller also gets a mutation's 404 back (the record was removed by someone else) and stays on its page.
 // Usage: service.call(dto, "body", false, { context: new HttpContext().set(HANDLES_ERRORS_INLINE, true) })
 export const HANDLES_ERRORS_INLINE = new HttpContextToken<boolean>(() => false);
 
@@ -105,7 +106,10 @@ export class HttpErrorInterceptor implements HttpInterceptor {
                             // user-create login-callback flow detection doesn't TypeError out
                             // and silently swallow the redirect to /not-found.
                             const body = typeof error.error === "string" ? error.error : "";
-                            if (body.includes("User with GUID ")) {
+                            if (handlesErrorsInline && request.method !== "GET") {
+                                // The caller says so on its own page; a redirect would take the user away from it (and from an open modal).
+                                return throwError(() => error);
+                            } else if (body.includes("User with GUID ")) {
                                 // we want the login-callback to create the user to trigger so we just let it pass through and have authentication-service handle it
                                 return throwError(() => error);
                             } else {

@@ -20,6 +20,7 @@ export const routeParams = {
     treatmentBMPID: "treatmentBMPID",
     loadGeneratingUnitID: "loadGeneratingUnitID",
     jurisdictionID: "jurisdictionID",
+    simpleVisitFormTypeID: "simpleVisitFormTypeID",
     regionalSubbasinID: "regionalSubbasinID",
     customAttributePurposeID: "customAttributePurposeID",
     waterQualityManagementPlanID: "waterQualityManagementPlanID",
@@ -1045,6 +1046,21 @@ export const routes: Routes = [
                 path: `manage/observation-types/:${routeParams.observationTypeID}/edit`,
                 title: "Edit Observation Type",
                 loadComponent: () => import("./pages/manage/observation-type-edit/observation-type-edit.component").then((m) => m.ObservationTypeEditComponent),
+            },
+            {
+                // NPT-1147: Admin-only, like its endpoints ([AdminFeature]). The guard keeps other roles off the page itself.
+                path: "manage/simple-visit-forms",
+                title: "Simple Visit Forms",
+                canActivate: [authGuardFn, AdminOnlyGuard],
+                loadComponent: () => import("./pages/manage/simple-visit-forms/simple-visit-forms.component").then((m) => m.SimpleVisitFormsComponent),
+            },
+            {
+                path: `manage/simple-visit-forms/:${routeParams.jurisdictionID}/:${routeParams.simpleVisitFormTypeID}/edit`,
+                title: "Edit Simple Visit Form",
+                canActivate: [authGuardFn, AdminOnlyGuard],
+                canDeactivate: [UnsavedChangesGuard],
+                loadComponent: () =>
+                    import("./pages/manage/simple-visit-forms/simple-visit-form-edit/simple-visit-form-edit.component").then((m) => m.SimpleVisitFormEditComponent),
             },
             {
                 path: "manage/treatment-bmp-types",

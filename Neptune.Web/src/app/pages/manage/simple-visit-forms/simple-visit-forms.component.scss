@@ -1,0 +1,33 @@
+@use "/src/scss/abstracts" as *;
+
+.jurisdiction-picker {
+    max-width: 30rem;
+    margin-bottom: $spacing-500;
+}
+
+.form-card {
+    &__heading {
+        margin-top: $spacing-500;
+        margin-bottom: $spacing-200;
+
+        &:first-child {
+            margin-top: 0;
+        }
+    }
+
+    &__actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: $spacing-200;
+    }
+
+    &__warning {
+        color: $red-dark;
+    }
+}
+
+.picklist-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: $spacing-200;
+}

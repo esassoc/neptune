@@ -1,0 +1,268 @@
+<page-header [pageTitle]="'Edit ' + formTypeName() + ' Form'" [preTitle]="jurisdictionName()" [templateAbove]="templateAbove">
+    <ng-template #templateAbove>
+        <div class="back">
+            <a [routerLink]="['/manage/simple-visit-forms']" [queryParams]="backQueryParams()" class="back__link"><i class="fa fa-arrow-left"></i> Back to Simple Visit Forms</a>
+        </div>
+    </ng-template>
+</page-header>
+
+<app-alert-display></app-alert-display>
+
+@if (isLoading()) {
+    <p>Loading...</p>
+} @else if (loadFailed()) {
+    <div class="alert alert-danger" role="alert">This form could not be loaded.</div>
+} @else {
+    <!-- Disabled while a save is in flight: the saved draft replaces what is on the page, so anything typed meanwhile would be lost. -->
+    <fieldset class="page-body editor__fieldset" [disabled]="isSaving()">
+        @if (errors().length > 0) {
+            <div class="alert alert-danger" role="alert">
+                @for (error of errors(); track $index) {
+                    <div>{{ error }}</div>
+                }
+            </div>
+        }
+
+        <p class="system-text">
+            @if (hasDraft()) {
+                You are editing the draft of version {{ versionNumber() }}.
+            } @else {
+                There is no draft yet. Saving creates a draft of version {{ versionNumber() }}, starting from the form inspectors have now.
+            }
+            Inspectors keep the published form until you publish this draft.
+        </p>
+
+        <div class="card mb-3">
+            <div class="card-header"><span class="card-title">Built-in Questions</span></div>
+            <div class="card-body">
+                <p class="system-text">
+                    Every {{ formTypeName() }} form starts with these questions. They can't be removed or reordered, and custom fields always come after them.
+                </p>
+                <ul class="built-in">
+                    @for (question of questions(); track question.QuestionKey) {
+                        <li class="built-in__item">
+                            <i class="fa fa-lock" aria-hidden="true"></i>
+                            <span class="built-in__label">{{ question.Label }}</span>
+                            <span class="system-text"
+                                >{{ question.QuestionType === "Choice" ? "Choose one" : question.QuestionType }}{{ question.IsRequired ? ", required" : "" }}</span
+                            >
+                        </li>
+                    }
+                </ul>
+            </div>
+        </div>
+
+        @if (isAssessment()) {
+            <div class="card mb-3">
+                <div class="card-header"><span class="card-title">Result Question</span></div>
+                <div class="card-body">
+                    <label class="editor__label" for="result-question-label">Question label</label>
+                    <input
+                        id="result-question-label"
+                        class="editor__input editor__input--narrow"
+                        type="text"
+                        maxlength="100"
+                        [value]="resultQuestionLabel()"
+                        (input)="setResultQuestionLabel($any($event.target).value)" />
+
+                    <div class="editor__label">Answers</div>
+                    <p class="system-text">
+                        The answers an inspector chooses from, in this jurisdiction's own words. Map each one to Pass, Fail or Not Assessable so results can be reported the same
+                        way everywhere; inspectors never see the mapping. Inactive answers are not offered. Drag an answer to reorder it, or focus its handle and press the up or
+                        down arrow key.
+                    </p>
+                    @if (answers().length === 0) {
+                        <p>No answers of its own: inspectors are offered Pass, Fail and Not Assessable.</p>
+                    } @else {
+                        <table class="table editor__table">
+                            <thead>
+                                <tr>
+                                    <th aria-label="Reorder"></th>
+                                    <th>Answer</th>
+                                    <th>Counts as</th>
+                                    <th>Active</th>
+                                    <th aria-label="Remove"></th>
+                                </tr>
+                            </thead>
+                            <tbody cdkDropList (cdkDropListDropped)="dropAnswer($event)">
+                                @for (answer of answers(); track answer.rowID) {
+                                    <tr cdkDrag [cdkDragDisabled]="isSaving()">
+                                        <td class="editor__cell--narrow">
+                                            <button
+                                                type="button"
+                                                class="editor__handle"
+                                                cdkDragHandle
+                                                [attr.data-handle]="'answers-' + answer.rowID"
+                                                (keydown)="moveWithKey($event, 'answers', answer.rowID)"
+                                                [attr.aria-label]="'Reorder ' + (answer.AnswerLabel || 'answer ' + ($index + 1)) + '. Press the up or down arrow key to move it.'">
+                                                <i class="fa fa-bars"></i>
+                                            </button>
+                                        </td>
+                                        <td>
+                                            <input
+                                                class="editor__input"
+                                                type="text"
+                                                maxlength="200"
+                                                [attr.aria-label]="'Answer ' + ($index + 1)"
+                                                [value]="answer.AnswerLabel"
+                                                (input)="updateAnswer(answer.rowID, { AnswerLabel: $any($event.target).value })" />
+                                        </td>
+                                        <td>
+                                            <select
+                                                class="editor__input"
+                                                [class.editor__input--missing]="answer.SimpleVisitResultID == null"
+                                                [attr.aria-label]="'What ' + (answer.AnswerLabel || 'answer ' + ($index + 1)) + ' counts as'"
+                                                (change)="setAnswerResult(answer.rowID, $any($event.target).value)">
+                                                <option value="" [selected]="answer.SimpleVisitResultID == null">Not mapped yet</option>
+                                                @for (option of resultOptions; track option.Value) {
+                                                    <option [value]="option.Value" [selected]="answer.SimpleVisitResultID === option.Value">{{ option.Label }}</option>
+                                                }
+                                            </select>
+                                        </td>
+                                        <td class="editor__cell--narrow">
+                                            <input
+                                                type="checkbox"
+                                                [attr.aria-label]="(answer.AnswerLabel || 'Answer ' + ($index + 1)) + ' is active'"
+                                                [checked]="answer.IsActive"
+                                                (change)="updateAnswer(answer.rowID, { IsActive: $any($event.target).checked })" />
+                                        </td>
+                                        <td class="editor__cell--narrow">
+                                            <button
+                                                type="button"
+                                                class="btn-delete-row"
+                                                (click)="removeAnswer(answer.rowID)"
+                                                [attr.aria-label]="'Remove ' + (answer.AnswerLabel || 'answer ' + ($index + 1))"
+                                                title="Remove"></button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                        @if (unmappedCount() > 0) {
+                            <p class="editor__warning">
+                                <i class="fa fa-exclamation-triangle"></i> {{ unmappedCount() }} {{ unmappedCount() === 1 ? "answer is" : "answers are" }} not mapped yet. You can
+                                save the draft, but it can't be published until every answer is mapped.
+                            </p>
+                        }
+                    }
+                    <button type="button" class="btn btn-sm btn-primary-outline" (click)="addAnswer()"><i class="fa fa-plus"></i> Add answer</button>
+                </div>
+            </div>
+        }
+
+        <div class="card mb-3">
+            <div class="card-header"><span class="card-title">Custom Fields</span></div>
+            <div class="card-body">
+                <p class="system-text">
+                    Extra questions for this jurisdiction, asked after the built-in ones in this order. Drag a field to reorder it, or focus its handle and press the up or down
+                    arrow key. The type of a field that has been published, and its picklist, can't change.
+                </p>
+                @if (fields().length === 0) {
+                    <p>No custom fields.</p>
+                } @else {
+                    <table class="table editor__table">
+                        <thead>
+                            <tr>
+                                <th aria-label="Reorder"></th>
+                                <th>Label</th>
+                                <th>Type</th>
+                                <th>Picklist</th>
+                                <th>Required</th>
+                                <th aria-label="Remove"></th>
+                            </tr>
+                        </thead>
+                        <tbody cdkDropList (cdkDropListDropped)="dropField($event)">
+                            @for (field of fields(); track field.rowID) {
+                                <tr cdkDrag [cdkDragDisabled]="isSaving()">
+                                    <td class="editor__cell--narrow">
+                                        <button
+                                            type="button"
+                                            class="editor__handle"
+                                            cdkDragHandle
+                                            [attr.data-handle]="'fields-' + field.rowID"
+                                            (keydown)="moveWithKey($event, 'fields', field.rowID)"
+                                            [attr.aria-label]="'Reorder ' + (field.Name || 'field ' + ($index + 1)) + '. Press the up or down arrow key to move it.'">
+                                            <i class="fa fa-bars"></i>
+                                        </button>
+                                    </td>
+                                    <td>
+                                        <input
+                                            class="editor__input"
+                                            type="text"
+                                            maxlength="200"
+                                            [attr.aria-label]="'Label of field ' + ($index + 1)"
+                                            [value]="field.Name"
+                                            (input)="updateField(field.rowID, { Name: $any($event.target).value })" />
+                                    </td>
+                                    <td>
+                                        <select
+                                            class="editor__input"
+                                            [attr.aria-label]="'Type of ' + (field.Name || 'field ' + ($index + 1))"
+                                            [disabled]="field.isPublished"
+                                            [title]="field.isPublished ? 'This field is part of a published version, so its type can\'t change.' : ''"
+                                            (change)="setFieldType(field.rowID, $any($event.target).value)">
+                                            @for (option of fieldTypeOptions; track option.Value) {
+                                                <option [value]="option.Value" [selected]="field.DataTypeName === option.Value">{{ option.Label }}</option>
+                                            }
+                                        </select>
+                                    </td>
+                                    <td>
+                                        @if (field.DataTypeName === PicklistDataTypeName) {
+                                            <div class="editor__picklist">
+                                                <select
+                                                    class="editor__input"
+                                                    [class.editor__input--missing]="!field.PicklistCanonicalName"
+                                                    [attr.aria-label]="'Picklist for ' + (field.Name || 'field ' + ($index + 1))"
+                                                    [disabled]="field.isPublished"
+                                                    [title]="field.isPublished ? 'This field is part of a published version, so its picklist can\'t change.' : ''"
+                                                    (change)="updateField(field.rowID, { PicklistCanonicalName: $any($event.target).value || null })">
+                                                    <option value="" [selected]="!field.PicklistCanonicalName">Choose a picklist</option>
+                                                    @for (picklist of picklists(); track picklist.SimpleVisitPicklistID) {
+                                                        <option [value]="picklist.CanonicalName" [selected]="field.PicklistCanonicalName === picklist.CanonicalName">
+                                                            {{ picklist.PicklistName }}
+                                                        </option>
+                                                    }
+                                                </select>
+                                                @if (!field.isPublished) {
+                                                    <button
+                                                        type="button"
+                                                        class="btn btn-sm btn-primary-outline"
+                                                        (click)="addPicklist(field.rowID)"
+                                                        [attr.aria-label]="'Add a picklist for ' + (field.Name || 'field ' + ($index + 1))">
+                                                        New
+                                                    </button>
+                                                }
+                                            </div>
+                                        }
+                                    </td>
+                                    <td class="editor__cell--narrow">
+                                        <input
+                                            type="checkbox"
+                                            [attr.aria-label]="(field.Name || 'Field ' + ($index + 1)) + ' is required'"
+                                            [checked]="field.IsRequired"
+                                            (change)="updateField(field.rowID, { IsRequired: $any($event.target).checked })" />
+                                    </td>
+                                    <td class="editor__cell--narrow">
+                                        <button
+                                            type="button"
+                                            class="btn-delete-row"
+                                            (click)="removeField(field.rowID)"
+                                            [attr.aria-label]="'Remove ' + (field.Name || 'field ' + ($index + 1))"
+                                            title="Remove"></button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+                <button type="button" class="btn btn-sm btn-primary-outline" (click)="addField()"><i class="fa fa-plus"></i> Add field</button>
+            </div>
+        </div>
+
+        <div class="page-footer">
+            <button type="button" class="btn btn-primary-outline" (click)="preview()">Preview</button>
+            <button type="button" class="btn btn-primary" (click)="save()">{{ isSaving() ? "Saving..." : "Save draft" }}</button>
+            <button type="button" class="btn btn-primary-outline" (click)="cancel()">{{ isDirty() ? "Cancel" : "Back" }}</button>
+        </div>
+    </fieldset>
+}

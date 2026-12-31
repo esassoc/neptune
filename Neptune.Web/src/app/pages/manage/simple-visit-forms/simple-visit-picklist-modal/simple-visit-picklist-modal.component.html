@@ -1,0 +1,83 @@
+<div class="modal">
+    <div class="modal-header">
+        <h3>{{ isEdit ? "Edit Picklist" : "Add Picklist" }}</h3>
+    </div>
+    <!-- Disabled while saving, so nothing is typed into a list that is about to close. -->
+    <fieldset class="modal-body picklist__fieldset" [disabled]="isSaving()">
+        @if (errors().length > 0) {
+            <div class="alert alert-danger" role="alert">
+                @for (error of errors(); track $index) {
+                    <div>{{ error }}</div>
+                }
+            </div>
+        }
+
+        <label class="picklist__label required" for="picklist-name">Name</label>
+        <input id="picklist-name" class="picklist__input" type="text" maxlength="200" [value]="picklistName()" (input)="picklistName.set($any($event.target).value)" />
+
+        <div class="picklist__label">Choices</div>
+        @if (isUsedByPublishedForm) {
+            <p class="system-text">
+                A published form uses this picklist, so its choices can be renamed, reordered or made inactive, but not removed. Inactive choices are no longer offered to
+                inspectors.
+            </p>
+        } @else {
+            <p class="system-text">Inactive choices are not offered to inspectors.</p>
+        }
+
+        <p class="system-text">Drag a choice to reorder it, or focus its handle and press the up or down arrow key.</p>
+
+        <div class="picklist__items" cdkDropList (cdkDropListDropped)="drop($event)">
+            @for (item of items(); track item.rowID) {
+                <div class="picklist__item" cdkDrag [cdkDragDisabled]="isSaving()">
+                    <button
+                        type="button"
+                        class="picklist__handle"
+                        cdkDragHandle
+                        [attr.data-handle]="item.rowID"
+                        (keydown)="moveWithKey($event, item.rowID)"
+                        [attr.aria-label]="'Reorder ' + (item.ItemName || 'choice ' + ($index + 1)) + '. Press the up or down arrow key to move it.'">
+                        <i class="fa fa-bars" aria-hidden="true"></i>
+                    </button>
+                    <input
+                        class="picklist__input"
+                        type="text"
+                        maxlength="200"
+                        [attr.aria-label]="'Choice ' + ($index + 1)"
+                        [value]="item.ItemName"
+                        (input)="renameItem(item.rowID, $any($event.target).value)" />
+                    <label class="picklist__active">
+                        <input type="checkbox" [checked]="item.IsActive" (change)="setItemActive(item.rowID, $any($event.target).checked)" />
+                        Active
+                    </label>
+                    @if (canRemove(item)) {
+                        <button
+                            type="button"
+                            class="btn-delete-row"
+                            (click)="removeItem(item.rowID)"
+                            [attr.aria-label]="'Remove ' + (item.ItemName || 'choice ' + ($index + 1))"
+                            title="Remove"></button>
+                    }
+                </div>
+            }
+        </div>
+
+        <div class="picklist__item picklist__item--add">
+            <input
+                #newItemInput
+                class="picklist__input"
+                type="text"
+                maxlength="200"
+                placeholder="New choice..."
+                aria-label="New choice"
+                [value]="newItemName()"
+                (input)="newItemName.set($any($event.target).value)"
+                (keydown.enter)="addItem(); $event.preventDefault()" />
+            <button type="button" class="btn btn-sm btn-primary-outline" (click)="addItem()"><i class="fa fa-plus"></i> Add</button>
+        </div>
+    </fieldset>
+    <div class="modal-footer">
+        <button type="button" class="btn btn-primary" (click)="save()" [disabled]="isSaving()">{{ isSaving() ? "Saving..." : "Save" }}</button>
+        <button type="button" class="btn btn-primary-outline" (click)="cancel()" [disabled]="isSaving()">Cancel</button>
+    </div>
+</div>

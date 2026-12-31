@@ -1,0 +1,186 @@
+<page-header pageTitle="Simple Visit Forms" [customRichTextTypeID]="NeptunePageTypeEnum.ManageSimpleVisitForms"></page-header>
+
+<app-alert-display></app-alert-display>
+
+<div class="page-body">
+    <div class="jurisdiction-picker">
+        <form-field
+            [formControl]="jurisdictionControl"
+            fieldLabel="Jurisdiction"
+            [type]="FormFieldType.Select"
+            placeholder="Choose a jurisdiction"
+            [formInputOptions]="jurisdictionOptions()"></form-field>
+    </div>
+
+    @if (errors().length > 0) {
+        <div class="alert alert-danger" role="alert">
+            @for (error of errors(); track $index) {
+                <div>{{ error }}</div>
+            }
+        </div>
+    }
+
+    @if (jurisdictionID() == null) {
+        <p class="system-text">Choose a jurisdiction to see and edit its Simple Assessment and Simple Maintenance forms.</p>
+    } @else if (isLoading() && forms().length === 0) {
+        <p>Loading...</p>
+    } @else if (loadFailed()) {
+        <div class="alert alert-danger" role="alert">
+            This jurisdiction's forms could not be loaded.
+            <button type="button" class="btn btn-sm btn-primary-outline" (click)="retry()">Try again</button>
+        </div>
+    } @else {
+        <div class="grid-12">
+            @for (form of forms(); track form.simpleVisitFormTypeID) {
+                <div class="card g-col-6 form-card">
+                    <div class="card-header">
+                        <span class="card-title">{{ form.name }}</span>
+                    </div>
+                    <div class="card-body">
+                        <h4 class="form-card__heading">Published</h4>
+                        @if (form.published.IsDefault) {
+                            <p>
+                                Nothing published yet. Inspectors get the default form: the built-in questions
+                                @if (form.published.InspectorResultAnswers?.length) {
+                                    with Pass, Fail and Not Assessable
+                                }
+                                and no custom fields.
+                            </p>
+                        } @else {
+                            <p>
+                                <strong>Version {{ form.published.VersionNumber }}</strong
+                                >, published {{ form.published.PublishedDate | date: "M/d/yyyy h:mm a" }} by {{ form.published.PublishedPersonName }}.
+                                {{ customFieldCount(form.published) }} custom {{ customFieldCount(form.published) === 1 ? "field" : "fields" }}.
+                            </p>
+                        }
+                        <div class="form-card__actions">
+                            <button type="button" class="btn btn-sm btn-primary-outline" (click)="preview(form, form.published)">Preview published form</button>
+                        </div>
+
+                        <h4 class="form-card__heading">Draft</h4>
+                        @if (form.draft; as draft) {
+                            <p>
+                                A draft of <strong>version {{ draft.VersionNumber }}</strong> was last saved {{ form.draftSavedDate | date: "M/d/yyyy h:mm a" }}. Inspectors don't
+                                see it until it is published.
+                            </p>
+                            @if (unmappedAnswerCount(form) > 0) {
+                                <p class="form-card__warning">
+                                    <i class="fa fa-exclamation-triangle"></i>
+                                    {{ unmappedAnswerCount(form) }} Result {{ unmappedAnswerCount(form) === 1 ? "answer is" : "answers are" }} not mapped to Pass, Fail or Not
+                                    Assessable yet. Map {{ unmappedAnswerCount(form) === 1 ? "it" : "them" }} before publishing.
+                                </p>
+                            }
+                            <div class="form-card__actions">
+                                <button type="button" class="btn btn-sm btn-primary" (click)="editDraft(form)" [disabled]="isWorking() || isLoading()">Edit draft</button>
+                                <button type="button" class="btn btn-sm btn-primary-outline" (click)="preview(form, draft)">Preview draft</button>
+                                <button type="button" class="btn btn-sm btn-primary-outline" (click)="publish(form)" [disabled]="isWorking() || isLoading()">Publish</button>
+                                <button type="button" class="btn btn-sm btn-danger-outline" (click)="discardDraft(form)" [disabled]="isWorking() || isLoading()">
+                                    Discard draft
+                                </button>
+                            </div>
+                        } @else {
+                            <p>No draft. Start one to change this form; the published form stays as it is until you publish the draft.</p>
+                            <div class="form-card__actions">
+                                <button type="button" class="btn btn-sm btn-primary" (click)="editDraft(form)" [disabled]="isWorking() || isLoading()">Start a draft</button>
+                            </div>
+                        }
+
+                        @if (form.versions.length > 0) {
+                            <h4 class="form-card__heading">Published versions</h4>
+                            <table class="table">
+                                <thead>
+                                    <tr>
+                                        <th>Version</th>
+                                        <th>Published</th>
+                                        <th>By</th>
+                                        <th aria-label="Actions"></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @for (version of form.versions; track version.SimpleVisitFormID) {
+                                        <tr>
+                                            <td>{{ version.VersionNumber }}</td>
+                                            <td>{{ version.PublishedDate | date: "M/d/yyyy h:mm a" }}</td>
+                                            <td>{{ version.PublishedPersonName }}</td>
+                                            <td>
+                                                <button
+                                                    type="button"
+                                                    class="btn btn-sm btn-primary-outline"
+                                                    (click)="previewVersion(form, version)"
+                                                    [attr.aria-label]="'Preview version ' + version.VersionNumber">
+                                                    Preview
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        }
+                    </div>
+                </div>
+            }
+
+            <div class="card g-col-12">
+                <div class="card-header">
+                    <span class="card-title">Picklists</span>
+                </div>
+                <div class="card-body">
+                    <p class="system-text">
+                        Lists of choices for this jurisdiction's picklist fields. Both forms can use them. A change to a picklist takes effect right away, including on published
+                        forms.
+                    </p>
+                    @if (picklists().length > 0) {
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Picklist</th>
+                                    <th>Choices</th>
+                                    <th>Used by</th>
+                                    <th aria-label="Actions"></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @for (picklist of picklists(); track picklist.SimpleVisitPicklistID) {
+                                    <tr>
+                                        <td>{{ picklist.PicklistName }}</td>
+                                        <td>
+                                            {{ activeChoices(picklist) }}
+                                            @if (inactiveChoiceCount(picklist) > 0) {
+                                                <span class="system-text">({{ inactiveChoiceCount(picklist) }} inactive)</span>
+                                            }
+                                        </td>
+                                        <td>{{ picklist.IsUsedByPublishedForm ? "A published form" : picklist.IsInUse ? "A draft" : "Not used" }}</td>
+                                        <td class="picklist-actions">
+                                            <button
+                                                type="button"
+                                                class="btn btn-sm btn-primary-outline"
+                                                (click)="openPicklistModal(picklist)"
+                                                [disabled]="isWorking() || isLoading()"
+                                                [attr.aria-label]="'Edit picklist ' + picklist.PicklistName">
+                                                Edit
+                                            </button>
+                                            @if (!picklist.IsInUse && !picklist.IsUsedByPublishedForm) {
+                                                <button
+                                                    type="button"
+                                                    class="btn-delete-row"
+                                                    [disabled]="isWorking() || isLoading()"
+                                                    (click)="deletePicklist(picklist)"
+                                                    [attr.aria-label]="'Delete picklist ' + picklist.PicklistName"
+                                                    title="Delete"></button>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    } @else {
+                        <p>This jurisdiction has no picklists yet.</p>
+                    }
+                    <button type="button" class="btn btn-sm btn-primary-outline" (click)="openPicklistModal(null)" [disabled]="isWorking() || isLoading()">
+                        <i class="fa fa-plus"></i> Add picklist
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+</div>
